@@ -1,0 +1,1331 @@
+use super::*;
+use std::ptr::null;
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::SystemServices::MK_LBUTTON;
+fn key(v: u16) -> bool {
+    unsafe { GetAsyncKeyState(v as i32) < 0 }
+}
+fn cursor() -> POINT {
+    unsafe {
+        let mut p = POINT::default();
+        GetCursorPos(&mut p);
+        p
+    }
+}
+fn work(p: POINT) -> (RECT, f64) {
+    unsafe {
+        let m = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        GetMonitorInfoW(m, &mut info);
+        let (mut x, mut y) = (96, 96);
+        GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y);
+        (info.rcWork, (x as f64 / 96.).clamp(1., 4.))
+    }
+}
+// No idle clock. Only time continuously spent beyond the reading area counts.
+fn should_dismiss(locked: bool, card: bool, entered: bool, away: Duration) -> bool {
+    !locked
+        && if card {
+            away >= Duration::from_secs(3)
+        } else {
+            entered && away >= Duration::from_millis(2500)
+        }
+}
+// Ctrl+D places a check just off the item. The tooltip, the gap and
+// the target panel form one reading area, including on scaled monitors.
+fn in_reading_margin(p: POINT, b: &RECT, scale: f64) -> bool {
+    let px = (96. * scale).round() as i32;
+    p.x >= b.left.saturating_sub(px)
+        && p.x < b.right.saturating_add(px)
+        && p.y >= b.top.saturating_sub(px)
+        && p.y < b.bottom.saturating_add(px)
+}
+fn place(p: POINT, r: RECT, w: i32, h: i32, dx: i32, dy: i32) -> (i32, i32) {
+    let x = (p.x - dx).clamp(r.left, (r.right - w).max(r.left));
+    let y = (p.y - dy).clamp(r.top, (r.bottom - h).max(r.top));
+    (x, y)
+}
+impl App {
+    pub fn init_window(&mut self) {
+        unsafe {
+            let class = wide("WayglassOverlay2");
+            let instance = GetModuleHandleW(null());
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(procedure),
+                hInstance: instance,
+                lpszClassName: class.as_ptr(),
+                hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+                ..Default::default()
+            };
+            RegisterClassW(&wc);
+            self.hwnd = CreateWindowExW(
+                WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+                class.as_ptr(),
+                wide("Wayglass").as_ptr(),
+                WS_POPUP,
+                0,
+                0,
+                1,
+                1,
+                null_mut(),
+                null_mut(),
+                instance,
+                null(),
+            );
+            if self.hwnd.is_null() {
+                host::quit();
+            }
+        }
+    }
+    pub fn show(&mut self, page: Page, lock: bool, game: bool) {
+        self.well.clear();
+        self.return_to_swap = false;
+        self.return_to_weapon = false;
+        if self.hwnd.is_null() {
+            return;
+        }
+        if !matches!(
+            page,
+            Page::Inspect | Page::Gear | Page::Damage | Page::Defence | Page::Tree
+        ) || !game
+        {
+            self.hud = marks::Hud::default();
+        }
+        let p = cursor();
+        let (r, dpi) = work(p);
+        if page != Page::Card {
+            self.preview = false
+        }
+        zoom::watch(
+            self.hwnd,
+            !self.test && game && self.hud.tree && matches!(page, Page::Tree | Page::Inspect),
+        );
+        unsafe {
+            KillTimer(self.hwnd, CHECK_FRONT);
+        }
+        self.page = page;
+        self.locked = lock;
+        self.attached = game;
+        self.note.clear();
+        self.editor = None;
+        self.release();
+        self.scroll = 0;
+        self.detail = None;
+        self.held = [key(VK_F6), key(VK_F7), key(VK_ESCAPE)];
+        self.entered = false;
+        self.last_front_check = Instant::now();
+        self.paused = false;
+        self.transition_press = None;
+        self.lost_focus = false;
+        self.outside = None;
+        self.hot = Act::Noop;
+        self.hover = (-1, -1);
+        unsafe {
+            let fg = GetForegroundWindow();
+            let switching_hud = fg.is_null()
+                && game
+                && !self.test
+                && self.hud.rect.2 > 0
+                && marks::game_rect(self.origin) == Some(self.hud.rect);
+            if fg != self.hwnd && !switching_hud {
+                self.origin = if game && !self.test {
+                    host::foreground_game()
+                        .or_else(|| (self.hud.rect.2 > 0 && self.origin == fg).then_some(fg))
+                        .unwrap_or(null_mut())
+                } else {
+                    fg
+                }
+            }
+        }
+        let (w, h) = self.size();
+        self.scale = dpi
+            .min((r.right - r.left) as f64 / w as f64)
+            .min((r.bottom - r.top) as f64 / h as f64)
+            .max(0.4);
+        let px = |n: i32| (n as f64 * self.scale).round() as i32;
+        let (wid, hei) = (px(w), px(h));
+        let (l, t, gw, gh) = self.hud.rect;
+        let (dx, dy) = match page {
+            Page::Inspect | Page::Gear | Page::Damage | Page::Defence
+                if game && !self.hud.tree && gw > 0 =>
+            {
+                let ideal = l + gw - gh * 610 / 1080 - wid - px(14);
+                (p.x - ideal.max(l), p.y - t - ((gh - hei) / 2).max(0))
+            }
+            Page::Inspect | Page::Tree if game && self.hud.tree => {
+                (p.x - l - px(16), p.y - t - ((gh - hei) / 2).max(0))
+            }
+            Page::Card => (px(15), px(15)),
+            Page::Stone if game => (px(30 + 428 * self.pct / 125), px(280)),
+            Page::Check
+            | Page::Weapon
+            | Page::Swap
+            | Page::Value
+            | Page::Abyss
+            | Page::Craft
+            | Page::Plan => {
+                if p.x + wid + px(14) <= r.right {
+                    (-px(12), px(110))
+                } else {
+                    (wid + px(12), px(110))
+                }
+            }
+            _ => (px(244), px(138)),
+        };
+        let (x, y) = place(p, r, wid, hei, dx, dy);
+        self.paint = Canvas::new(wid, hei, self.scale);
+        self.visible = true;
+        self.draw();
+        unsafe {
+            let mut style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
+            if page == Page::Card {
+                style |= WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT
+            }
+            SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, style as isize);
+            if page == Page::Card {
+                SetLayeredWindowAttributes(self.hwnd, 0, 254, LWA_ALPHA);
+            }
+            SetWindowPos(
+                self.hwnd,
+                HWND_TOPMOST,
+                x,
+                y,
+                wid,
+                hei,
+                SWP_NOACTIVATE
+                    | (if self.test {
+                        SWP_HIDEWINDOW
+                    } else {
+                        SWP_SHOWWINDOW
+                    })
+                    | SWP_FRAMECHANGED,
+            );
+            InvalidateRect(self.hwnd, null(), 0);
+        }
+    }
+    pub(super) fn restore_game_focus(&self) {
+        if self.test || !self.attached {
+            return;
+        }
+        unsafe {
+            if GetForegroundWindow() == self.hwnd && IsWindow(self.origin) != 0 {
+                SetForegroundWindow(self.origin);
+            }
+        }
+    }
+    pub fn hide(&mut self) {
+        self.well.clear();
+        if !self.test {
+            zoom::watch(self.hwnd, false);
+        }
+        if !self.visible {
+            return;
+        }
+        self.visible = false;
+        self.paused = false;
+        self.transition_press = None;
+        self.hud = marks::Hud::default();
+        self.editor = None;
+        self.sliding = false;
+        self.moving = None;
+        unsafe {
+            if !self.hwnd.is_null() {
+                KillTimer(self.hwnd, CHECK_FRONT);
+            }
+            let return_focus =
+                self.attached && GetForegroundWindow() == self.hwnd && IsWindow(self.origin) != 0;
+            if !self.hwnd.is_null() && GetCapture() == self.hwnd {
+                ReleaseCapture();
+            }
+            ShowWindow(self.hwnd, SW_HIDE);
+            if return_focus {
+                SetForegroundWindow(self.origin);
+            }
+        }
+        self.paint = None;
+    }
+    fn reading_item(&self) -> bool {
+        self.attached
+            && self.hud.rect.2 == 0
+            && matches!(
+                self.page,
+                Page::Check
+                    | Page::Swap
+                    | Page::Value
+                    | Page::Craft
+                    | Page::Plan
+                    | Page::Weapon
+                    | Page::Damage
+                    | Page::Gear
+                    | Page::Defence
+                    | Page::Abyss
+            )
+    }
+    // A temporary change of focus retains the page. Windows often passes
+    // through NULL. Only an actual other app temporarily takes us off screen.
+    pub(super) fn pause_for_focus(&mut self, fg: HWND, _sample: Instant) -> bool {
+        if !self.attached {
+            return false;
+        }
+        if !self.test
+            && self.origin != fg
+            && self.hud.rect.2 == 0
+            && host::foreground_game() == Some(fg)
+        {
+            self.origin = fg;
+        }
+        let away = fg.is_null() || (fg != self.hwnd && fg != self.origin);
+        let returning = std::mem::replace(&mut self.lost_focus, away) && !away;
+        if away {
+            self.outside = None;
+            if !fg.is_null() && !self.paused {
+                self.paused = true;
+                self.release();
+                self.hud.suspend();
+                self.hot = Act::Noop;
+                self.hover = (-1, -1);
+                if !self.test && !self.hwnd.is_null() {
+                    zoom::watch(self.hwnd, false);
+                    unsafe {
+                        KillTimer(self.hwnd, CHECK_FRONT);
+                        ShowWindow(self.hwnd, SW_HIDE);
+                    }
+                }
+            }
+            return true;
+        }
+        if returning || self.paused {
+            let suspended = std::mem::take(&mut self.paused);
+            self.outside = None;
+            if suspended {
+                self.entered = false;
+            }
+            if !self.test && !self.hwnd.is_null() {
+                self.held = [key(VK_F6), key(VK_F7), key(VK_ESCAPE)];
+                if self.hud.rect.2 != 0 {
+                    self.hud.resume_keys();
+                }
+                if suspended {
+                    if self.hud.tree {
+                        self.tree_moved();
+                    }
+                    if self.page == Page::Inspect
+                        && marks::game_rect(self.origin) == Some(self.hud.rect)
+                    {
+                        self.hud.mount(self.hwnd, false);
+                    }
+                    if self.editor.is_some() {
+                        self.note = "Click the field to resume editing.".into();
+                    }
+                    self.draw();
+                    zoom::watch(
+                        self.hwnd,
+                        self.hud.tree && matches!(self.page, Page::Tree | Page::Inspect),
+                    );
+                }
+                if fg == self.origin {
+                    unsafe {
+                        PostMessageW(self.hwnd, REASSERT, 0, 0);
+                    }
+                }
+            }
+        }
+        false
+    }
+    fn pointer_left(&mut self, p: POINT, b: &RECT, now: Instant) -> bool {
+        let card = self.page == Page::Card;
+        let inside = p.x >= b.left && p.x < b.right && p.y >= b.top && p.y < b.bottom;
+        if inside || (!card && in_reading_margin(p, b, self.scale)) {
+            self.entered = true;
+            self.outside = None;
+            return false;
+        }
+        if self.locked || self.sliding || self.moving.is_some() || self.editor.is_some() {
+            self.outside = None;
+            return false;
+        }
+        let elapsed = now.saturating_duration_since(*self.outside.get_or_insert(now));
+        should_dismiss(false, card, self.entered, elapsed)
+    }
+    fn poll_frame_prices(
+        &mut self,
+        fg: HWND,
+        now: Instant,
+        poll: impl FnOnce(&mut Self) -> bool,
+    ) -> Option<bool> {
+        // Polling consumes the only notification. Keep a completed result
+        // queued during a focus bounce until we can draw it in this frame.
+        if self.pause_for_focus(fg, now) {
+            return None;
+        }
+        let changed = poll(self);
+        if changed && self.page == Page::Check && !self.entered {
+            self.outside = None;
+        }
+        Some(changed)
+    }
+    pub fn tick(&mut self) {
+        self.well.tick(self.hwnd);
+        if !self.visible {
+            self.update_rates();
+            return;
+        }
+        let fg = unsafe { GetForegroundWindow() };
+        if self.rescan_tick(fg) {
+            return;
+        }
+        let Some(reprice) = self.poll_frame_prices(fg, Instant::now(), Self::update_rates) else {
+            return;
+        };
+        let mut p = POINT::default();
+        let mut b = RECT::default();
+        if unsafe { GetCursorPos(&mut p) == 0 || GetWindowRect(self.hwnd, &mut b) == 0 } {
+            self.outside = None;
+            if reprice {
+                self.draw();
+            }
+            return;
+        }
+        let inside = p.x >= b.left && p.x < b.right && p.y >= b.top && p.y < b.bottom;
+        // Some borderless clients reclaim the topmost position well after
+        // WM_LBUTTONUP. Repair only a panel actually covered by its own game.
+        if self.reading_item()
+            && !self.test
+            && fg == self.origin
+            && !fg.is_null()
+            && self.last_front_check.elapsed() >= Duration::from_millis(400)
+        {
+            self.last_front_check = Instant::now();
+            let center = POINT {
+                x: b.left + (b.right - b.left) / 2,
+                y: b.top + (b.bottom - b.top) / 2,
+            };
+            unsafe {
+                if IsWindowVisible(self.hwnd) == 0 || WindowFromPoint(center) == fg {
+                    PostMessageW(self.hwnd, REASSERT, 0, 0);
+                }
+            }
+        }
+        let hud_refresh = self.inspect_tick(p, inside);
+        if !self.visible {
+            return;
+        }
+        let refresh = hud_refresh || reprice;
+        let keys = [key(VK_F6), key(VK_F7), key(VK_ESCAPE)];
+        let down = [0, 1, 2].map(|i| keys[i] && !self.held[i]);
+        self.held = keys;
+        if down[2] && (self.attached || inside || fg == self.hwnd) {
+            if self.end_pick() {
+                self.draw()
+            } else if self.editor.take().is_some() {
+                self.restore_game_focus();
+                self.draw()
+            } else {
+                self.hide()
+            }
+            return;
+        }
+        let card = self.page == Page::Card;
+        if !self.preview
+            && self.attached
+            && self.last.is_some()
+            && (card || self.page == Page::Stone)
+        {
+            if down[0] {
+                if card {
+                    self.show(Page::Stone, true, true)
+                } else {
+                    self.hide()
+                }
+                return;
+            }
+            if down[1] {
+                self.act(Act::Trade(0));
+                return;
+            }
+        }
+        if card && !self.locked && (key(VK_LBUTTON) || key(VK_RBUTTON)) {
+            self.hide();
+            return;
+        }
+        if self.pointer_left(p, &b, Instant::now()) {
+            self.hide();
+            return;
+        }
+        if (self.sliding || self.moving.is_some()) && !key(VK_LBUTTON) {
+            self.release()
+        }
+        if refresh {
+            self.draw();
+        }
+    }
+    pub fn draw(&mut self) {
+        let Some(mut c) = self.paint.take() else {
+            return;
+        };
+        self.render(&mut c);
+        self.paint = Some(c);
+        if !self.hwnd.is_null() {
+            unsafe {
+                InvalidateRect(self.hwnd, null(), 0);
+            }
+        }
+    }
+    fn point(&self, l: LPARAM) -> (i32, i32) {
+        let val = |n: i16| (n as f64 / self.scale).floor() as i32;
+        (val(l as i16), val((l >> 16) as i16))
+    }
+    fn target(&self, p: (i32, i32)) -> Act {
+        self.actions
+            .iter()
+            .rev()
+            .find(|(r, _)| hit(*r, p))
+            .map_or(Act::Noop, |x| x.1)
+    }
+    fn adjust(&mut self, x: i32) {
+        let lo = if self.page == Page::Check { 50 } else { 0 };
+        let pct = lo + (((x - 30).clamp(0, 428) * (125 - lo) / 5 + 214) / 428) * 5;
+        if lo == 50 {
+            if pct != self.strict {
+                self.strict = pct;
+                self.forget()
+            }
+        } else {
+            self.pct = pct
+        }
+    }
+    fn release(&mut self) {
+        self.map_cancel_drag();
+        self.sliding = false;
+        self.moving = None;
+        unsafe {
+            if !self.hwnd.is_null() && GetCapture() == self.hwnd {
+                ReleaseCapture();
+            }
+        }
+    }
+    pub(crate) fn pressed(&mut self, p: (i32, i32)) -> bool {
+        let initial_page = self.page;
+        let now = Instant::now();
+        if matches!(self.page, Page::Swap | Page::Inspect)
+            && self.transition_press.take().is_some_and(|(at, t)| {
+                now.saturating_duration_since(t) < Duration::from_millis(350)
+                    && p.0.abs_diff(at.0) <= 5
+                    && p.1.abs_diff(at.1) <= 5
+            })
+        {
+            // The next screen can put Clear directly under Plan +, or a slot under Compare.
+            return false;
+        }
+        self.hover = p;
+        if self.map_open() && self.map_press(p) {
+            self.draw();
+            return true;
+        }
+        let a = self.target(p);
+        if a != Act::Noop {
+            // A direct click starts a new interaction. A focus transition
+            // sampled on the previous page must not immediately close it.
+            self.lost_focus = false;
+            host::dismiss_item_result();
+        }
+        if !self.test
+            && self
+                .editor
+                .as_ref()
+                .is_some_and(|e| a == Act::Edit(e.field))
+            && unsafe { GetForegroundWindow() } != self.hwnd
+        {
+            self.note.clear();
+            unsafe {
+                SetForegroundWindow(self.hwnd);
+                SetFocus(self.hwnd);
+            }
+            self.draw();
+            return true;
+        }
+        self.hud.panel_press();
+        if !self.locked || a == Act::Pin {
+            self.entered = true;
+        }
+        self.outside = None;
+        // Keep an ordinary check and both slot choices in the user's
+        // selected mode. A deliberate pin is preserved in both directions.
+        let compare_nav = matches!(
+            (initial_page, a),
+            (Page::Check, Act::Page(Page::Swap))
+                | (
+                    Page::Swap,
+                    Act::SwapSlot(_) | Act::ReturnPrice | Act::Scroll(_)
+                )
+        );
+        if !compare_nav && !matches!(a, Act::Pin | Act::Close | Act::Noop) {
+            self.locked = true;
+        }
+        match a {
+            Act::Drag => {
+                let q = cursor();
+                let mut r = RECT::default();
+                unsafe {
+                    GetWindowRect(self.hwnd, &mut r);
+                    SetCapture(self.hwnd);
+                }
+                self.moving = Some((q.x - r.left, q.y - r.top))
+            }
+            Act::Scale => {
+                let valid = self.commit();
+                self.restore_game_focus();
+                if !valid {
+                    self.draw();
+                    return false;
+                }
+                self.sliding = true;
+                unsafe {
+                    SetCapture(self.hwnd);
+                }
+                self.adjust(p.0);
+            }
+            _ => self.act(a),
+        }
+        if self.visible {
+            if (self.page == Page::Swap && initial_page == Page::Check)
+                || (self.page == Page::Inspect
+                    && matches!(
+                        a,
+                        Act::Path(
+                            marks::PathCmd::Include
+                                | marks::PathCmd::Owned
+                                | marks::PathCmd::Plan
+                                | marks::PathCmd::Pick
+                        )
+                    ))
+            {
+                self.transition_press = Some((p, now));
+            }
+            if self.page != initial_page {
+                self.hot = Act::Noop;
+            }
+            self.draw()
+        }
+        self.visible && !matches!(a, Act::Noop | Act::Drag | Act::Scale)
+    }
+    fn motion(&mut self, p: (i32, i32)) {
+        if let Some((dx, dy)) = self.moving {
+            let q = cursor();
+            let (r, _) = work(q);
+            let Some(c) = self.paint.as_ref() else { return };
+            let (x, y) = place(q, r, c.w, c.h, dx, dy);
+            unsafe {
+                SetWindowPos(
+                    self.hwnd,
+                    null_mut(),
+                    x,
+                    y,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+            return;
+        }
+        let hot = self.target(p);
+        let refresh = self.map_motion(p) || hot != self.hot || self.sliding;
+        if self.hot == Act::Noop
+            && (hot != Act::Noop || (self.map_open() && refresh))
+            && !self.hwnd.is_null()
+        {
+            unsafe {
+                TrackMouseEvent(&mut TRACKMOUSEEVENT {
+                    cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: self.hwnd,
+                    dwHoverTime: 0,
+                });
+            }
+        }
+        self.hover = p;
+        self.hot = hot;
+        if self.sliding {
+            self.adjust(p.0)
+        }
+        if refresh {
+            self.draw()
+        }
+    }
+    fn typed(&mut self, ch: u32) {
+        if self.editor.is_none() || ch == 27 {
+            return;
+        }
+        if ch == 13 || ch == 9 {
+            self.commit();
+            self.restore_game_focus();
+            self.draw();
+            return;
+        }
+        if let Some(e) = &mut self.editor {
+            if e.field == Field::Abyss {
+                self.scroll = 0;
+            }
+            if ch == 8 {
+                if e.initial {
+                    e.text.clear()
+                } else {
+                    e.text.pop();
+                }
+                e.initial = false;
+            } else if let Some(c) = char::from_u32(ch).filter(|c| !c.is_control()) {
+                let ok = match e.field {
+                    Field::Abyss => c.is_alphanumeric() || " '%+-,./’".contains(c),
+                    // Commit validates the whole entry. Dropping a character here
+                    // could change a price, a stat or the destination league.
+                    _ => true,
+                };
+                if ok {
+                    if e.initial {
+                        e.text.clear();
+                        e.initial = false
+                    }
+                    let limit = if e.field == Field::League { 100 } else { 90 };
+                    if e.text.len() < limit {
+                        e.text.push(c)
+                    } else if e.field != Field::Abyss && e.text.len() == limit {
+                        // An overlong entry must fail validation, never save its prefix.
+                        e.text.push('!');
+                    }
+                }
+            }
+            self.draw()
+        }
+    }
+}
+const LEAVE: u32 = 0x02a3; // WM_MOUSELEAVE
+const CHECK_FRONT: usize = 2;
+const REASSERT: u32 = WM_APP + 91;
+
+// A topmost borderless game can move back above a panel as it finishes
+// processing a click. Present the completed frame immediately, then once
+// more after that transition, provided the original game still has focus.
+unsafe fn present_click(h: HWND, deferred: bool, repair: bool) {
+    let Some((test, can_defer, origin)) = STATE.with(|cell| {
+        let state = cell.try_borrow().ok()?;
+        let app = state.as_ref()?;
+        (app.hwnd == h && app.visible && !app.paused && (!repair || app.attached)).then_some((
+            app.test,
+            app.attached && app.page != Page::Card,
+            app.origin,
+        ))
+    }) else {
+        return;
+    };
+    if deferred && ((!repair && !can_defer) || origin.is_null() || GetForegroundWindow() != origin)
+    {
+        return;
+    }
+    SetWindowPos(
+        h,
+        HWND_TOPMOST,
+        0,
+        0,
+        0,
+        0,
+        SWP_NOACTIVATE
+            | SWP_NOSIZE
+            | SWP_NOMOVE
+            | if test { SWP_HIDEWINDOW } else { SWP_SHOWWINDOW },
+    );
+    // UpdateWindow may call us synchronously. The mutable state borrow
+    // must already have ended so WM_PAINT can read the completed canvas.
+    InvalidateRect(h, null(), 0);
+    UpdateWindow(h);
+    if !deferred && can_defer && !test {
+        SetTimer(h, CHECK_FRONT, 90, None);
+    }
+}
+unsafe extern "system" fn procedure(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    match msg {
+        WM_INPUT => {
+            if zoom::wheel(l) {
+                STATE.with(|state| {
+                    let Ok(mut state) = state.try_borrow_mut() else {
+                        return;
+                    };
+                    if let Some(app) = state.as_mut() {
+                        if !app.visible || app.paused || !app.hud.tree {
+                            return;
+                        }
+                        let mut rect = RECT::default();
+                        let p = cursor();
+                        if GetWindowRect(h, &mut rect) != 0
+                            && (p.x < rect.left
+                                || p.y < rect.top
+                                || p.x >= rect.right
+                                || p.y >= rect.bottom)
+                            && app.tree_moved()
+                        {
+                            app.draw();
+                        }
+                    }
+                });
+            }
+            return DefWindowProcW(h, msg, w, l);
+        }
+        WM_KEYDOWN | WM_SYSKEYDOWN
+            if key(VK_CONTROL)
+                && key(VK_MENU)
+                && (w == VK_T as usize || w == VK_F8 as usize)
+                && GetForegroundWindow() == h =>
+        {
+            let accepted = STATE.with(|v| {
+                let Ok(mut state) = v.try_borrow_mut() else {
+                    return false;
+                };
+                let Some(a) = state.as_mut() else {
+                    return false;
+                };
+                if !a.visible
+                    || a.paused
+                    || !a.hud.tree
+                    || a.page != Page::Inspect
+                    || !a.attached
+                    || !matches!(
+                        (w as u16, host::tree_shortcut()),
+                        (VK_T, "Ctrl+Alt+T") | (VK_F8, "Ctrl+Alt+F8")
+                    )
+                {
+                    return false;
+                }
+                if l & (1 << 30) == 0 {
+                    a.inspect_hotkey(true);
+                }
+                true
+            });
+            if accepted {
+                return 0;
+            }
+        }
+        marks::picker::PICK | marks::picker::END_PICK => {
+            STATE.with(|v| {
+                let Ok(mut state) = v.try_borrow_mut() else {
+                    return;
+                };
+                let Some(a) = state.as_mut() else {
+                    return;
+                };
+                if msg == marks::picker::PICK {
+                    a.picked_node(marks::picker::point(w as isize), marks::picker::point(l));
+                } else {
+                    a.picker_ended(w, l);
+                }
+                if a.visible && !a.paused {
+                    a.draw();
+                }
+            });
+            return 0;
+        }
+        REASSERT => {
+            present_click(h, true, true);
+            return 0;
+        }
+        WM_TIMER if w == CHECK_FRONT => {
+            KillTimer(h, CHECK_FRONT);
+            present_click(h, true, false);
+            return 0;
+        }
+        WM_MOUSEACTIVATE => {
+            // Windows can grant focus as part of the initiating physical
+            // click. Only controls that explicitly request picking opt in.
+            if (l >> 16) as u16 == WM_LBUTTONDOWN as u16 {
+                let wants = STATE.with(|v| {
+                    let Ok(state) = v.try_borrow() else {
+                        return false;
+                    };
+                    let Some(a) = state.as_ref() else {
+                        return false;
+                    };
+                    if a.test
+                        || a.paused
+                        || !a.visible
+                        || !a.attached
+                        || a.page != Page::Inspect
+                        || a.map_open()
+                        || !a.hud.tree
+                        || a.hud.map.is_none()
+                        || GetForegroundWindow() != a.origin
+                    {
+                        return false;
+                    }
+                    let mut p = cursor();
+                    if ScreenToClient(h, &mut p) == 0 {
+                        return false;
+                    }
+                    let hit = a.target((
+                        (p.x as f64 / a.scale).floor() as i32,
+                        (p.y as f64 / a.scale).floor() as i32,
+                    ));
+                    matches!(
+                        hit,
+                        Act::Path(
+                            marks::PathCmd::Pick | marks::PathCmd::Owned | marks::PathCmd::Include
+                        )
+                    )
+                });
+                if wants {
+                    return MA_ACTIVATE as isize;
+                }
+            }
+            return MA_NOACTIVATE as isize;
+        }
+        WM_ERASEBKGND => return 1,
+        WM_PAINT => {
+            let mut ps = PAINTSTRUCT::default();
+            let dc = BeginPaint(h, &mut ps);
+            STATE.with(|v| {
+                if let Ok(app) = v.try_borrow() {
+                    if let Some(c) = app.as_ref().and_then(|a| a.paint.as_ref()) {
+                        BitBlt(dc, 0, 0, c.w, c.h, c.dc, 0, 0, SRCCOPY);
+                    }
+                }
+            });
+            EndPaint(h, &ps);
+            return 0;
+        }
+        WM_CLOSE | WM_RBUTTONUP | WM_MOUSEHWHEEL | WM_MOUSEWHEEL | WM_LBUTTONDOWN
+        | WM_LBUTTONUP | WM_MOUSEMOVE | LEAVE | WM_CAPTURECHANGED | WM_CHAR | WM_KEYDOWN => {
+            let mut present = false;
+            STATE.with(|v| {
+                let Ok(mut app) = v.try_borrow_mut() else {
+                    return;
+                };
+                let Some(a) = app.as_mut() else { return };
+                if (!a.visible || a.paused) && msg != WM_CLOSE {
+                    return;
+                }
+                match msg {
+                    WM_CLOSE => a.hide(),
+                    WM_RBUTTONUP | WM_MOUSEHWHEEL => {
+                        if a.end_pick() {
+                            a.draw();
+                        }
+                    }
+                    WM_MOUSEWHEEL => {
+                        if a.end_pick() {
+                            a.draw();
+                            return;
+                        }
+                        let mut point = POINT {
+                            x: l as i16 as i32,
+                            y: (l >> 16) as i16 as i32,
+                        };
+                        if ScreenToClient(h, &mut point) != 0 {
+                            a.hover = (
+                                (point.x as f64 / a.scale).floor() as i32,
+                                (point.y as f64 / a.scale).floor() as i32,
+                            );
+                        }
+                        if !matches!(a.page, Page::Check | Page::Swap) {
+                            a.locked = true;
+                        }
+                        a.lost_focus = false;
+                        a.outside = None;
+                        let amount = ((w >> 16) as i16 as i32).signum();
+                        if a.map_open() {
+                            a.map_zoom(Some(a.hover), amount);
+                        } else {
+                            a.scroll(-amount);
+                        }
+                        a.draw()
+                    }
+                    WM_MOUSEMOVE => {
+                        if w & MK_LBUTTON as usize == 0 && a.map_open() {
+                            a.map_cancel_drag();
+                        }
+                        a.motion(a.point(l))
+                    }
+                    LEAVE => {
+                        let unhighlight = a.map_leave();
+                        if !a.sliding && a.moving.is_none() && (a.hot != Act::Noop || unhighlight) {
+                            a.hot = Act::Noop;
+                            a.hover = (-1, -1);
+                            a.draw()
+                        }
+                    }
+                    WM_LBUTTONDOWN => present = a.pressed(a.point(l)),
+                    WM_LBUTTONUP => {
+                        a.map_release(a.point(l));
+                        a.release();
+                        // Arm on the initiating release when focus is ready.
+                        // A delayed focus transfer is completed by the next tick.
+                        if a.pick_tick() {
+                            a.draw();
+                        }
+                    }
+                    WM_CAPTURECHANGED => a.release(),
+                    WM_CHAR => a.typed(w as u32),
+                    WM_KEYDOWN if w == VK_ESCAPE as usize && (l & (1 << 30)) == 0 && !a.held[2] => {
+                        a.held[2] = true;
+                        if a.end_pick() {
+                            a.draw()
+                        } else if a.editor.take().is_some() {
+                            a.restore_game_focus();
+                            a.draw()
+                        } else {
+                            a.hide()
+                        }
+                    }
+                    _ => (),
+                }
+            });
+            if present {
+                present_click(h, false, false);
+            }
+            return 0;
+        }
+        _ => (),
+    }
+    DefWindowProcW(h, msg, w, l)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "Private hidden Win32 price controls, stationary pointer and focus transitions"]
+    fn private_stationary_price_click() {
+        let mut app = App::new(true);
+        app.import_result(Ok(r#"<PathOfBuilding2><Build className="Witch" level="84"/>
+<Tree><Spec treeVersion="1_0" nodes="36478"/></Tree>
+<Items activeItemSet="1"><Item id="1">Rarity: RARE
+Midnight Mantle
+Sacrificial Regalia
++18% to Fire Resistance</Item><ItemSet id="1"><Slot name="Body Armour" itemId="1"/></ItemSet></Items>
+</PathOfBuilding2>"#.into()));
+        STATE.with_borrow_mut(|s| *s = Some(app));
+        event(Event::Ready);
+        let hwnd = STATE.with_borrow(|s| s.as_ref().unwrap().hwnd);
+        assert!(!hwnd.is_null());
+        let raw = "Item Class: Body Armours\nRarity: Rare\nCorpse Cloak\nSacrificial Regalia\n--------\nItem Level: 82\n--------\n+88 to maximum Life\n+28% to Fire Resistance";
+        let click = |action, expected| {
+            let point = STATE.with_borrow_mut(|s| {
+                let a = s.as_mut().unwrap();
+                assert!(a.visible && a.attached);
+                let &(r, _) = a
+                    .actions
+                    .iter()
+                    .find(|(_, candidate)| *candidate == action)
+                    .unwrap_or_else(|| panic!("Missing {action:?} on {:?}", a.page));
+                let px = |v: i32| (f64::from(v) * a.scale).round() as isize;
+                a.entered = true;
+                a.outside = Some(Instant::now() - Duration::from_secs(15));
+                a.lost_focus = true;
+                px(r.0 + r.2 / 2) | (px(r.1 + r.3 / 2) << 16)
+            });
+            unsafe {
+                assert_eq!(IsWindowVisible(hwnd), 0);
+                assert_eq!(
+                    SendMessageW(hwnd, WM_MOUSEACTIVATE, 0, 0),
+                    MA_NOACTIVATE as isize
+                );
+                SendMessageW(hwnd, WM_MOUSEMOVE, 0, point);
+                SendMessageW(hwnd, WM_LBUTTONDOWN, 1, point);
+                SendMessageW(hwnd, WM_LBUTTONUP, 0, point);
+                // No further mouse movement. Deliver the deferred frame check.
+                SendMessageW(hwnd, WM_TIMER, CHECK_FRONT, 0);
+                assert_eq!(IsWindowVisible(hwnd), 0);
+                assert_ne!(
+                    GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST,
+                    0
+                );
+            }
+            STATE.with_borrow_mut(|s| {
+                let a = s.as_mut().unwrap();
+                assert!(a.visible && a.locked && a.paint.is_some());
+                assert_eq!(a.page, expected);
+                assert_eq!(a.outside, None);
+                let t = Instant::now();
+                assert!(a.pause_for_focus(null_mut(), t));
+                assert!(a.visible, "{action:?} inherited the old focus timer");
+                assert!(!a.pause_for_focus(hwnd, t + Duration::from_millis(100)));
+            });
+            unsafe {
+                SendMessageW(hwnd, LEAVE, 0, 0);
+            }
+            STATE.with_borrow(|s| {
+                let a = s.as_ref().unwrap();
+                assert!(a.visible && a.locked);
+                assert!(!should_dismiss(
+                    a.locked,
+                    false,
+                    true,
+                    Duration::from_secs(60)
+                ));
+            });
+        };
+        event(Event::Price(raw.into(), false));
+        STATE.with_borrow(|s| assert!(!s.as_ref().unwrap().locked));
+        click(Act::Remember, Page::Check);
+        STATE.with_borrow(|s| assert!(s.as_ref().unwrap().craft.has_item()));
+        click(Act::Page(Page::Craft), Page::Craft);
+        click(Act::ReturnPrice, Page::Check);
+        let changed = format!("{raw}\n--------\nCorrupted");
+        event(Event::Price(changed.clone(), false));
+        STATE.with_borrow(|s| {
+            let a = s.as_ref().unwrap();
+            assert!(a.visible && a.locked && a.page == Page::Craft);
+        });
+        event(Event::Price(changed, false));
+        STATE.with_borrow(|s| {
+            let a = s.as_ref().unwrap();
+            assert!(a.visible && !a.locked && a.page == Page::Check);
+        });
+        click(Act::Page(Page::Craft), Page::Craft);
+        click(Act::ReturnPrice, Page::Check);
+        click(Act::Page(Page::Value), Page::Value);
+        click(Act::ReturnPrice, Page::Check);
+        click(Act::Page(Page::Swap), Page::Swap);
+        click(Act::PlanSlot, Page::Plan);
+        click(Act::Page(Page::Gear), Page::Gear);
+        click(Act::Page(Page::Defence), Page::Defence);
+        let bow = "Item Class: Bows\nRarity: Rare\nOblivion Strike\nRider Bow\n--------\nPhysical Damage: 36-61\nAttacks per Second: 1.20\n--------\nItem Level: 80";
+        event(Event::Price(bow.into(), false));
+        click(Act::Page(Page::Weapon), Page::Weapon);
+        for page in [Page::Abyss, Page::Stone, Page::Regex, Page::Gear] {
+            STATE.with_borrow_mut(|s| s.as_mut().unwrap().show(Page::Setup, true, true));
+            click(Act::Page(page), page);
+        }
+        // A synthetic review HUD has no live markers or game capture.
+        STATE.with_borrow_mut(|s| {
+            let app = s.as_mut().unwrap();
+            app.hud = marks::Hud::default();
+            app.hud.rect = (0, 0, 1920, 1080);
+            app.hud.tree = true;
+            app.hud.prepare(&app.profile);
+            app.inspect_page(Page::Inspect);
+        });
+        click(Act::Page(Page::Tree), Page::Tree);
+        click(Act::Page(Page::Inspect), Page::Inspect);
+        // A real switch away suspends the panel. Use a sentinel
+        // for the other window, without activating any desktop application.
+        STATE.with_borrow_mut(|s| {
+            let a = s.as_mut().unwrap();
+            let now = Instant::now();
+            assert!(a.pause_for_focus(HWND_MESSAGE, now));
+            assert!(a.visible);
+            assert!(a.pause_for_focus(HWND_MESSAGE, now + Duration::from_secs(60)));
+            assert!(a.visible && a.paused);
+            assert!(!a.pause_for_focus(hwnd, now + Duration::from_secs(120)));
+            assert!(a.visible && !a.paused);
+        });
+        unsafe {
+            SendMessageW(hwnd, WM_CLOSE, 0, 0);
+            SendMessageW(hwnd, WM_TIMER, CHECK_FRONT, 0);
+        }
+        STATE.with_borrow(|s| assert!(!s.as_ref().unwrap().visible));
+        event(Event::Exit);
+    }
+    #[test]
+    fn typed_invalid_numbers_and_league_preserve_the_original() {
+        fn edit(app: &mut App, field: Field, text: &str) {
+            app.act(Act::Edit(field));
+            for ch in text.chars() {
+                app.typed(ch as u32);
+            }
+            app.typed(13);
+        }
+        let mut app = App::new(true);
+        app.event(Event::Price(
+            "Item Class: Amulets\nRarity: Rare\nVortex Scarab\nJade Amulet\n--------\nItem Level: 82\n--------\n+32 to Spirit".into(),
+            false,
+        ));
+        let roll = Field::Roll(0, false);
+        edit(&mut app, roll, "1.5");
+        assert_eq!(app.item.as_ref().unwrap().rows[0].min, Some(1.5));
+        for bad in ["1,5", "1e2", "7x2"] {
+            edit(&mut app, roll, bad);
+            assert!(!app.note.is_empty());
+            assert_eq!(app.item.as_ref().unwrap().rows[0].min, Some(1.5));
+        }
+        app.change(Page::Defence);
+        edit(&mut app, Field::Stat(3), "-10");
+        assert_eq!(app.profile.stats[3], -10);
+        edit(&mut app, Field::Stat(3), "7.5");
+        assert_eq!(app.profile.stats[3], -10);
+        assert!(!app.note.is_empty());
+        app.change(Page::Stone);
+        edit(&mut app, Field::Min(0), "9");
+        for bad in ["1.5", "-12", "1,5"] {
+            edit(&mut app, Field::Min(0), bad);
+            assert_eq!(app.mins[0], 9);
+            assert!(!app.note.is_empty());
+        }
+        app.change(Page::Setup);
+        let league = "Hardcore Conquerors of Wraeclast";
+        edit(&mut app, Field::League, league);
+        for bad in ["One/Two", "One#Two", &"a".repeat(101)] {
+            edit(&mut app, Field::League, bad);
+            assert_eq!(app.profile.league, league);
+            assert!(!app.note.is_empty());
+        }
+        edit(&mut app, Field::League, &"a".repeat(100));
+        assert_eq!(app.profile.league.len(), 100);
+    }
+    #[test]
+    fn million_mixed_pointer_and_focus_steps() {
+        // Simulate delayed timer ticks, repeated passes over a window edge,
+        // focus bounces, real app switches, and very long reading pauses.
+        let mut state = 908_721_333_u64;
+        let mut app = App::new(true);
+        app.attached = true;
+        app.visible = true;
+        app.page = Page::Swap;
+        app.origin = HWND_MESSAGE;
+        let now = Instant::now();
+        let mut counts = [0usize; 4];
+        for step in 0..1_000_000 {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let n = state >> 16;
+            let unfocused = n & 0x40 != 0;
+            // A series of focus bounces cannot expire a panel.
+            if step % 4 == 0 {
+                let target = if unfocused { null_mut() } else { HWND_MESSAGE };
+                assert_eq!(
+                    app.pause_for_focus(target, now + Duration::from_secs(step)),
+                    unfocused
+                );
+                assert!(app.visible && !app.paused);
+                counts[0] += 1;
+            }
+            let entered = n & 8 != 0;
+            let card = n & 16 != 0;
+            let locked = n & 32 != 0;
+            let limit = if card { 3000 } else { 2500 };
+            let dwell = match n % 5 {
+                0 => limit - 1,
+                1 => limit,
+                2 => limit + 1,
+                3 => n % 30000,
+                _ => n % 86_400_000,
+            };
+            let expire = should_dismiss(locked, card, entered, Duration::from_millis(dwell));
+            assert_eq!(
+                expire,
+                !locked && (card || entered) && dwell >= limit,
+                "timing step {step}"
+            );
+            counts[if locked {
+                1
+            } else if expire {
+                2
+            } else {
+                3
+            }] += 1;
+        }
+        assert!(counts.into_iter().all(|n| n > 10_000));
+    }
+
+    #[test]
+    fn stationary_rare_result_waits_for_a_drawable_frame() {
+        let mut app = App::new(true);
+        app.attached = true;
+        app.visible = true;
+        app.page = Page::Check;
+        app.origin = HWND_MESSAGE;
+        let now = Instant::now();
+        app.outside = Some(now - Duration::from_secs(12));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut price = estimate::State::Working(rx);
+        tx.send(Some(estimate::Quote {
+            low: 12.,
+            median: 20.,
+            high: 30.,
+            count: 8,
+        }))
+        .unwrap();
+        let poll = |app: &mut App, fg, dt, price: &mut estimate::State| {
+            app.poll_frame_prices(fg, now + Duration::from_millis(dt), |_| price.poll())
+        };
+        // Synthetic handles only. No focus changes, mouse movement or timers.
+        assert_eq!(poll(&mut app, HWND_BOTTOM, 0, &mut price), None);
+        assert_eq!(poll(&mut app, HWND_BOTTOM, 550, &mut price), None);
+        assert!(matches!(price, estimate::State::Working(_)));
+        assert_eq!(poll(&mut app, HWND_MESSAGE, 575, &mut price), Some(true));
+        assert!(matches!(price, estimate::State::Ready(_)));
+        assert!(app.visible && app.outside.is_none());
+        assert_eq!(poll(&mut app, HWND_MESSAGE, 615, &mut price), Some(false));
+    }
+
+    #[test]
+    fn transient_windows_do_not_close_a_panel() {
+        let mut a = App::new(true);
+        a.visible = true;
+        a.attached = true;
+        a.origin = HWND_MESSAGE;
+        let now = Instant::now();
+        for secs in [0, 3, 5, 60, 86400] {
+            assert!(a.pause_for_focus(null_mut(), now + Duration::from_secs(secs)));
+            assert!(a.visible && !a.paused);
+        }
+        assert!(!a.pause_for_focus(HWND_MESSAGE, now + Duration::from_secs(86401)));
+        assert!(a.visible && !a.lost_focus);
+    }
+    #[test]
+    fn pinned_panels_and_locked_cards_have_no_expiry() {
+        for seconds in [0, 1, 10, 60, 900, 3600, 86400] {
+            for card in [true, false] {
+                for entered in [true, false] {
+                    assert!(!should_dismiss(
+                        true,
+                        card,
+                        entered,
+                        Duration::from_secs(seconds)
+                    ));
+                }
+            }
+        }
+        for (card, entered, limit) in [(true, true, 3000), (false, true, 2500)] {
+            assert!(!should_dismiss(
+                false,
+                card,
+                entered,
+                Duration::from_millis(limit - 1)
+            ));
+            assert!(should_dismiss(
+                false,
+                card,
+                entered,
+                Duration::from_millis(limit)
+            ));
+        }
+    }
+    #[test]
+    fn bounded_position() {
+        for &(left, top) in &[(-1920, -460), (0, 0), (1024, -1200)] {
+            for n in 0..100 {
+                for m in 0..50 {
+                    let r = RECT {
+                        left,
+                        top,
+                        right: left + 1366,
+                        bottom: top + 728,
+                    };
+                    let p = POINT {
+                        x: left + n * 14,
+                        y: top + m * 15,
+                    };
+                    for (w, h) in [(488, 658), (234, 232), (540, 728)] {
+                        let (x, y) = place(p, r, w, h, 30 + n * 4, 280);
+                        assert!(x >= left && x + w <= r.right && y >= top && y + h <= r.bottom)
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "window_compare_tests.rs"]
+mod window_compare_tests;
+#[cfg(test)]
+#[path = "window_timing_tests.rs"]
+mod window_timing_tests;

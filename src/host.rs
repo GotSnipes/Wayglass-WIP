@@ -1,0 +1,987 @@
+//! Native Windows host. All UI callbacks run on the message-pump thread.
+//! No keyboard hook or clipboard listener. Only an explicit item hotkey arms
+//! a short clipboard read while the game remains in the foreground.
+#[path = "host/capture.rs"]
+mod capture;
+#[path = "host/clipboard.rs"]
+mod clipboard;
+#[cfg(test)]
+#[path = "host/smoke.rs"]
+mod smoke;
+#[path = "host/tray.rs"]
+mod tray;
+use capture::{Capture, ReleaseGate, Route, Target};
+
+use std::{
+    cell::{Cell, RefCell},
+    ptr::{null, null_mut},
+    sync::atomic::{AtomicBool, AtomicPtr, Ordering},
+    time::{Duration, Instant},
+};
+use windows_sys::Win32::{
+    Foundation::*,
+    System::{DataExchange::*, LibraryLoader::GetModuleHandleW, Threading::*},
+    UI::{Accessibility::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+};
+
+#[derive(Debug)]
+pub enum Event {
+    Ready,
+    Tick,
+    Price(String, bool),
+    Weapon(String),
+    Passives,
+    PassiveReport,
+    Gear,
+    Well,
+    WellLostFocus,
+    Prices,
+    LastCheck,
+    Regex,
+    Preview,
+    Rating,
+    Settings,
+    Exit,
+    ShortcutWarning(String),
+    Error(String),
+}
+
+#[derive(Debug, Clone)]
+pub struct Settings {
+    pub league: String,
+    pub listing: String,
+    pub currency: String,
+    pub collapse: bool,
+    pub restore: bool,
+}
+
+pub fn settings() -> Settings {
+    Settings {
+        league: "Standard".into(),
+        listing: "securable".into(),
+        currency: String::new(),
+        collapse: true,
+        restore: false,
+    }
+}
+
+const FOCUS: u32 = WM_APP + 20;
+const SHORTCUTS: [(u32, u16, &str); 7] = [
+    (MOD_CONTROL, VK_D, "Ctrl+D"),
+    (MOD_CONTROL | MOD_ALT, VK_D, "Ctrl+Alt+D"),
+    (MOD_CONTROL | MOD_ALT, VK_SPACE, "Ctrl+Alt+Space"),
+    (MOD_CONTROL | MOD_ALT, VK_W, "Ctrl+Alt+W"),
+    (MOD_CONTROL | MOD_ALT, VK_T, "Ctrl+Alt+T"),
+    (MOD_CONTROL | MOD_ALT, VK_G, "Ctrl+Alt+G"),
+    (MOD_CONTROL | MOD_ALT, VK_A, "Ctrl+Alt+A"),
+];
+const TREE_ID: usize = 5;
+const FALLBACK_ID: usize = SHORTCUTS.len() + 1;
+const BIND_ATTEMPTS: u8 = 3;
+
+// Keep successful registrations throughout a focus session. Another foreground
+// app can release its own shortcuts a little after we receive the focus event.
+#[derive(Clone, Copy)]
+struct Bindings {
+    missing: u8,
+    attempts: u8,
+    retry_at: Option<Instant>,
+    fallback: bool,
+}
+impl Bindings {
+    const EMPTY: Self = Self {
+        missing: (1 << SHORTCUTS.len()) - 1,
+        attempts: 0,
+        retry_at: None,
+        fallback: false,
+    };
+    fn bind(&mut self, now: Instant, mut register: impl FnMut(usize, u32, u16) -> Result<(), u32>) {
+        let mut tree_busy = false;
+        for (index, &(flags, key, _)) in SHORTCUTS.iter().enumerate() {
+            let bit = 1 << index;
+            if self.missing & bit != 0 {
+                match register(index + 1, flags, key) {
+                    Ok(()) => self.missing &= !bit,
+                    Err(ERROR_HOTKEY_ALREADY_REGISTERED) if index + 1 == TREE_ID => {
+                        tree_busy = true
+                    }
+                    Err(_) => {}
+                }
+            }
+        }
+        self.attempts += 1;
+        self.retry_at = (self.missing != 0 && self.attempts < BIND_ATTEMPTS)
+            .then(|| now + Duration::from_millis(250));
+        if self.retry_at.is_none() && tree_busy {
+            self.fallback = register(FALLBACK_ID, MOD_CONTROL | MOD_ALT, VK_F8).is_ok();
+        }
+    }
+    fn route(self, id: usize) -> Option<usize> {
+        if id == FALLBACK_ID {
+            return self.fallback.then_some(TREE_ID);
+        }
+        ((1..=SHORTCUTS.len()).contains(&id) && self.missing & (1 << (id - 1)) == 0).then_some(id)
+    }
+    fn warning(self) -> String {
+        let labels: Vec<_> = SHORTCUTS
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.route(i + 1).is_none())
+            .map(|(i, entry)| {
+                if i + 1 == TREE_ID && !self.fallback {
+                    "Ctrl+Alt+T (passive shortcut)"
+                } else {
+                    entry.2
+                }
+            })
+            .collect();
+        let prefix = if self.fallback {
+            "Use Ctrl+Alt+F8 for passives. "
+        } else {
+            ""
+        };
+        let text = format!("{prefix}Unavailable: {}.", labels.join(", "));
+        if text.len() <= 57 {
+            return text;
+        }
+        let blocked = labels.len() - usize::from(self.fallback);
+        if self.fallback {
+            format!("Passives use Ctrl+Alt+F8. {blocked} other shortcuts unavailable.")
+        } else {
+            format!("{blocked} shortcuts unavailable. Check the list in Settings.")
+        }
+    }
+}
+static WINDOW: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(null_mut());
+static CLOSING: AtomicBool = AtomicBool::new(false);
+thread_local! {
+    static CALLBACK: Cell<Option<fn(Event)>> = const { Cell::new(None) };
+    static ACTIVE: Cell<HWND> = const { Cell::new(null_mut()) };
+    static CAPTURE: RefCell<Capture> = RefCell::new(Capture::default());
+    static RELEASE: RefCell<ReleaseGate> = RefCell::new(ReleaseGate::default());
+    static SHOW_ITEM: Cell<bool> = const { Cell::new(false) };
+    static OBSERVED: Cell<HWND> = const { Cell::new(null_mut()) };
+    static BINDINGS: Cell<Bindings> = const { Cell::new(Bindings::EMPTY) };
+    static CONFLICT: Cell<(u8, bool)> = const { Cell::new((0, false)) };
+    static TASKBAR: Cell<u32> = const { Cell::new(0) };
+    static RATING: Cell<bool> = const { Cell::new(true) };
+    static RESTORE: Cell<bool> = const { Cell::new(false) };
+    static IN_CALLBACK: Cell<bool> = const { Cell::new(false) };
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+fn emit(event: Event) {
+    if CLOSING.load(Ordering::Acquire) && !matches!(event, Event::Exit) {
+        return;
+    }
+    if let Some(callback) = CALLBACK.get() {
+        // A modal dialog can pump WM_TIMER from within a callback.
+        let nested = IN_CALLBACK.replace(true);
+        if !nested || !matches!(event, Event::Tick) {
+            callback(event);
+        }
+        IN_CALLBACK.set(nested);
+    }
+}
+fn pid(hwnd: HWND) -> u32 {
+    let mut id = 0;
+    if !hwnd.is_null() {
+        unsafe {
+            GetWindowThreadProcessId(hwnd, &mut id);
+        }
+    }
+    id
+}
+fn is_game_exe(path: &str, title: &str) -> bool {
+    let exe = path
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let Some(stem) = exe
+        .strip_prefix("pathofexile")
+        .and_then(|s| s.strip_suffix(".exe"))
+    else {
+        return false;
+    };
+    let suffix = stem.strip_prefix('2').unwrap_or(stem);
+    matches!(
+        suffix,
+        "" | "_x64"
+            | "steam"
+            | "_x64steam"
+            | "steam_x64"
+            | "epic"
+            | "_x64epic"
+            | "kakaogames"
+            | "_x64kakaogames"
+    ) && (stem.starts_with('2') || title.trim().eq_ignore_ascii_case("Path of Exile 2"))
+}
+unsafe fn game_window() -> HWND {
+    let hwnd = GetForegroundWindow();
+    let id = pid(hwnd);
+    if id == 0 || id == GetCurrentProcessId() {
+        return null_mut();
+    }
+    let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, id);
+    if process.is_null() {
+        return null_mut();
+    }
+    let mut path = [0u16; 1024];
+    let mut length = path.len() as u32;
+    let ok = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut length);
+    CloseHandle(process);
+    if ok == 0 {
+        return null_mut();
+    }
+    let mut title = [0u16; 128];
+    let count = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32).max(0) as usize;
+    if is_game_exe(
+        &String::from_utf16_lossy(&path[..length as usize]),
+        &String::from_utf16_lossy(&title[..count]),
+    ) {
+        hwnd
+    } else {
+        null_mut()
+    }
+}
+/// Return the previously identified game window only while it still has focus.
+/// Focus notifications can be queued behind the current UI event.
+pub(super) fn foreground_game() -> Option<HWND> {
+    let game = ACTIVE.get();
+    (!game.is_null() && game == unsafe { GetForegroundWindow() }).then_some(game)
+}
+pub fn game_active() -> bool {
+    foreground_game().is_some()
+}
+pub fn tree_unavailable() -> bool {
+    tree_shortcut() == "Unavailable"
+}
+fn last_bindings() -> (u8, bool) {
+    let keys = BINDINGS.get();
+    // Focusing the overlay releases the registrations. Keep displaying the
+    // last completed result until a new session attempts to bind the keys.
+    if keys.attempts == 0 {
+        CONFLICT.get()
+    } else {
+        (keys.missing, keys.fallback)
+    }
+}
+pub fn display_chord(chord: &'static str) -> &'static str {
+    if let Some(index) = SHORTCUTS.iter().position(|(_, _, label)| *label == chord) {
+        if last_bindings().0 & (1 << index) != 0 {
+            return "Unavailable";
+        }
+    }
+    chord
+}
+pub fn tree_shortcut() -> &'static str {
+    let (missing, fallback) = last_bindings();
+    if missing & (1 << (TREE_ID - 1)) == 0 {
+        SHORTCUTS[TREE_ID - 1].2
+    } else if fallback {
+        "Ctrl+Alt+F8"
+    } else {
+        "Unavailable"
+    }
+}
+
+/// A newer panel action takes precedence over a pending item result. If the
+/// game has already been asked to copy, let the existing guarded read finish
+/// so that restoring the previous clipboard still works.
+pub fn dismiss_item_result() {
+    RELEASE.set(ReleaseGate::default());
+    SHOW_ITEM.set(false);
+}
+fn cancel() {
+    dismiss_item_result();
+    CAPTURE.set(Capture::default());
+}
+pub fn copy_regex(text: &str) -> Result<(), String> {
+    if text.is_empty() || text.contains('\0') || text.encode_utf16().count() > 250 {
+        return Err("Stash regex must be 1–250 characters.".into());
+    }
+    clipboard::write(WINDOW.load(Ordering::Relaxed), text)?;
+    cancel();
+    Ok(())
+}
+pub fn quit() {
+    let hwnd = WINDOW.load(Ordering::Relaxed);
+    if !hwnd.is_null() && !CLOSING.swap(true, Ordering::AcqRel) {
+        unsafe {
+            if PostMessageW(hwnd, WM_CLOSE, 0, 0) == 0 {
+                CLOSING.store(false, Ordering::Release);
+            }
+        }
+    }
+}
+
+unsafe extern "system" fn on_foreground(
+    _: HWINEVENTHOOK,
+    _: u32,
+    target: HWND,
+    _: i32,
+    _: i32,
+    _: u32,
+    _: u32,
+) {
+    let window = WINDOW.load(Ordering::Relaxed);
+    if !window.is_null() {
+        PostMessageW(window, FOCUS, target as usize, 0);
+    }
+}
+unsafe fn deactivate(hwnd: HWND) {
+    if !ACTIVE.replace(null_mut()).is_null() {
+        let keys = BINDINGS.replace(Bindings::EMPTY);
+        for id in 1..=FALLBACK_ID {
+            if keys.route(id).is_some() {
+                UnregisterHotKey(hwnd, id as i32);
+            }
+        }
+        cancel();
+    }
+}
+unsafe fn bind_missing(hwnd: HWND) {
+    if !game_active() {
+        deactivate(hwnd);
+        OBSERVED.set(null_mut());
+        return;
+    }
+    let mut keys = BINDINGS.get();
+    keys.bind(Instant::now(), |id, flags, key| {
+        if RegisterHotKey(hwnd, id as i32, MOD_NOREPEAT | flags, key.into()) != 0 {
+            Ok(())
+        } else {
+            Err(GetLastError())
+        }
+    });
+    BINDINGS.set(keys);
+    if keys.retry_at.is_none() {
+        let conflict = (keys.missing, keys.fallback);
+        if CONFLICT.replace(conflict) != conflict && keys.missing != 0 {
+            emit(Event::ShortcutWarning(keys.warning()));
+        }
+    }
+}
+unsafe fn update_focus(hwnd: HWND) {
+    OBSERVED.set(GetForegroundWindow());
+    let game = game_window();
+    if game == ACTIVE.get() {
+        return;
+    }
+    deactivate(hwnd);
+    if game.is_null() {
+        return;
+    }
+    ACTIVE.set(game);
+    cancel();
+    bind_missing(hwnd);
+}
+
+fn key(vk: u16, up: bool) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: unsafe { MapVirtualKeyW(vk.into(), MAPVK_VK_TO_VSC) as u16 },
+                dwFlags: if up { KEYEVENTF_KEYUP } else { 0 },
+                ..Default::default()
+            },
+        },
+    }
+}
+unsafe fn down(vk: u16) -> bool {
+    GetAsyncKeyState(vk.into()) < 0
+}
+// Borrow held Ctrl. Never generate Alt events. Restoring synthetic Alt-down
+// could leave the modifier stuck if the physical key was just released.
+fn copy_plan(ctrl: bool) -> Vec<(u16, bool)> {
+    let mut plan = Vec::with_capacity(4);
+    if !ctrl {
+        plan.push((VK_LCONTROL, false));
+    }
+    plan.extend([(VK_C, false), (VK_C, true)]);
+    if !ctrl {
+        plan.push((VK_LCONTROL, true));
+    }
+    plan
+}
+fn recovery_keys(sent: &[(u16, bool)]) -> Vec<(u16, bool)> {
+    // A partially accepted batch must not leave generated C or Ctrl held.
+    // Never replay a failed item tap or release a user-held Ctrl.
+    let mut keys = Vec::new();
+    for vk in [VK_C, VK_LCONTROL] {
+        if sent
+            .iter()
+            .rev()
+            .find(|(k, _)| *k == vk)
+            .is_some_and(|(_, up)| !up)
+        {
+            keys.push((vk, true));
+        }
+    }
+    keys
+}
+unsafe fn send(keys: &[(u16, bool)]) -> usize {
+    let input: Vec<_> = keys.iter().map(|&(vk, up)| key(vk, up)).collect();
+    if input.is_empty() {
+        return 0;
+    }
+    SendInput(
+        input.len() as u32,
+        input.as_ptr(),
+        size_of::<INPUT>() as i32,
+    ) as usize
+}
+unsafe fn alt_state() -> u8 {
+    u8::from(down(VK_LMENU)) | (u8::from(down(VK_RMENU)) << 1)
+}
+unsafe fn current_target() -> Option<Target> {
+    let game = ACTIVE.get();
+    if game.is_null()
+        || game != GetForegroundWindow()
+        || CLOSING.load(Ordering::Acquire)
+        || [
+            VK_SHIFT, VK_LWIN, VK_RWIN, VK_C, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON,
+        ]
+        .iter()
+        .any(|&vk| down(vk))
+    {
+        return None;
+    }
+    let mut point = POINT::default();
+    if GetCursorPos(&mut point) == 0 {
+        return None;
+    }
+    Some(Target {
+        game: game as isize,
+        cursor: (point.x, point.y),
+        sequence: GetClipboardSequenceNumber(),
+    })
+}
+unsafe fn request_item(hwnd: HWND, route: Route) {
+    if CAPTURE.with_borrow(|c| c.busy()) {
+        return;
+    }
+    let Some(target) = current_target() else {
+        return;
+    };
+    let alt = alt_state();
+    if RELEASE
+        .with_borrow_mut(|g| g.begin(route, target, alt, Instant::now()))
+        .is_some()
+    {
+        copy_item(hwnd, target, route);
+    }
+}
+unsafe fn copy_item(hwnd: HWND, target: Target, route: Route) {
+    let saved = if RESTORE.get() {
+        match clipboard::read(hwnd, None) {
+            Ok(s) => Some(s.into_text()),
+            Err(e) => {
+                emit(Event::Error(e.message().into()));
+                return;
+            }
+        }
+    } else {
+        None
+    };
+
+    if current_target() != Some(target) || alt_state() != 0 || down(VK_MENU) {
+        return;
+    }
+    let plan = copy_plan(down(VK_CONTROL));
+    arm_capture(target, route, saved);
+    let sent = send(&plan);
+    if sent < plan.len() {
+        send(&recovery_keys(&plan[..sent]));
+        cancel();
+        emit(Event::Error(
+            "Windows blocked the item copy. Check the game’s privilege level.".into(),
+        ));
+    }
+}
+fn arm_capture(target: Target, route: Route, saved: Option<String>) {
+    CAPTURE
+        .with_borrow_mut(|c| c.request(target.game, target.sequence, route, saved, Instant::now()));
+    SHOW_ITEM.set(true);
+}
+fn finish_capture(text: &str) -> Option<(Option<Route>, Option<String>)> {
+    let show = SHOW_ITEM.replace(false);
+    let (route, previous) = CAPTURE.with_borrow_mut(|c| c.finish(text))?;
+    Some((show.then_some(route), previous))
+}
+unsafe fn poll(hwnd: HWND) {
+    if RELEASE.with_borrow(|g| g.pending()) {
+        let Some(target) = current_target() else {
+            cancel();
+            return;
+        };
+        let alt = alt_state();
+        if let Some(route) = RELEASE.with_borrow_mut(|g| g.observe(target, alt, Instant::now())) {
+            copy_item(hwnd, target, route);
+        }
+        return;
+    }
+    if !CAPTURE.with_borrow(|c| c.busy()) {
+        return;
+    }
+    let game = ACTIVE.get();
+    if game.is_null() || game != GetForegroundWindow() {
+        cancel();
+        return;
+    }
+    let seq = GetClipboardSequenceNumber();
+    if !CAPTURE.with_borrow_mut(|c| c.ready(game as isize, seq, Instant::now())) {
+        if !CAPTURE.with_borrow(|c| c.busy()) && SHOW_ITEM.replace(false) && game_active() {
+            tray::notice(
+                hwnd,
+                "No item was copied. Hover an item in PoE 2 and try again.",
+            );
+        }
+        return;
+    }
+    let reading = match clipboard::read(hwnd, Some(game)) {
+        Ok(s) => s,
+        Err(clipboard::ReadError::Busy) => return,
+        Err(_) => {
+            cancel();
+            return;
+        }
+    };
+    if CLOSING.load(Ordering::Acquire)
+        || seq != GetClipboardSequenceNumber()
+        || game != GetForegroundWindow()
+    {
+        cancel();
+        return;
+    }
+    if let Some((route, saved)) = finish_capture(&reading.text) {
+        let error = saved.as_ref().and_then(|s| reading.restore(s, seq).err());
+        let text = reading.into_text();
+        if let Some(msg) = error {
+            tray::notice(hwnd, msg);
+        }
+        if let Some(route) = route.filter(|_| game == GetForegroundWindow()) {
+            deliver(route, text);
+        }
+    }
+}
+
+fn deliver(route: Route, text: String) {
+    emit(match route {
+        Route::Price(lock) => Event::Price(text, lock),
+        Route::Weapon => Event::Weapon(text),
+    });
+}
+fn dispatch(id: usize, mut request: impl FnMut(Route)) {
+    if CLOSING.load(Ordering::Acquire) {
+        return;
+    }
+    if matches!(id, 3 | TREE_ID | 6 | 7) {
+        dismiss_item_result();
+    }
+    match id {
+        1 | 2 => request(Route::Price(id == 2)),
+        3 => emit(Event::Settings),
+        4 => request(Route::Weapon),
+        TREE_ID => emit(Event::Passives),
+        6 => emit(Event::Gear),
+        7 => emit(Event::Well),
+        _ => {}
+    }
+}
+unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    match msg {
+        WM_CLOSE => {
+            CLOSING.store(true, Ordering::Release);
+            cancel();
+            PostQuitMessage(0);
+        }
+        _ if CLOSING.load(Ordering::Acquire) => return DefWindowProcW(hwnd, msg, w, l),
+        WM_TIMER if w == 1 => {
+            if OBSERVED.get() != GetForegroundWindow() {
+                update_focus(hwnd);
+            }
+            if BINDINGS.get().retry_at.is_some_and(|t| Instant::now() >= t) {
+                bind_missing(hwnd);
+            }
+            poll(hwnd);
+            emit(Event::Tick);
+        }
+        FOCUS => {
+            // A rapid Alt+Tab away and back can leave both events queued.
+            if ACTIVE.get() != w as HWND {
+                if !ACTIVE.get().is_null() {
+                    emit(Event::WellLostFocus);
+                }
+                cancel();
+            }
+            update_focus(hwnd)
+        }
+        WM_HOTKEY => {
+            let Some(id) = BINDINGS.get().route(w) else {
+                return 0;
+            };
+            RELEASE.set(ReleaseGate::default());
+            let game = ACTIVE.get();
+            if !game.is_null() && game == game_window() {
+                dispatch(id, |route| request_item(hwnd, route))
+            }
+        }
+        tray::NOTIFY => match l as u32 {
+            WM_LBUTTONUP => {
+                dismiss_item_result();
+                emit(Event::Regex);
+            }
+            WM_RBUTTONUP | WM_CONTEXTMENU => {
+                dismiss_item_result();
+                if let Some(action) = tray::menu(hwnd, RATING.get()) {
+                    match action {
+                        Event::Exit => quit(),
+                        Event::Rating => {
+                            RATING.set(!RATING.get());
+                            emit(Event::Rating);
+                        }
+                        _ => emit(action),
+                    }
+                }
+            }
+            _ => {}
+        },
+        _ if msg != 0 && msg == TASKBAR.get() => {
+            if !tray::install(hwnd) {
+                emit(Event::Error("Could not restore the tray icon.".into()));
+            }
+        }
+        _ => return DefWindowProcW(hwnd, msg, w, l),
+    }
+    0
+}
+
+unsafe fn pump(hwnd: HWND) -> Result<(), String> {
+    if SetTimer(hwnd, 1, 40, None) == 0 {
+        return Err("Could not start the UI timer.".into());
+    }
+    if !tray::install(hwnd) {
+        return Err("Could not add Wayglass to the system tray.".into());
+    }
+    let hook = SetWinEventHook(
+        EVENT_SYSTEM_FOREGROUND,
+        EVENT_SYSTEM_FOREGROUND,
+        null_mut(),
+        Some(on_foreground),
+        0,
+        0,
+        WINEVENT_OUTOFCONTEXT,
+    );
+    emit(Event::Ready);
+    if !CLOSING.load(Ordering::Acquire) {
+        update_focus(hwnd);
+    }
+    let mut msg = MSG::default();
+    let result = loop {
+        match GetMessageW(&mut msg, null_mut(), 0, 0) {
+            -1 => break Err("Windows message loop failed.".into()),
+            0 => break Ok(()),
+            _ => {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    };
+    if !hook.is_null() {
+        UnhookWinEvent(hook);
+    }
+    result
+}
+
+pub fn run(callback: fn(Event)) -> Result<(), String> {
+    unsafe {
+        // Match the legacy Wayglass mutex so both listeners cannot run at once.
+        let name = wide(r"Local\Wayglass.Quick");
+        let lock = CreateMutexW(null(), 0, name.as_ptr());
+        if lock.is_null() {
+            return Err("Could not acquire the Wayglass instance lock.".into());
+        }
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            CloseHandle(lock);
+            return Err("Wayglass is already running. Check the system tray.".into());
+        }
+        let class = wide("Wayglass.PriceCheck.Host");
+        let instance = GetModuleHandleW(null());
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(procedure),
+            hInstance: instance,
+            lpszClassName: class.as_ptr(),
+            ..Default::default()
+        };
+        if RegisterClassW(&wc) == 0 {
+            CloseHandle(lock);
+            return Err("Could not register the Wayglass host.".into());
+        }
+        let hwnd = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            class.as_ptr(),
+            class.as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            null_mut(),
+            null_mut(),
+            instance,
+            null(),
+        );
+        let result = if hwnd.is_null() {
+            Err("Could not create the Wayglass host.".into())
+        } else {
+            CLOSING.store(false, Ordering::Release);
+            WINDOW.store(hwnd, Ordering::Release);
+            CALLBACK.set(Some(callback));
+            RATING.set(true);
+            CONFLICT.set((0, false));
+            RESTORE.set(settings().restore);
+            TASKBAR.set(RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()));
+            let outcome = pump(hwnd);
+            CLOSING.store(true, Ordering::Release);
+            deactivate(hwnd);
+            KillTimer(hwnd, 1);
+            tray::remove(hwnd);
+            WINDOW.store(null_mut(), Ordering::Relaxed);
+            emit(Event::Exit);
+            CALLBACK.set(None);
+            TASKBAR.set(0);
+            DestroyWindow(hwnd);
+            outcome
+        };
+        UnregisterClassW(class.as_ptr(), instance);
+        CloseHandle(lock);
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn inactive_host_cannot_claim_a_foreground_game() {
+        // A new host thread has not identified a game window yet.
+        assert!(ACTIVE.get().is_null());
+        assert!(foreground_game().is_none());
+        assert!(!game_active());
+    }
+    #[test]
+    fn newer_navigation_disarms_item_delivery_without_losing_restore() {
+        let target = Target {
+            game: 44,
+            cursor: (10, 25),
+            sequence: 9,
+        };
+        for id in [None, Some(3), Some(TREE_ID), Some(6)] {
+            let navigate = || {
+                if let Some(id) = id {
+                    dispatch(id, |_| panic!("unexpected item request"));
+                } else {
+                    dismiss_item_result();
+                }
+            };
+            RELEASE.with_borrow_mut(|g| {
+                g.begin(Route::Weapon, target, 1, Instant::now());
+            });
+            navigate();
+            assert!(!RELEASE.with_borrow(|g| g.pending()));
+            for route in [Route::Price(false), Route::Price(true), Route::Weapon] {
+                arm_capture(target, route, Some("original".into()));
+                navigate();
+                assert!(!SHOW_ITEM.get());
+                assert!(!CAPTURE.with_borrow_mut(|c| c.ready(44, 9, Instant::now())));
+                assert!(CAPTURE.with_borrow_mut(|c| c.ready(44, 10, Instant::now())));
+                assert_eq!(
+                    finish_capture("Item Class: Test"),
+                    Some((None, Some("original".into())))
+                );
+                assert_eq!(finish_capture("Item Class: Test"), None);
+                arm_capture(target, route, None);
+                assert_eq!(finish_capture("Item Class: New"), Some((Some(route), None)));
+            }
+        }
+    }
+    #[test]
+    fn dismissed_item_cannot_restore_after_focus_loss_or_unrelated_copy() {
+        let target = Target {
+            game: 55,
+            cursor: (0, 0),
+            sequence: 19,
+        };
+        arm_capture(target, Route::Price(true), Some("previous".into()));
+        dismiss_item_result();
+        assert_eq!(finish_capture("other clipboard text"), None);
+        arm_capture(target, Route::Weapon, Some("previous".into()));
+        dismiss_item_result();
+        cancel();
+        assert_eq!(finish_capture("Item Class: Test"), None);
+        assert!(!CAPTURE.with_borrow(|c| c.busy()));
+    }
+    #[test]
+    fn retry_only_missing_keys_until_recovered() {
+        let mut keys = Bindings::EMPTY;
+        let now = Instant::now();
+        keys.bind(now, |id, _, _| {
+            if id == TREE_ID {
+                Err(ERROR_HOTKEY_ALREADY_REGISTERED)
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(keys.retry_at, Some(now + Duration::from_millis(250)));
+        assert_eq!(keys.route(TREE_ID), None);
+        assert_eq!(keys.route(FALLBACK_ID), None);
+        assert_eq!(keys.route(3), Some(3));
+        keys.bind(keys.retry_at.unwrap(), |id, _, key| {
+            assert_eq!((id, key), (TREE_ID, VK_T));
+            Ok(())
+        });
+        assert_eq!(keys.retry_at, None);
+        assert_eq!(keys.missing, 0);
+        assert_eq!(keys.route(TREE_ID), Some(TREE_ID));
+        assert_eq!(keys.route(FALLBACK_ID), None);
+        let saved = BINDINGS.replace(keys);
+        assert_eq!(tree_shortcut(), "Ctrl+Alt+T");
+        BINDINGS.set(saved);
+    }
+    #[test]
+    fn overlay_focus_keeps_the_last_completed_passive_binding() {
+        let saved = BINDINGS.replace(Bindings::EMPTY);
+        let previous = CONFLICT.replace((0, false));
+        let tree = 1 << (TREE_ID - 1);
+        assert_eq!(tree_shortcut(), "Ctrl+Alt+T");
+        CONFLICT.set((tree, true));
+        assert_eq!(tree_shortcut(), "Ctrl+Alt+F8");
+        CONFLICT.set((tree, false));
+        assert_eq!(tree_shortcut(), "Unavailable");
+        let mut rebound = Bindings::EMPTY;
+        rebound.bind(Instant::now(), |_, _, _| Ok(()));
+        BINDINGS.set(rebound);
+        assert_eq!(tree_shortcut(), "Ctrl+Alt+T");
+        CONFLICT.set(previous);
+        BINDINGS.set(saved);
+    }
+    #[test]
+    fn unavailable_passive_shortcuts_never_suggest_a_failed_binding() {
+        let mut keys = Bindings::EMPTY;
+        let saved = BINDINGS.replace(keys);
+        let mut fallback_attempted = false;
+        for _ in 0..BIND_ATTEMPTS {
+            keys.bind(Instant::now(), |id, _, _| match id {
+                TREE_ID => Err(ERROR_HOTKEY_ALREADY_REGISTERED),
+                FALLBACK_ID => {
+                    fallback_attempted = true;
+                    Err(ERROR_HOTKEY_ALREADY_REGISTERED)
+                }
+                _ => Ok(()),
+            });
+            BINDINGS.set(keys);
+            assert_eq!(tree_shortcut(), "Unavailable");
+        }
+        BINDINGS.set(saved);
+        assert!(fallback_attempted && keys.retry_at.is_none());
+        assert_eq!(
+            keys.warning(),
+            "Unavailable: Ctrl+Alt+T (passive shortcut)."
+        );
+    }
+    #[test]
+    fn persistent_tree_conflict_gets_fallback_only_after_two_retries() {
+        let mut keys = Bindings::EMPTY;
+        let mut calls = Vec::new();
+        let mut now = Instant::now();
+        loop {
+            keys.bind(now, |id, mods, key| {
+                calls.push(id);
+                if id == FALLBACK_ID {
+                    assert_eq!((mods, key), (MOD_CONTROL | MOD_ALT, VK_F8));
+                }
+                if id == TREE_ID {
+                    Err(ERROR_HOTKEY_ALREADY_REGISTERED)
+                } else {
+                    Ok(())
+                }
+            });
+            let Some(retry) = keys.retry_at else { break };
+            assert!(!keys.fallback && keys.attempts < 3);
+            now = retry;
+        }
+        assert_eq!(calls, [1, 2, 3, 4, 5, 6, 7, 5, 5, 8]);
+        assert_eq!(keys.route(TREE_ID), None);
+        assert_eq!(keys.route(FALLBACK_ID), Some(TREE_ID));
+        assert!(keys.warning().contains("Ctrl+Alt+F8"));
+        BINDINGS.set(keys);
+        assert_eq!(tree_shortcut(), "Ctrl+Alt+F8");
+        BINDINGS.set(Bindings::EMPTY);
+        assert_eq!(tree_shortcut(), "Ctrl+Alt+T");
+        assert_eq!(BINDINGS.get().route(FALLBACK_ID), None);
+    }
+    #[test]
+    fn failed_or_unrelated_registrations_never_advertise_an_unbound_key() {
+        for error in [ERROR_HOTKEY_ALREADY_REGISTERED, ERROR_ACCESS_DENIED] {
+            let mut keys = Bindings::EMPTY;
+            for _ in 0..3 {
+                keys.bind(Instant::now(), |id, _, _| {
+                    if id == FALLBACK_ID {
+                        assert_eq!(error, ERROR_HOTKEY_ALREADY_REGISTERED);
+                    }
+                    Err(error)
+                });
+            }
+            assert!(keys.retry_at.is_none());
+            assert!(!keys.warning().contains("Ctrl+Alt+F8"));
+            assert!(keys.warning().len() <= 57);
+            for id in 0..=FALLBACK_ID + 1 {
+                assert_eq!(keys.route(id), None);
+            }
+        }
+    }
+    #[test]
+    fn local_defaults() {
+        let s = settings();
+        assert_eq!(s.league, "Standard");
+        assert_eq!(s.listing, "securable");
+        assert!(s.currency.is_empty() && s.collapse && !s.restore);
+    }
+    #[test]
+    fn executable_and_window_gate() {
+        assert!(is_game_exe(
+            r"D:\game\PathOfExileSteam.exe",
+            "Path of Exile 2"
+        ));
+        assert!(is_game_exe("PathOfExile2_x64.exe", "Path of Exile 2"));
+        assert!(!is_game_exe("PathOfExile.exe", "Path of Exile"));
+        assert!(!is_game_exe("PathOfExile2Launcher.exe", "Path of Exile 2"));
+        assert!(!is_game_exe("Notepad.exe", "Path of Exile 2"));
+    }
+    #[test]
+    fn invalid_regex_rejected_before_clipboard_access() {
+        for s in ["", "ab\0e", &"x".repeat(251)] {
+            assert!(copy_regex(s).unwrap_err().contains("250"));
+        }
+    }
+
+    #[test]
+    fn shortcuts_do_not_conflict_or_reserve_ctrl_c() {
+        let mut seen = std::collections::HashSet::new();
+        for (mods, key, _) in SHORTCUTS {
+            assert_ne!(key, VK_C);
+            assert!(seen.insert((mods, key)));
+        }
+        assert!(seen.contains(&(MOD_CONTROL | MOD_ALT, VK_W)));
+        assert!(!seen.contains(&(MOD_CONTROL | MOD_ALT, VK_H)));
+        assert!(seen.contains(&(MOD_CONTROL | MOD_ALT, VK_T)));
+        assert!(seen.contains(&(MOD_CONTROL | MOD_ALT, VK_G)));
+        assert!(seen.contains(&(MOD_CONTROL | MOD_ALT, VK_A)));
+    }
+}

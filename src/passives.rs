@@ -1,0 +1,1666 @@
+//! Read-only PoB2 snapshot inspector. No HTTP, account lookup, or game access.
+//! See data/passives/README.md for the versioned graph and its provenance.
+#[path = "passives/armour.rs"]
+mod armour;
+#[path = "passives/skills.rs"]
+mod skills;
+use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine};
+use flate2::read::ZlibDecoder;
+use roxmltree::{Document, Node, ParsingOptions};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    io::Read,
+    sync::LazyLock,
+};
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Review {
+    #[serde(default)]
+    pub pob: crate::pob::Snapshot,
+    /// Imported total and requirement pairs in Strength, Dexterity, Intelligence order.
+    #[serde(default)]
+    pub attributes: [Option<(i32, i32)>; 3],
+    pub title: String,
+    pub summary: String,
+    pub notes: Vec<String>,
+    pub findings: Vec<String>,
+    pub defence: Option<[i32; 10]>,
+    pub allocated: usize,
+    pub matched: usize,
+    pub tree: String,
+    #[serde(default)]
+    pub gear: Vec<Gear>,
+    #[serde(default)]
+    pub notables: Vec<String>,
+    #[serde(default)]
+    pub keystones: Vec<String>,
+    #[serde(default)]
+    pub armour_shared: i32,
+    #[serde(default)]
+    pub armour_by_element: [i32; 3],
+    #[serde(default)]
+    pub armour_chaos: i32,
+    #[serde(default)]
+    pub armour_source: String,
+    #[serde(default)]
+    pub armour_estimated: bool,
+    #[serde(default)]
+    pub armour_partial: bool,
+    #[serde(default)]
+    pub active_nodes: Vec<(u32, String)>,
+    #[serde(default)]
+    pub flagged_nodes: Vec<(u32, String)>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Gear {
+    pub slot: String,
+    pub name: String,
+    pub base: String,
+    pub lines: Vec<String>,
+    pub notes: Vec<String>,
+    #[serde(default)]
+    pub conflicts: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Passive(String, Vec<String>, Vec<u32>, u8);
+#[derive(Deserialize)]
+struct Dictionary {
+    classes: Vec<String>,
+    nodes: HashMap<u32, Passive>,
+    #[serde(default)]
+    choices: HashMap<u32, HashMap<u32, Vec<String>>>,
+}
+
+const MAX_SOURCE: usize = 4 * 1024 * 1024;
+const MAX_XML: usize = 8 * 1024 * 1024;
+fn decode(input: &str) -> Result<String, String> {
+    if input.len() > MAX_SOURCE {
+        return Err("Build export is larger than 4 MiB.".into());
+    }
+    let trimmed = input.trim().trim_start_matches('\u{feff}').trim();
+    if trimmed.starts_with('<') {
+        return Ok(trimmed.to_owned());
+    }
+    if trimmed.is_empty() || trimmed.contains("://") {
+        return Err("Copy the Path of Building 2 export code first.".into());
+    }
+    let encoded: String = trimmed
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .map(|c| match c {
+            '-' => '+',
+            '_' => '/',
+            other => other,
+        })
+        .collect();
+    let packed = STANDARD_NO_PAD
+        .decode(encoded.trim_end_matches('='))
+        .map_err(|_| "Unrecognized build code. Use a complete PoB2 export.")?;
+    let mut xml = String::new();
+    ZlibDecoder::new(&packed[..])
+        .take((MAX_XML + 1) as u64)
+        .read_to_string(&mut xml)
+        .map_err(|_| "The build code could not be decompressed.")?;
+    if xml.len() > MAX_XML {
+        return Err("Unpacked build exceeds 8 MiB.".into());
+    }
+    Ok(xml)
+}
+
+fn dictionary(version: &str) -> Result<Dictionary, String> {
+    let bytes: &[u8] = match version {
+        "0_5" => include_bytes!("../data/passives/0_5.z"),
+        "1_0" => include_bytes!("../data/passives/1_0.z"),
+        _ => return Err("Unsupported passive tree. Export a PoB2 build using 1.0 or 0.5.".into()),
+    };
+    let mut body = Vec::new();
+    ZlibDecoder::new(bytes)
+        .read_to_end(&mut body)
+        .map_err(|_| "The passive data is unavailable.")?;
+    serde_json::from_slice(&body).map_err(|_| "Invalid bundled passive data.".into())
+}
+
+fn child<'a, 'b>(n: Node<'a, 'b>, tag: &str) -> Option<Node<'a, 'b>> {
+    n.children().find(|node| node.has_tag_name(tag))
+}
+fn ids(values: &str) -> Result<BTreeSet<u32>, String> {
+    let mut set = BTreeSet::new();
+    for value in values.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        set.insert(value.parse().map_err(|_| "Invalid passive node number.")?);
+        if set.len() > 1024 {
+            return Err("Too many passive nodes in one build.".into());
+        }
+    }
+    Ok(set)
+}
+
+// Match only known trade bases, never infer a weapon from a character name or skill.
+static BASES: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
+    include_str!("../data/trade/items.tsv")
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split('\t');
+            let base = fields.next()?;
+            if fields.next()? != "ITEM" {
+                return None;
+            }
+            let kind = match fields.next()? {
+                "Warstaff" => "Quarterstaff",
+                "Targe" | "Buckler" | "Tower Shield" | "Crest Shield" => "Shield",
+                "One Hand Mace" | "Two Hand Mace" => "Mace",
+                "One Hand Axe" | "Two Hand Axe" => "Axe",
+                "One Hand Sword" | "Two Hand Sword" => "Sword",
+                other => other,
+            };
+            Some((base, kind))
+        })
+        .collect()
+});
+const SLOTS: [&str; 19] = [
+    "Weapon 1",
+    "Weapon 2",
+    "Helmet",
+    "Body Armour",
+    "Gloves",
+    "Boots",
+    "Amulet",
+    "Belt",
+    "Ring 1",
+    "Ring 2",
+    "Ring 3",
+    "Flask 1",
+    "Flask 2",
+    "Charm 1",
+    "Charm 2",
+    "Charm 3",
+    "Charm 4",
+    "Charm 5",
+    "Charm 6",
+];
+
+fn clean_label(s: &str) -> String {
+    s.chars()
+        .filter(|c| !c.is_control())
+        .take(85)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+fn mod_line(s: &str, selected: Option<&str>, catalyst: bool) -> Option<String> {
+    let mut text = s.trim();
+    let mut range = None;
+    let mut tagged_range = false;
+    let mut scaled = false;
+    let mut selection_unknown = false;
+    let mut rune = false;
+    while text.starts_with('{') {
+        let (tag, rest) = text.strip_prefix('{')?.split_once('}')?;
+        if tag == "disabled" {
+            return None;
+        }
+        selection_unknown |=
+            tag.starts_with("version:") || tag.starts_with("group:") || tag.starts_with("base:");
+        if let Some(variants) = tag.strip_prefix("variant:") {
+            match selected {
+                Some(pick) if !variants.split(',').any(|v| v.trim() == pick) => return None,
+                None => selection_unknown = true,
+                _ => {}
+            }
+        }
+        if let Some(value) = tag.strip_prefix("range:") {
+            scaled |= tagged_range;
+            tagged_range = true;
+            range = value
+                .parse::<f64>()
+                .ok()
+                .filter(|x| (0.0..=1.0).contains(x));
+        }
+        scaled |= tag.starts_with("corruptedRange:")
+            || tag.starts_with("valueScalar:")
+            || tag.starts_with("displayValueScalar:");
+        rune |= tag == "rune";
+        text = rest.trim_start();
+    }
+    if text.len() > 240
+        || text.contains(['<', '>', '{', '}'])
+        || text.contains("://")
+        || text.chars().any(char::is_control)
+        || text.is_empty()
+        || text.starts_with("--------")
+    {
+        return None;
+    }
+    // Keep split conditions next to the affected roll. If the condition
+    // disappears, swap would treat a temporary resistance as permanent.
+    let lower = text.to_ascii_lowercase();
+    let condition = crate::swap::conditional(&lower);
+    // Skip PoB metadata, internal IDs, item provenance, custom notes and tags.
+    if let Some((key, value)) = text.split_once(':') {
+        if !matches!(
+            key,
+            "Armour"
+                | "Runic Ward"
+                | "Evasion"
+                | "Spirit"
+                | "Bonded"
+                | "Energy Shield"
+                | "Evasion Rating"
+                | "Physical Damage"
+                | "Elemental Damage"
+                | "Attacks per Second"
+                | "Critical Hit Chance"
+                | "Block Chance"
+        ) && (!condition || !value.is_empty())
+        {
+            return None;
+        }
+    }
+    let resistance = lower.contains("resistance");
+    if selection_unknown && !resistance && !condition {
+        return None;
+    }
+    if !text.chars().any(|c| c.is_ascii_digit())
+        && !resistance
+        && !condition
+        && !text.starts_with("Allocates ")
+        && !text.starts_with("Cannot ")
+        && !text.starts_with("Immune ")
+        && !matches!(
+            text,
+            "Corrupted" | "Sanctified" | "Mirrored" | "Unidentified"
+        )
+    {
+        return None;
+    }
+    // The gear planner also subtracts imported attributes. A raw value with
+    // an unresolved multiplier cannot safely be used as a flat bonus.
+    let attribute = ["Strength", "Dexterity", "Intelligence", "all Attributes"]
+        .iter()
+        .any(|suffix| text.ends_with(suffix));
+    if attribute && (scaled || (catalyst && !rune)) {
+        // Preserve an unresolved range verbatim and skip range resolution.
+        if text.trim_start_matches(['+', '-']).starts_with('(') {
+            return Some(text.to_owned());
+        }
+        return Some(format!("(unresolved) {text}"));
+    }
+    if resistance {
+        // PoB2 Item.lua serializes final rune values. Other modifiers can
+        // depend on catalysts, item variants and additional value scalars.
+        // Never expose uncertain resistance as a simple additive amount.
+        let unknown = || Some(format!("(unresolved) {text}"));
+        if selection_unknown || scaled || (catalyst && !rune) {
+            return unknown();
+        }
+        if tagged_range {
+            return armour::resolve_roll(text, range)
+                .filter(|s| !s.contains(['(', ')']))
+                .or_else(unknown);
+        }
+        if text.trim_start_matches(['+', '-']).starts_with('(') {
+            return unknown();
+        }
+        return Some(text.to_owned());
+    }
+    if !scaled
+        && [
+            "of Armour also applies",
+            "Strength",
+            "Dexterity",
+            "Intelligence",
+            "Attributes",
+            "Spirit",
+            "Reservation",
+        ]
+        .iter()
+        .any(|term| text.contains(term))
+    {
+        if let Some(resolved) = armour::resolve_roll(text, range) {
+            return Some(resolved);
+        }
+    }
+    Some(text.to_owned())
+}
+
+// A malformed explicit choice must never hide every variant-specific roll.
+// Unselected items in other sets are intentionally ignored.
+fn selected_variant<'a>(item: Node<'a, '_>) -> Result<Option<&'a str>, &'static str> {
+    const INVALID: &str = "Invalid item variant. Select it in PoB2 and export again.";
+    let mut choice = item.attribute("variant").map(str::trim);
+    let text = item.text().unwrap_or_default();
+    let mut declared = 0usize;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with("Variant:") {
+            declared += 1;
+        }
+        let Some(value) = line
+            .strip_prefix("Selected Variant:")
+            .or_else(|| line.strip_prefix("Selected Variant 1:"))
+        else {
+            continue;
+        };
+        let value = value.trim();
+        if choice.is_some_and(|previous| value != previous) {
+            return Err(INVALID);
+        }
+        choice = Some(value);
+    }
+    let Some(value) = choice else { return Ok(None) };
+    let number = value.parse::<u32>().map_err(|_| INVALID)?;
+    if number == 0 || number.to_string() != value || (declared > 0 && number as usize > declared) {
+        return Err(INVALID);
+    }
+    // Some compact exports omit the list of variants, retaining tagged
+    // modifier lines only. A selection must then match one of those IDs.
+    if declared == 0
+        && text.contains("{variant:")
+        && !text.split("{variant:").skip(1).any(|v| {
+            v.split_once('}')
+                .is_some_and(|(ids, _)| ids.split(',').any(|id| id.trim() == value))
+        })
+    {
+        return Err(INVALID);
+    }
+    Ok(Some(value))
+}
+
+fn read_gear(slot: &str, item: Node<'_, '_>, variant: Option<&str>) -> Option<Gear> {
+    let mut raw = item
+        .text()?
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let first = raw.next()?;
+    let rarity = first.strip_prefix("Rarity: ")?.to_ascii_uppercase();
+    let name = clean_label(raw.next()?);
+    let base = if matches!(rarity.as_str(), "UNIQUE" | "RARE" | "RELIC") {
+        clean_label(raw.next()?)
+    } else if BASES.contains_key(name.as_str()) {
+        name.clone()
+    } else {
+        let words = format!(" {name} ");
+        BASES
+            .keys()
+            .filter(|base| words.contains(&format!(" {base} ")))
+            .max_by_key(|s| s.len())
+            .map(|s| s.to_string())
+            .unwrap_or_default()
+    };
+    if name.is_empty() {
+        return None;
+    }
+    let catalyst = raw
+        .clone()
+        .find_map(|s| s.strip_prefix("CatalystQuality:"))
+        .map_or_else(
+            || raw.clone().any(|s| s.starts_with("Catalyst:")),
+            |v| v.trim().parse::<u16>() != Ok(0),
+        )
+        || raw.clone().any(|s| {
+            s.starts_with("Quality (") && s.contains(" Modifiers):") && !s.ends_with(" +0%")
+        });
+    let lines = raw
+        .filter_map(|s| mod_line(s, variant, catalyst))
+        .take(24)
+        .collect();
+    Some(Gear {
+        slot: slot.to_owned(),
+        name,
+        base,
+        lines,
+        notes: Vec::new(),
+        conflicts: Vec::new(),
+    })
+}
+
+// Check selected item text before omitting non-numeric lines for display.
+// A modifier can redirect otherwise unrelated skill scaling. No single
+// missing skill tag is reliable when the export contains such an effect.
+fn redirects_bonus(text: &str) -> bool {
+    text.lines().any(|line| {
+        let line = line.to_ascii_lowercase();
+        (line.contains("also appl") || line.contains("instead appl"))
+            && [
+                "spell",
+                "attack",
+                "minion",
+                "melee",
+                "projectile",
+                "totem",
+                "cast speed",
+            ]
+            .iter()
+            .any(|word| line.contains(word))
+    })
+}
+
+fn equipment(root: Node<'_, '_>) -> Result<(Vec<Gear>, u8, bool), &'static str> {
+    let Some(items) = child(root, "Items") else {
+        return Ok((vec![], 1, false));
+    };
+    const BAD_SET: &str = "Invalid active item set. Select it in PoB2 and export again.";
+    const BAD_WEAPON: &str = "Invalid weapon set. Select set 1, 2 or 3 in PoB2.";
+    let id = items.attribute("activeItemSet").unwrap_or("1");
+    if !id
+        .parse::<u32>()
+        .is_ok_and(|n| n != 0 && n.to_string() == id)
+    {
+        return Err(BAD_SET);
+    }
+    // Legacy direct slots belong to default set 1, and only apply if the
+    // file has no ItemSet children. Never substitute them for a missing set.
+    let mut sets = items
+        .children()
+        .filter(|n| n.has_tag_name("ItemSet"))
+        .peekable();
+    let selected = if sets.peek().is_none() && id == "1" {
+        items
+    } else {
+        let mut matches = sets.filter(|n| n.attribute("id") == Some(id));
+        let set = matches.next().ok_or(BAD_SET)?;
+        if matches.next().is_some() {
+            return Err(BAD_SET);
+        }
+        set
+    };
+    let weapon_set = match selected
+        .attribute("weaponSet")
+        .or_else(|| items.attribute("weaponSet"))
+    {
+        Some("1") => 1,
+        Some("2") => 2,
+        Some("3") => 3,
+        Some(_) => return Err(BAD_WEAPON),
+        None => match selected
+            .attribute("useSecondWeaponSet")
+            .or_else(|| items.attribute("useSecondWeaponSet"))
+        {
+            Some("true") => 2,
+            None | Some("false") => 1,
+            _ => return Err(BAD_WEAPON),
+        },
+    };
+    let defs: HashMap<_, _> = items
+        .children()
+        .filter(|n| n.has_tag_name("Item"))
+        .filter_map(|n| Some((n.attribute("id")?, n)))
+        .collect();
+    let slots: HashMap<_, _> = selected
+        .children()
+        .filter(|n| n.has_tag_name("Slot"))
+        .filter_map(|n| Some((n.attribute("name")?, n.attribute("itemId")?)))
+        .collect();
+    let mut gear = Vec::new();
+    let mut equipped = BTreeSet::new();
+    let mut redirected = false;
+    for slot in SLOTS {
+        let key = if slot.starts_with("Weapon") {
+            match weapon_set {
+                2 => format!("{slot} Swap"),
+                3 => format!("{slot} Swap 2"),
+                _ => slot.to_string(),
+            }
+        } else {
+            slot.to_string()
+        };
+        let Some(&id) = slots.get(key.as_str()).filter(|&&id| id != "0") else {
+            continue;
+        };
+        if equipped.insert(id) {
+            let Some(&node) = defs.get(id) else { continue };
+            if let Some(item) = read_gear(slot, node, selected_variant(node)?) {
+                redirected |= node.text().is_some_and(redirects_bonus);
+                gear.push(item);
+            }
+        }
+    }
+    Ok((gear, weapon_set, redirected))
+}
+
+fn player_stats<'a>(build: Node<'a, '_>) -> HashMap<&'a str, i32> {
+    build
+        .children()
+        .filter(|n| n.has_tag_name("PlayerStat"))
+        .filter_map(|n| {
+            let v = n.attribute("value")?.parse::<f64>().ok()?;
+            if !v.is_finite() || v.abs() > 100_000_000.0 {
+                return None;
+            }
+            Some((n.attribute("stat")?, v.floor() as i32))
+        })
+        .collect()
+}
+struct Mitigation {
+    flat: Option<i32>,
+    armour: armour::Armour,
+    hints: BTreeMap<&'static str, BTreeSet<String>>,
+}
+impl Mitigation {
+    fn new(stats: &HashMap<&str, i32>) -> Self {
+        // PhysicalDamageReduction already includes the armour estimate at
+        // PoB's chosen hit size. Never count it as additional reduction.
+        Self {
+            flat: stats
+                .get("BasePhysicalDamageReductionWhenHit")
+                .or_else(|| stats.get("BasePhysicalDamageReduction"))
+                .copied()
+                .filter(|v| (0..=90).contains(v)),
+            armour: armour::Armour::default(),
+            hints: BTreeMap::new(),
+        }
+    }
+    fn check(&mut self, source: &str, line: &str) -> Option<&'static str> {
+        let text = line.to_ascii_lowercase();
+        if [
+            "minion",
+            "allies",
+            "companion",
+            "totem",
+            "enemy",
+            "enemies",
+            "monster",
+        ]
+        .iter()
+        .any(|word| text.contains(word))
+        {
+            return None;
+        }
+        let hint = if self.flat.is_none() && text.contains("additional physical damage reduction") {
+            "Verify extra physical reduction in Defences. No total was exported."
+        } else if self.armour.partial
+            && text.contains("armour also applies to elemental damage")
+            && (text.contains(" while ") || text.contains(" if ") || text.contains(")%"))
+        {
+            "Verify conditional elemental armour in Defences."
+        } else if text.contains("maximum physical damage reduction is") {
+            "A custom physical reduction cap can change maximum hit estimates."
+        } else {
+            return None;
+        };
+        self.hints
+            .entry(hint)
+            .or_default()
+            .insert(source.to_owned());
+        Some(hint)
+    }
+    fn add_notes(&self, notes: &mut Vec<String>) {
+        for (hint, sources) in &self.hints {
+            if let Some(first) = sources.first() {
+                let count = sources.len() - 1;
+                let label = if count > 0 {
+                    format!("{first} + {count} more")
+                } else {
+                    first.clone()
+                };
+                notes.push(format!("{label} · {hint}"));
+            }
+        }
+    }
+}
+fn defence(
+    stats: &HashMap<&str, i32>,
+    ci: bool,
+    scope: &Mitigation,
+    notes: &mut Vec<String>,
+) -> Option<[i32; 10]> {
+    let stat = |key: &str| stats.get(key).copied();
+    let life = stat("LifeUnreserved").or_else(|| stat("Life"))?;
+    if life < 1 || (ci && life != 1) {
+        return None;
+    }
+    let es = stat("EnergyShieldRecoveryCap").or_else(|| stat("EnergyShield"))?;
+    let armour = stat("Armour")?;
+    let res = [
+        stat("FireResist")?,
+        stat("ColdResist")?,
+        stat("LightningResist")?,
+        if ci { 0 } else { stat("ChaosResist")? },
+    ];
+    if armour < 0 || es < 0 || !res.iter().all(|r| (-200..=90).contains(r)) {
+        return None;
+    }
+    let flat = scope.flat;
+    if flat.is_none() {
+        notes.push("Extra physical reduction missing. Check the 0% default in Defences.".into());
+    }
+    Some([
+        life,
+        es,
+        armour,
+        res[0],
+        res[1],
+        res[2],
+        res[3],
+        flat.unwrap_or(0),
+        scope.armour.shared,
+        i32::from(ci),
+    ])
+}
+
+struct Checks {
+    ci: bool,
+    blood: bool,
+    never_crit: bool,
+    oath: bool,
+    hands: Vec<&'static str>,
+    complete: bool,
+}
+impl Checks {
+    fn bonus(
+        &self,
+        stats: &[String],
+        small: bool,
+        skills: &skills::Skills,
+    ) -> Option<(bool, String)> {
+        if small {
+            if let Some(family) = skills.missing_family(stats) {
+                return Some((true, format!("No enabled {family} skill. Check swaps.")));
+            }
+        }
+        let [line] = stats else { return None };
+        if let Some(reason) = self.conflict(line, skills) {
+            return Some((true, reason));
+        }
+        self.reason(line)
+            .or_else(|| self.weapon(line))
+            .map(|reason| (false, reason))
+    }
+    fn conflict(&self, line: &str, skills: &skills::Skills) -> Option<String> {
+        if let Some(reason) = skills.conflict(line) {
+            return Some(reason);
+        }
+        if self.never_crit
+            && line
+                .strip_suffix("% increased Critical Hit Chance")
+                .and_then(|n| n.parse::<u16>().ok())
+                .is_some_and(|n| n > 0)
+        {
+            return Some("Resolute Technique prevents your critical hits.".into());
+        }
+        None
+    }
+    fn reason(&self, line: &str) -> Option<String> {
+        let lower = line.to_ascii_lowercase();
+        if lower.contains("minion")
+            || lower.contains("allies")
+            || lower.contains("companion")
+            || lower.contains("against you")
+            || lower.contains("enemy")
+        {
+            return None;
+        }
+        if self.ci
+            && (lower.ends_with("to maximum life") || lower.ends_with("increased maximum life"))
+        {
+            return Some("Chaos Inoculation fixes life at 1. Check for life conversions.".into());
+        }
+        if self.ci
+            && !self.oath
+            && (lower.ends_with("increased life recovery rate")
+                || lower.ends_with("per 5% missing unreserved life"))
+        {
+            return Some("Chaos Inoculation leaves no missing life to recover while alive.".into());
+        }
+        if self.blood
+            && (lower.ends_with("maximum mana") || lower.ends_with("mana regeneration rate"))
+        {
+            return Some("Blood Magic removes the mana pool. Check for conversion effects.".into());
+        }
+        if self.never_crit
+            && (lower.contains("increased critical hit chance")
+                || lower.contains("increased critical damage bonus"))
+        {
+            return Some("Resolute Technique prevents your critical hits.".into());
+        }
+        None
+    }
+    fn weapon(&self, line: &str) -> Option<String> {
+        if !self.complete || self.hands.is_empty() {
+            return None;
+        }
+        let check = [
+            ("with Maces", "Mace"),
+            ("with Bows", "Bow"),
+            ("with Spears", "Spear"),
+            ("with Crossbows", "Crossbow"),
+            ("with Daggers", "Dagger"),
+            ("with Wands", "Wand"),
+            ("with Quarterstaves", "Quarterstaff"),
+            ("with Axes", "Axe"),
+            ("with Swords", "Sword"),
+            ("with Flails", "Flail"),
+            ("holding a Shield", "Shield"),
+            ("on Equipped Shield", "Shield"),
+        ];
+        let (_, required) = check
+            .into_iter()
+            .find(|(suffix, _)| line.ends_with(suffix))?;
+        if self.hands.contains(&required) {
+            return None;
+        }
+        Some(format!(
+            "Requires {required}. Active gear shows {}. Check swaps.",
+            self.hands.join(" + ")
+        ))
+    }
+}
+
+// The packed graph excludes attribute choices, quest nodes and switches from
+// kind 1. Ascendancy smalls are excluded from Hulking Form separately, as in
+// PoB2 CalcSetup.lua, buildModListForNode. Only scale the original tree stat.
+fn ordinary_small(version: &str, id: u32, kind: u8) -> bool {
+    kind == 1 && crate::registration::main_tree(version, id)
+}
+
+fn hulking_bonus(stats: &[String]) -> Option<String> {
+    let [line] = stats else { return None };
+    let (number, _) = line.split_once("% increased ")?;
+    let base = number.split_whitespace().next_back()?.parse::<u16>().ok()?;
+    Some(format!(
+        "{}% with Hulking Form. ",
+        u32::from(base) * 150 / 100
+    ))
+}
+
+fn detour(version: &str, active: &[(u32, String)], id: u32) -> Option<String> {
+    let crate::routes::Bypass::Alternative(path) = crate::routes::bypass(version, active, id)
+    else {
+        return None;
+    };
+    let cost = path.len();
+    let mut via = crate::routes::name(version, *path.first()?)?.to_owned();
+    for next in &path[1..] {
+        let label = crate::routes::name(version, *next)?;
+        if via.len() + label.len() > 30 {
+            via.push('…');
+            break;
+        }
+        via.push_str(" → ");
+        via.push_str(label);
+    }
+    Some(format!(
+        "Path only · #{id} · Check {via} (+{cost} first). Verify links."
+    ))
+}
+
+pub fn import(source: &str) -> Result<Review, String> {
+    let xml = decode(source)?;
+    let doc = Document::parse_with_options(
+        &xml,
+        ParsingOptions {
+            allow_dtd: false,
+            nodes_limit: 100_000,
+        },
+    )
+    .map_err(|_| "Invalid or incomplete Path of Building XML.")?;
+    let root = doc.root_element();
+    if !root.has_tag_name("PathOfBuilding2") {
+        return Err("Choose a Path of Building 2 export.".into());
+    }
+    let build = child(root, "Build").ok_or("Missing PoB2 build information.")?;
+    let tree = child(root, "Tree").ok_or("This export has no passive tree.")?;
+    let index = tree
+        .attribute("activeSpec")
+        .unwrap_or("1")
+        .parse::<usize>()
+        .map_err(|_| "Invalid active tree.")?;
+    let spec = tree
+        .children()
+        .filter(|n| n.has_tag_name("Spec"))
+        .nth(index.checked_sub(1).ok_or("Invalid active tree.")?)
+        .ok_or("Missing active tree.")?;
+    let version = spec
+        .attribute("treeVersion")
+        .ok_or("Export lacks a tree version.")?
+        .replace('.', "_");
+    let dict = dictionary(&version)?;
+    let mut nodes = ids(spec
+        .attribute("nodes")
+        .ok_or("Missing node IDs. Use a full PoB2 export.")?)?;
+    let all = nodes.clone();
+    let (mut gear, set, redirected) = equipment(root)?;
+    let mut swap_allocations = false;
+    for group in spec.children().filter(|n| n.is_element()) {
+        let Some(other) = group
+            .tag_name()
+            .name()
+            .strip_prefix("WeaponSet")
+            .and_then(|s| s.parse::<u8>().ok())
+        else {
+            continue;
+        };
+        let group_nodes = ids(group.attribute("nodes").unwrap_or(""))?;
+        swap_allocations |= !group_nodes.is_empty();
+        if other != set {
+            for n in group_nodes {
+                nodes.remove(&n);
+            }
+        }
+    }
+    let allocated = nodes.len();
+    let matched = nodes
+        .iter()
+        .filter(|id| dict.nodes.contains_key(id))
+        .count();
+    if matched == 0 {
+        return Err("No allocated nodes matched this tree version.".into());
+    }
+    let level = build
+        .attribute("level")
+        .and_then(|s| s.parse::<u8>().ok())
+        .filter(|n| (1..=100).contains(n));
+    let class = ["ascendClassName", "className"]
+        .iter()
+        .filter_map(|&key| build.attribute(key))
+        .find(|s| dict.classes.iter().any(|c| c == s))
+        .unwrap_or("PoE2 build");
+    let title = level.map_or_else(|| class.to_string(), |n| format!("Level {n} · {class}"));
+    let weapons: Vec<_> = gear
+        .iter()
+        .filter(|g| g.slot.starts_with("Weapon "))
+        .collect();
+    let kinds: Vec<_> = weapons
+        .iter()
+        .filter_map(|g| BASES.get(g.base.as_str()).copied())
+        .collect();
+    let complete = weapons.len() == kinds.len() && weapons.iter().any(|g| g.slot == "Weapon 1");
+    let rules = Checks {
+        ci: nodes.contains(&56349),
+        blood: nodes.contains(&51749),
+        never_crit: nodes.contains(&44017),
+        oath: nodes.contains(&52),
+        hands: kinds,
+        complete,
+    };
+    let mut notes = Vec::new();
+    let mut findings = Vec::new();
+    let weapon = if complete {
+        rules.hands.join(" + ")
+    } else {
+        "Gear incomplete".into()
+    };
+    let summary = format!(
+        "Tree {} · {matched}/{allocated} nodes · {weapon}",
+        version.replace('_', ".")
+    );
+    if !complete {
+        notes.push("Weapon checks need recognized bases in the selected item set.".into());
+    }
+    if matched != allocated {
+        notes.push("Unknown passive IDs were skipped.".into());
+    }
+    if nodes.len() != all.len() {
+        notes.push(format!(
+            "Only weapon set {set} and shared passives are active."
+        ));
+    }
+    if rules.blood && nodes.contains(&45918) {
+        findings.push("Mind Over Matter has no mana buffer with Blood Magic.".into());
+    }
+    if rules.blood && rules.ci {
+        findings.push(
+            "Blood Magic uses life for skill costs. Chaos Inoculation limits life to 1.".into(),
+        );
+    }
+    if rules.blood && nodes.contains(&57513) {
+        findings.push("Eldritch Battery converts ES to mana, which Blood Magic removes.".into());
+    }
+    let mut seen = BTreeSet::new();
+    let exported = player_stats(build);
+    let redirected = redirected
+        || nodes
+            .iter()
+            .filter_map(|id| dict.nodes.get(id))
+            .any(|p| p.1.iter().any(|line| redirects_bonus(line)));
+    let skills = skills::Skills::inspect(root, set, &exported, nodes.contains(&14793), redirected);
+    let mut scope = Mitigation::new(&exported);
+    scope.armour = armour::calculate(&exported, &dict, &nodes, spec, &gear, &mut notes, &version);
+    let mut notables = BTreeSet::new();
+    let mut keystones = BTreeSet::new();
+    let active_nodes: Vec<_> = nodes
+        .iter()
+        .filter_map(|&id| dict.nodes.get(&id).map(|p| (id, p.0.clone())))
+        .collect();
+    let overrides: BTreeSet<u32> = child(spec, "Overrides")
+        .into_iter()
+        .flat_map(|group| group.children())
+        .filter_map(|n| n.attribute("nodeId")?.parse().ok())
+        .collect();
+    let mut small_count = 0;
+    let mut path_count = 0;
+    let hulking = nodes.contains(&30115);
+    let mut flagged_nodes = Vec::new();
+    for id in &nodes {
+        let Some(Passive(name, stats, links, kind)) = dict.nodes.get(id) else {
+            continue;
+        };
+        if !name.is_empty() {
+            if *kind == 2 {
+                notables.insert(name.clone());
+            }
+            if *kind == 3 {
+                keystones.insert(name.clone());
+            }
+        }
+        for line in stats {
+            let source = if name.len() <= 26 {
+                name.clone()
+            } else {
+                format!("Passive #{id}")
+            };
+            scope.check(&source, line);
+        }
+        if matches!(*kind, 0 | 3) || stats.is_empty() || overrides.contains(id) {
+            continue;
+        }
+        let small = ordinary_small(&version, *id, *kind);
+        if small
+            && !stats.iter().all(|s| {
+                [
+                    " to Strength",
+                    " to Dexterity",
+                    " to Intelligence",
+                    " to all Attributes",
+                ]
+                .iter()
+                .any(|suffix| s.ends_with(suffix))
+            })
+        {
+            small_count += 1;
+        }
+        // A terminal node alone says nothing about the value of its stats.
+        let Some((unused, mut reason)) = rules.bonus(stats, small, &skills) else {
+            continue;
+        };
+        if small && hulking {
+            if let Some(amount) = hulking_bonus(stats) {
+                reason.insert_str(0, &amount);
+            }
+        }
+        // Include links to the other weapon set when protecting the route.
+        // Never count a connector as an unconditionally unused point.
+        if links.iter().filter(|other| all.contains(other)).count() > 1 {
+            if small && unused {
+                path_count += 1;
+                flagged_nodes.push((*id, format!("Path only · Keep the link. {reason}")));
+                if !swap_allocations && matched == allocated && overrides.is_empty() {
+                    if let Some(via) = detour(&version, &active_nodes, *id) {
+                        findings.push(via);
+                    }
+                }
+            }
+            continue;
+        }
+        let prefix = if unused { "Unused  ·  " } else { "" };
+        flagged_nodes.push((*id, format!("{prefix}{reason}")));
+        if seen.insert((name, reason.clone())) {
+            findings.push(format!("{prefix}{name} (#{id}) · {reason}"));
+        }
+    }
+    let titan = if hulking {
+        " Hulking Form adds 50% effect."
+    } else {
+        ""
+    };
+    notes.push(format!(
+        "Small passives · {small_count} checked, {path_count} path only.{titan}"
+    ));
+    for g in &mut gear {
+        for line in &g.lines {
+            if let Some(hint) = scope.check(&g.slot, line) {
+                if !g.notes.iter().any(|s| s == hint) {
+                    g.notes.push(hint.into());
+                }
+            }
+            if let Some(reason) = rules.conflict(line, &skills) {
+                if !g.conflicts.contains(&reason) {
+                    g.conflicts.push(reason);
+                }
+                continue;
+            }
+            if let Some(reason) = rules.reason(line).or_else(|| skills.caution(line)) {
+                if !g.notes.contains(&reason) {
+                    g.notes.push(reason);
+                }
+            }
+        }
+    }
+    findings.sort_by_key(|s| !s.starts_with("Unused  ·  "));
+    crate::attributes::review(&exported, &mut gear);
+    scope.add_notes(&mut notes);
+    let defence = defence(&exported, rules.ci, &scope, &mut notes);
+    if defence.is_none() {
+        notes.push("Defence stats are missing or inconsistent. Enter values manually.".into());
+    }
+    notes.push("Check swaps, jewels and conversions before refunding. No DPS simulation.".into());
+    let attributes =
+        [("Str", "ReqStr"), ("Dex", "ReqDex"), ("Int", "ReqInt")].map(|(key, required)| {
+            let (&total, &floor) = (exported.get(key)?, exported.get(required)?);
+            ((0..=100_000).contains(&total) && (0..=100_000).contains(&floor))
+                .then_some((total, floor))
+        });
+    let mut report = Review {
+        pob: crate::pob::Snapshot::from_build(build),
+        attributes,
+        title,
+        summary,
+        notes,
+        findings,
+        defence,
+        allocated,
+        matched,
+        tree: version,
+        gear,
+        notables: notables.into_iter().collect(),
+        keystones: keystones.into_iter().collect(),
+        armour_shared: scope.armour.shared,
+        armour_by_element: scope.armour.elements,
+        armour_chaos: scope.armour.chaos,
+        armour_source: scope.armour.summary,
+        armour_estimated: scope.armour.estimated,
+        armour_partial: scope.armour.partial,
+        active_nodes,
+        flagged_nodes,
+    };
+    crate::attributes::travel(spec, &exported, &mut report);
+    Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+    use flate2::{write::ZlibEncoder, Compression};
+    use std::io::Write;
+    const SAMPLE: &str = r#"<PathOfBuilding2>
+      <Build className="Huntress" ascendClassName="Ritualist" level="81">
+        <PlayerStat stat="Life" value="1"/><PlayerStat stat="EnergyShield" value="7300"/>
+        <PlayerStat stat="Armour" value="3400"/><PlayerStat stat="FireResist" value="75"/>
+        <PlayerStat stat="ColdResist" value="79"/><PlayerStat stat="LightningResist" value="75"/>
+        <PlayerStat stat="PhysicalDamageReduction" value="35"/>
+      </Build>
+      <Tree activeSpec="2"><Spec treeVersion="0_5" nodes="12345"/>
+        <Spec treeVersion="1_0" nodes="56349,62804,58149,36365,526,9240,27687,632">
+          <WeaponSet2 nodes="632"/>
+        </Spec>
+      </Tree>
+      <Items activeItemSet="2">
+        <Item id="1">
+Rarity: RARE
+Shooting Star
+Akoyan Spear
+Unique ID: do-not-store-101
+Selected Variant: 2
+{disabled}100% increased Physical Damage
+{variant:1}250% increased Damage
+{variant:2}{crafted}+79 to maximum Life
+{prefix}10% increased Attack Speed
+        </Item>
+        <Item id="2">
+Rarity: NORMAL
+Tawhoan Tower Shield
+        </Item>
+        <Item id="3">
+Rarity: NORMAL
+Recurve Bow
+        </Item>
+        <ItemSet id="1"><Slot name="Weapon 1" itemId="3"/></ItemSet>
+        <ItemSet id="2"><Slot name="Weapon 1" itemId="1"/><Slot name="Weapon 2" itemId="2"/></ItemSet>
+      </Items>
+      <Notes>private notes must not be serialized</Notes>
+    </PathOfBuilding2>"#;
+
+    fn zipped(s: &str) -> Vec<u8> {
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(s.as_bytes()).unwrap();
+        encoder.finish().unwrap()
+    }
+    fn sample(class: &str, nodes: &str) -> String {
+        format!(
+            r#"<PathOfBuilding2><Build className="{class}"/><Tree><Spec treeVersion="1_0" nodes="{nodes}"/></Tree></PathOfBuilding2>"#
+        )
+    }
+    #[test]
+    fn code_xml_and_review_roundtrip() {
+        let bytes = zipped(SAMPLE);
+        for source in [
+            SAMPLE.to_owned(),
+            STANDARD.encode(&bytes),
+            URL_SAFE_NO_PAD.encode(bytes),
+        ] {
+            let r = import(&source).unwrap();
+            assert_eq!(r.title, "Level 81 · Ritualist");
+            assert_eq!(r.matched, 7);
+            assert_eq!(r.gear.len(), 2);
+            assert_eq!(
+                r.gear[0].lines,
+                ["+79 to maximum Life", "10% increased Attack Speed"]
+            );
+            assert_eq!(r.gear[0].notes.len(), 1);
+            assert_eq!(r.findings.len(), 1, "{:?}", r.findings);
+            assert!(r.findings[0].contains("Mace"));
+            assert_eq!(r.defence, Some([1, 7300, 3400, 75, 79, 75, 0, 0, 0, 1]));
+            let stored = serde_json::to_string(&r).unwrap();
+            assert!(!stored.contains("private notes") && !stored.contains("do-not-store"));
+            assert_eq!(
+                serde_json::from_str::<Review>(&stored).unwrap().allocated,
+                7
+            );
+        }
+    }
+    #[test]
+    fn selected_resistance_rolls_and_overrides_survive_import() {
+        let xml = SAMPLE.replace(
+            "{prefix}10% increased Attack Speed",
+            r#"{variant:1}+51% to Cold Resistance
+{disabled}{variant:2}+52% to Cold Resistance
+{variant:1,2}{range:0.5}{suffix}+(10-15)% to Cold Resistance
+{range:0}+(3-24)% to Fire and Lightning Resistances
+{range:1}+(5-7)% to all Elemental Resistances
+{rune}+6% to Chaos Resistance
+-4% to Lightning Resistance
+You have no Elemental Resistances
+Chaos Resistance is Zero
+Unidentified
+Note: private Resistance notes
+{disabled}You have no Cold Resistance"#,
+        );
+        let report = import(&xml).unwrap();
+        assert_eq!(
+            report.gear[0].lines,
+            [
+                "+79 to maximum Life",
+                "+13% to Cold Resistance",
+                "+3% to Fire and Lightning Resistances",
+                "+7% to all Elemental Resistances",
+                "+6% to Chaos Resistance",
+                "-4% to Lightning Resistance",
+                "You have no Elemental Resistances",
+                "Chaos Resistance is Zero",
+                "Unidentified"
+            ]
+        );
+        assert!(report.gear[0].conflicts.is_empty());
+        assert_eq!(report.gear[0].notes.len(), 1);
+        // Gear rolls are individual inputs to a swap, never added back to PoB totals.
+        assert_eq!(&report.defence.unwrap()[3..7], &[75, 79, 75, 0]);
+    }
+    #[test]
+    fn split_conditions_stay_conditional_after_import_and_swap() {
+        let ring = "Item Class: Rings\nRarity: Rare\nVortex Star\nGold Ring\n--------\nItem Level: 82\n--------\n+58 to maximum Life";
+        for (mods, conditional) in [
+            ("While on Low Life,\n+8% to Lightning Resistance", true),
+            (
+                "{variant:2}If on Low Life:\n+8% to Lightning Resistance",
+                true,
+            ),
+            ("+8% to Lightning Resistance\nwhile on Low Life", true),
+            (
+                "{disabled}While on Low Life,\n+8% to Lightning Resistance",
+                false,
+            ),
+            (
+                "{variant:1}While on Low Life,\n+8% to Lightning Resistance",
+                false,
+            ),
+        ] {
+            let xml = SAMPLE
+                .replace("Akoyan Spear", "Gold Ring")
+                .replace(
+                    "name=\"Weapon 1\" itemId=\"1\"",
+                    "name=\"Ring 1\" itemId=\"1\"",
+                )
+                .replace("{prefix}10% increased Attack Speed", mods);
+            let review = import(&xml).unwrap();
+            let result = crate::swap::compare(&review, ring).unwrap();
+            assert_eq!(result.len(), 1);
+            assert_eq!(
+                result[0].partial,
+                [false, false, conditional, false],
+                "{mods}"
+            );
+            assert_eq!(
+                result[0].delta[2],
+                if conditional { 0 } else { -8 },
+                "{mods}"
+            );
+        }
+    }
+    #[test]
+    fn scaled_attributes_do_not_become_flat_plan_inputs() {
+        for line in [
+            "{valueScalar:1.5}+20 to Strength",
+            "{displayValueScalar:2}+8 to Dexterity and Intelligence",
+            "{corruptedRange:1.2}+12 to all Attributes",
+        ] {
+            assert!(mod_line(line, None, false)
+                .unwrap()
+                .starts_with("(unresolved) "));
+        }
+        let raw = "+20 to Strength";
+        assert_eq!(mod_line(raw, None, false).as_deref(), Some(raw));
+        assert_eq!(
+            mod_line("{rune}+20 to Strength", None, true).as_deref(),
+            Some(raw)
+        );
+        assert_eq!(
+            mod_line(raw, None, true).as_deref(),
+            Some("(unresolved) +20 to Strength")
+        );
+    }
+    #[test]
+    fn unverified_resistances_never_become_plain_amounts() {
+        for line in [
+            "{variant:2}+15% to Fire Resistance",
+            "{base:3}+15% to Fire Resistance",
+            "{group:1}+15% to Fire Resistance",
+            "{version:2}+15% to Fire Resistance",
+            "{valueScalar:1.3}+15% to Fire Resistance",
+            "{corruptedRange:1.5}{range:1}+(10-15)% to Fire Resistance",
+            "{range:NaN}+(10-15)% to Fire Resistance",
+            "{range:1.2}+(10-15)% to Fire Resistance",
+            "{range:0.5}{range:1}+(10-15)% to Fire Resistance",
+            "{range:0.7}+15% to Fire Resistance",
+            "{range:0.7}+(15-10)% to Fire Resistance",
+            "+(10-15)% to Fire Resistance",
+        ] {
+            let parsed = mod_line(line, None, false).unwrap();
+            assert!(
+                parsed.starts_with("(unresolved) ") && parsed.contains("Fire Resistance"),
+                "{parsed}"
+            );
+        }
+        assert!(mod_line("{version:1}+25 to Strength", None, false).is_none());
+        assert!(mod_line("{group:1}{disabled}+14% to Fire Resistance", None, false).is_none());
+        assert_eq!(
+            mod_line("Bonded: +20% to Fire Resistance", None, false).as_deref(),
+            Some("Bonded: +20% to Fire Resistance")
+        );
+        let xml = SAMPLE.replace("{prefix}10% increased Attack Speed", "Catalyst: Fire\nCatalystQuality: 20\n{range:0.5}+(10-20)% to Fire Resistance\n{rune}+12% to Fire Resistance");
+        let gear = import(&xml).unwrap().gear;
+        assert_eq!(
+            gear[0].lines[1],
+            "(unresolved) +(10-20)% to Fire Resistance"
+        );
+        assert_eq!(gear[0].lines[2], "+12% to Fire Resistance");
+        let gear = import(&xml.replace("CatalystQuality: 20", "CatalystQuality: 0"))
+            .unwrap()
+            .gear;
+        assert_eq!(gear[0].lines[1], "+15% to Fire Resistance");
+    }
+    #[test]
+    fn version_specific_rules_and_travel_guard() {
+        let old = import(&SAMPLE.replace("1_0", "0_5")).unwrap();
+        assert!(old
+            .findings
+            .iter()
+            .any(|s| s.contains("Wildwood Persistence")));
+        assert!(!old
+            .findings
+            .iter()
+            .any(|s| s.contains("Life Recovery Rate")));
+        let new = import(SAMPLE).unwrap();
+        assert!(!new
+            .findings
+            .iter()
+            .any(|s| s.contains("Wildwood Persistence")));
+        let path = import(
+            &SAMPLE
+                .replace("526,9240", "36677,9240,21225")
+                .replace("Akoyan Spear", "Recurve Bow"),
+        )
+        .unwrap();
+        assert!(!path.findings.iter().any(|s| s.contains("#9240")));
+    }
+    #[test]
+    fn class_independent_interactions() {
+        let warrior = import(&sample("Warrior", "44017,378")).unwrap();
+        assert_eq!(warrior.title, "Warrior");
+        assert!(warrior.findings[0].contains("Resolute Technique"));
+        let witch = import(&sample("Witch", "45918,51749,57513")).unwrap();
+        assert_eq!(witch.findings.len(), 2);
+        let ranger = import(&sample("Ranger", "526,378,5100000")).unwrap();
+        assert_eq!(ranger.matched, 2);
+        assert!(ranger.findings.is_empty());
+        assert!(ranger.defence.is_none());
+    }
+    fn small_build(nodes: &str, gem: &str) -> String {
+        sample("Warrior", nodes)
+            .replace(
+                "className=\"Warrior\"",
+                "className=\"Warrior\" ascendClassName=\"Titan\"",
+            )
+            .replace(
+                "</PathOfBuilding2>",
+                &format!(
+                    r#"<Skills><Skill><Gem nameSpec="{gem}"/></Skill></Skills></PathOfBuilding2>"#
+                ),
+            )
+    }
+    #[test]
+    fn titan_small_effect_depends_on_hulking_form_and_the_actual_bonus() {
+        for version in ["0_5", "1_0"] {
+            let xml = small_build("30115,6008,1543,511,4378,4128,472", "Leap Slam")
+                .replace("1_0", version);
+            let r = import(&xml).unwrap();
+            assert_eq!(r.flagged_nodes.len(), 2, "{:?}", r.flagged_nodes);
+            for (id, amount) in [(6008, "15%"), (1543, "4%")] {
+                assert!(r.flagged_nodes.iter().any(|(i, s)| *i == id
+                    && s.starts_with("Unused")
+                    && s.contains(amount)
+                    && s.contains("Hulking Form")));
+            }
+            let plain = import(&xml.replace("30115,", "")).unwrap();
+            assert!(plain
+                .flagged_nodes
+                .iter()
+                .all(|(_, s)| !s.contains("Hulking Form")));
+            assert!(plain
+                .notes
+                .iter()
+                .any(|s| s.starts_with("Small passives · ")));
+            assert!(!ordinary_small(version, 27418, 1));
+            assert!(!ordinary_small(version, 30115, 2));
+        }
+    }
+    #[test]
+    fn valuable_endpoints_unknown_skills_and_mixed_benefits_are_protected() {
+        for (nodes, gem) in [
+            ("6008,1543,511,4378,2955,4128", "Fireball"),
+            ("6008,1543,9050,511,2174", "Unrecognised Skill"),
+            ("2174,9050,6008,1218", "Ancestral Warrior Totem"),
+            ("1543,9050,6008", "Rapid Attacks I"),
+        ] {
+            let r = import(&small_build(nodes, gem)).unwrap();
+            assert!(r.flagged_nodes.is_empty(), "{:?}", r.flagged_nodes);
+        }
+        let xml = small_build("6008", "Leap Slam");
+        let unknown = xml.replace("</Skills>", r#"<Skill source="Item:1"/></Skills>"#);
+        let altered = xml.replace("/></Tree>",r#"><Overrides><VariantOverride nodeId="6008" effectId="12"/></Overrides></Spec></Tree>"#);
+        let converted = xml.replace(
+            "</PathOfBuilding2>",
+            r#"<Items><Item id="1">
+Rarity: UNIQUE
+Crown of Eyes
+Silk Hood
+Increases and Reductions to Spell Damage also apply to Attacks
+</Item><Slot name="Helmet" itemId="1"/></Items></PathOfBuilding2>"#,
+        );
+        for masked in [unknown, altered, converted] {
+            assert!(import(&masked).unwrap().flagged_nodes.is_empty());
+        }
+    }
+    #[test]
+    fn unused_connector_stays_amber_and_offers_only_a_verified_detour() {
+        let xml = small_build("28044,178,43088", "Fireball");
+        let r = import(&xml).unwrap();
+        assert!(r
+            .flagged_nodes
+            .iter()
+            .any(|(id, s)| *id == 178 && s.starts_with("Path only · ")));
+        assert!(
+            r.findings
+                .iter()
+                .any(|s| s.contains("Herald Damage") && s.contains("+1 first")),
+            "{:?}",
+            r.findings
+        );
+        assert!(!r.findings.iter().any(|s| s.starts_with("Unused")));
+        let swapped = xml.replace("/></Tree>", r#"><WeaponSet2 nodes="43088"/></Spec></Tree>"#);
+        let r = import(&swapped).unwrap();
+        assert!(r
+            .flagged_nodes
+            .iter()
+            .any(|(id, s)| *id == 178 && s.starts_with("Path only · ")));
+        assert!(r.findings.is_empty());
+        let active = import(&xml.replace("Fireball", "Herald of Ash")).unwrap();
+        assert!(active.flagged_nodes.is_empty());
+    }
+    #[test]
+    fn useful_summary_without_conflicts_and_explicit_totals() {
+        let input = SAMPLE.replace("526,9240", "62034,9240")
+            .replace("{prefix}10% increased Attack Speed", "4% additional Physical Damage Reduction\n+8% of Armour also applies to Elemental Damage while Shapeshifted");
+        let report = import(&input).unwrap();
+        assert!(report.findings.is_empty(), "{:?}", report.findings);
+        assert_eq!(report.keystones, ["Chaos Inoculation"]);
+        assert!(report.notables.iter().any(|n| n == "Prism Guard"));
+        assert_eq!(&report.defence.unwrap()[7..=8], &[0, 30]);
+        assert!(report.armour_partial && report.armour_estimated);
+        assert!(report.gear[0]
+            .notes
+            .iter()
+            .any(|s| s.contains("physical reduction")));
+        assert!(report.gear[0]
+            .notes
+            .iter()
+            .any(|s| s.contains("elemental armour")));
+        assert!(report.notes.iter().any(|s| s.contains("Prism Guard")));
+        let totals = input.replace(
+            "</Build>",
+            r#"
+             <PlayerStat stat="BasePhysicalDamageReductionWhenHit" value="7"/>
+             <PlayerStat stat="ArmourAppliesToElementalDamageTaken" value="35"/>
+           </Build>"#,
+        );
+        let report = import(&totals).unwrap();
+        assert_eq!(&report.defence.unwrap()[7..=8], &[7, 35]);
+        assert!(!report.armour_estimated && !report.armour_partial);
+        assert!(!report
+            .notes
+            .iter()
+            .any(|s| s.contains("No total was exported")));
+    }
+    #[test]
+    fn single_element_bonus_and_nonplayer_reduction() {
+        let mut checks = Mitigation::new(&HashMap::new());
+        assert!(checks
+            .check(
+                "Ally",
+                "Minions have 10% additional Physical Damage Reduction"
+            )
+            .is_none());
+        assert!(checks
+            .check(
+                "Totem",
+                "Totems have 8% additional Physical Damage Reduction"
+            )
+            .is_none());
+        assert!(checks
+            .check("Ward", "+20% of Armour also applies to Cold Damage")
+            .is_none());
+        assert!(checks.flat.is_none());
+    }
+    #[test]
+    fn elemental_armour_uses_equipment_selected_quest_and_titan_scaling() {
+        let input=SAMPLE.replace("526,9240","62034,6872,33939,30115,61963")
+            .replace("<WeaponSet2",r#"<Overrides><VariantOverride nodeId="61963" effectId="53541"/></Overrides><WeaponSet2"#)
+            .replace("{prefix}10% increased Attack Speed","{suffix}{range:1}+(32-37)% of Armour also applies to Elemental Damage\n{variant:1}+100% of Armour also applies to Lightning Damage");
+        let r = import(&input).unwrap();
+        assert_eq!(r.armour_shared, 67);
+        assert_eq!(r.defence.unwrap()[8], 67);
+        assert_eq!(r.armour_by_element, [67, 111, 67]);
+        assert!(r.armour_estimated && !r.armour_partial);
+        assert!(r.armour_source.contains("Gear 37%"));
+        let r = import(&input.replace("53541", "28333")).unwrap();
+        assert_eq!(r.armour_by_element, [82, 126, 82]);
+        let r = import(&input.replace("53541", "999999")).unwrap();
+        assert!(r.armour_partial);
+        assert_eq!(r.armour_shared, 67);
+    }
+    #[test]
+    fn armour_ignores_duplicates_temporary_bonuses_and_inactive_sets() {
+        let input=SAMPLE.replace("526,9240","62034,6872,51850,6735")
+            .replace("nodes=\"632\"","nodes=\"632,6872\"")
+            .replace("{prefix}10% increased Attack Speed","{range:0.5}+(32-37)% of Armour also applies to Elemental Damage\nAllocates Prism Guard")
+            .replace("</ItemSet>\n      </Items>",r#"<Slot name="Ring 1" itemId="1"/></ItemSet></Items>"#)
+            .replace("ColdResist","ColdResistOverCap");
+        let r = import(&input).unwrap();
+        assert!(r.defence.is_none() && r.armour_partial);
+        assert_eq!(r.armour_by_element, [65, 65, 65]);
+        assert_eq!(r.armour_chaos, 20);
+        assert_eq!(r.gear.len(), 2);
+        let r=import(&input.replace("</Build>",r#"<PlayerStat stat="ArmourAppliesToElementalDamageTaken" value="0"/><PlayerStat stat="ArmourAppliesToFireDamageTaken" value="28"/></Build>"#)).unwrap();
+        assert_eq!(r.armour_by_element, [28, 0, 0]);
+        assert!(!r.armour_partial);
+    }
+    #[test]
+    fn skill_compatibility_is_based_on_active_set_and_tags_never_class() {
+        let xml = SAMPLE.replace("526,9240","178,46171")
+            .replace("</Build>",r#"<PlayerStat stat="Spirit" value="100"/><PlayerStat stat="SpiritUnreserved" value="100"/></Build>"#)
+            .replace("{prefix}10% increased Attack Speed", "Adds 9 to 15 Physical Damage to Attacks\n{range:1}(8-12)% increased Reservation Efficiency of Herald Skills\n{range:0.5}+(25-27) to Dexterity\n+30 to Spirit")
+            .replace("</PathOfBuilding2>", r#"
+            <Skills activeSkillSet="2">
+              <SkillSet id="1"><Skill><Gem nameSpec="Leap Slam"/></Skill></SkillSet>
+              <SkillSet id="2">
+                <Skill set1="true"><Gem skillId="IceNovaPlayer"/><Gem enabled="false" nameSpec="Herald of Ash"/></Skill>
+                <Skill enabled="false"><Gem nameSpec="Future Skill"/></Skill>
+                <Skill set1="false" set2="true"><Gem nameSpec="Leap Slam"/></Skill>
+                <Skill source="Default Attack"><Gem nameSpec="Sword Slash"/></Skill>
+              </SkillSet>
+            </Skills></PathOfBuilding2>"#);
+        let r = import(&xml).unwrap();
+        assert_eq!(r.gear[0].conflicts.len(), 2, "{:?}", r.gear[0]);
+        assert!(r.gear[0].notes.iter().any(|s| s.contains("Spirit spare")));
+        assert!(r.gear[0].lines.iter().any(|s| s == "+26 to Dexterity"));
+        assert!(r
+            .flagged_nodes
+            .iter()
+            .any(|(id, s)| *id == 178 && s.starts_with("Unused  ·  ")));
+        assert!(r
+            .flagged_nodes
+            .iter()
+            .any(|(id, s)| *id == 46171 && s.contains("No Spirit reserved")));
+        assert!(r.active_nodes.iter().all(|(id, _)| *id != 632));
+        for enabled in [
+            xml.replace(
+                "enabled=\"false\" nameSpec=\"Herald",
+                "enabled=\"true\" nameSpec=\"Herald",
+            ),
+            xml.replace(
+                "enabled=\"false\"><Gem nameSpec=\"Future",
+                "enabled=\"true\"><Gem nameSpec=\"Future",
+            ),
+            xml.replace("IceNovaPlayer", "FutureUnknownSkill"),
+        ] {
+            let review = import(&enabled).unwrap();
+            assert!(review.gear[0].conflicts.is_empty());
+            assert!(!review
+                .flagged_nodes
+                .iter()
+                .any(|(_, s)| s.starts_with("Unused")));
+        }
+    }
+    #[test]
+    fn no_reservation_assumptions_from_partial_data_or_supports() {
+        let input = SAMPLE.replace("{prefix}10% increased Attack Speed",
+            "Adds 5 to 10 Cold Damage to Spells\n10% increased Spirit Reservation Efficiency\nAdds 6 to 12 Fire Damage\n+2 to Level of all Melee Skills");
+        assert!(import(&input).unwrap().gear[0].conflicts.is_empty());
+        let input = input.replace("</PathOfBuilding2>",
+            r#"<Skills><Skill><Gem nameSpec="Leap Slam"/><Gem nameSpec="Rapid Attacks I"/></Skill></Skills></PathOfBuilding2>"#);
+        let report = import(&input).unwrap();
+        assert_eq!(report.gear[0].conflicts.len(), 1);
+        assert!(report.gear[0].conflicts[0].contains("Spell-only"));
+        assert!(import(&input.replace("Leap Slam", "Rapid Attacks II"))
+            .unwrap()
+            .gear[0]
+            .conflicts
+            .is_empty());
+        assert_eq!(
+            mod_line(
+                "{corruptedRange:1.4}{range:0.5}+(25-27) to Dexterity",
+                None,
+                false
+            )
+            .as_deref(),
+            Some("+(25-27) to Dexterity")
+        );
+    }
+    #[test]
+    fn bucklers_count_as_shields_and_quest_rewards_are_not_refundable() {
+        for shield in ["Aegis Buckler", "Aureate Targe"] {
+            let input = SAMPLE
+                .replace("Tawhoan Tower Shield", shield)
+                .replace("526,9240", "14793,14354,46213,55625");
+            let r = import(&input).unwrap();
+            assert!(r.summary.contains("Shield"));
+            assert!(!r
+                .flagged_nodes
+                .iter()
+                .any(|(id, _)| matches!(id, 14354 | 46213 | 55625)));
+        }
+    }
+    #[test]
+    fn invalid_equipment_selectors_do_not_fall_back_to_other_gear() {
+        let unknown = SAMPLE
+            .replace("activeItemSet=\"2\"", "activeItemSet=\"99\"")
+            .replace("</Items>", "<Slot name=\"Weapon 1\" itemId=\"3\"/></Items>");
+        assert!(import(&unknown).unwrap_err().contains("active item set"));
+        let duplicate = SAMPLE.replace("<ItemSet id=\"1\">", "<ItemSet id=\"2\">");
+        assert!(import(&duplicate).unwrap_err().contains("active item set"));
+        for bad in ["4", "0", "none", ""] {
+            let xml = SAMPLE.replace(
+                "<ItemSet id=\"2\">",
+                &format!("<ItemSet id=\"2\" weaponSet=\"{bad}\">"),
+            );
+            assert!(import(&xml).unwrap_err().contains("weapon set"));
+        }
+        for bad in ["bogus", "0", "99", ""] {
+            let xml = SAMPLE.replace("Selected Variant: 2", &format!("Selected Variant: {bad}"));
+            assert!(import(&xml).unwrap_err().contains("item variant"));
+            let other = xml.replace("activeItemSet=\"2\"", "activeItemSet=\"1\"");
+            assert_eq!(import(&other).unwrap().gear[0].base, "Recurve Bow");
+        }
+        // A declared plain version may legitimately have no tagged modifiers.
+        let plain = SAMPLE.replace(
+            "Selected Variant: 2",
+            "Variant: Red\nVariant: Blue\nVariant: Plain\nSelected Variant: 3",
+        );
+        assert_eq!(
+            import(&plain).unwrap().gear[0].lines,
+            ["10% increased Attack Speed"]
+        );
+        let legacy = sample("Ranger", "526,378").replace(
+            "</PathOfBuilding2>",
+            r#"
+            <Items><Item id="1">Rarity: NORMAL
+Recurve Bow</Item><Slot name="Weapon 1" itemId="1"/></Items></PathOfBuilding2>"#,
+        );
+        assert_eq!(import(&legacy).unwrap().gear[0].base, "Recurve Bow");
+        assert!(import(&legacy.replace("<Items>", "<Items activeItemSet=\"7\">")).is_err());
+    }
+
+    #[test]
+    fn selected_weapons_and_omitted_resistances() {
+        let swapped = SAMPLE.replace(
+            r#"<ItemSet id="2">"#,
+            r#"<ItemSet id="2" weaponSet="2"><Slot name="Weapon 1 Swap" itemId="3"/>"#,
+        );
+        let r = import(&swapped).unwrap();
+        assert_eq!(r.gear.len(), 1);
+        assert_eq!(r.gear[0].base, "Recurve Bow");
+        assert!(r.findings.iter().any(|s| s.contains("Spear")));
+        assert!(r.findings.iter().any(|s| s.contains("Shield")));
+        let missing = import(&SAMPLE.replace("ColdResist", "ColdResistOverCap")).unwrap();
+        assert!(missing.defence.is_none());
+    }
+    #[test]
+    fn rejects_invalid_inputs_and_unknown_trees() {
+        for input in [
+            "".to_string(),
+            "https://example.com/".to_string(),
+            "<PathOfBuilding/>".to_string(),
+            SAMPLE.replace("1_0", "1_8"),
+            SAMPLE.replace("activeSpec=\"2\"", "activeSpec=\"0\""),
+            SAMPLE.replace("56349", "atypical"),
+            "a".repeat(MAX_SOURCE + 1),
+            URL_SAFE_NO_PAD.encode(zipped(&"x".repeat(MAX_XML + 12))),
+            "<!DOCTYPE foo [<!ENTITY a 'bad'>]><PathOfBuilding2>&a;</PathOfBuilding2>".to_string(),
+        ] {
+            assert!(import(&input).is_err());
+        }
+    }
+}
