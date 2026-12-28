@@ -1,0 +1,22 @@
+[
+  {
+    "text": "Item Class: Waystones\r\nRarity: Rare\r\nDesolate Route\r\nWaystone (Tier 15)\r\n--------\r\nRevives Available: 0 (augmented)\r\nItem Rarity: +30% (augmented)\r\nMonster Rarity: +23% (augmented)\r\nMonster Effectiveness: +16% (augmented)\r\nPack Size: +16% (augmented)\r\nWaystone Drop Chance: +95% (augmented)\r\n--------\r\nItem Level: 79\r\n--------\r\nMonster Damage Penetrates 13% Elemental Resistances\r\n22% more Monster Life\r\nMonsters have 234% increased Critical Hit Chance\r\nMonsters have +24% Critical Damage Bonus\r\n+32% Monster Elemental Resistances\r\nPlayers are periodically Cursed with Enfeeble\r\nArea has patches of Shocked Ground\r\n--------\r\nCan be used in a Map Device, allowing you to enter a Map. Waystones can only be used once.\r\n--------\r\nCorrupted",
+    "total": 85,
+    "source": "Reconstructed clipboard test using Exiled Exchange 2 items.ts format and https://poexile.com/farming/waystones/ modifiers. Not a player capture."
+  },
+  {
+    "text": "Item Class: Waystones\nRarity: Rare\nHollow Reach\nWaystone (Tier 16)\n--------\nRevives Available: 0 (augmented)\nItem Rarity: +30% (augmented)\nMonster Rarity: +48% (augmented)\nMonster Effectiveness: +13% (augmented)\nWaystone Drop Chance: +80% (augmented)\n--------\nItem Level: 80\n--------\n{ Prefix Modifier \"Painful\" (Tier: 1) }\n21(20-24)% increased Monster Damage\n{ Prefix Modifier \"Tough\" (Tier: 1) }\n28(26-30)% more Monster Life\n{ Prefix Modifier \"Profane\" (Tier: 1) }\nMonsters deal 22(20-24)% of Damage as Extra Chaos\n{ Suffix Modifier \"of Smothering\" (Tier: 1) }\nPlayers have 39(40-36)% less Recovery Rate of Life and Energy Shield\n{ Suffix Modifier \"of the Unwavering\" (Tier: 1) }\nMonsters have 71(70-79)% increased Ailment Threshold\nMonsters have 78(70-79)% increased Stun Threshold\n--------\nCan be used in a Map Device, allowing you to enter a Map. Waystones can only be used once.\n--------\nCorrupted",
+    "total": 91,
+    "source": "Reconstructed clipboard test using Exiled Exchange 2 items.ts format and https://poexile.com/farming/waystones/ modifiers. Not a player capture."
+  },
+  {
+    "text": "Item Class: Waystones\nRarity: Rare\nGloom Path\nWaystone (Tier 14)\n--------\nRevives Available: 2 (augmented)\nMonster Rarity: +19% (augmented)\nMonster Effectiveness: +13% (augmented)\nPack Size: +15% (augmented)\nWaystone Drop Chance: +55% (augmented)\n--------\nItem Level: 78\n--------\nMonsters Break Armour equal to 28% of Physical Damage dealt\nMonsters have 17% chance to inflict Bleeding on Hit\nPlayers gain 34% reduced Flask Charges\nPlayers are periodically Cursed with Temporal Chains\n--------\nCan be used in a Map Device, allowing you to enter a Map. Waystones can only be used once.",
+    "total": 47,
+    "source": "Reconstructed clipboard test using Exiled Exchange 2 items.ts format and https://poexile.com/farming/waystones/ modifiers. Not a player capture."
+  },
+  {
+    "text": "Item Class: Waystones\nRarity: Rare\nWicked Reach\nWaystone (Tier 15)\n--------\nRevives Available: 0 (augmented)\nItem Rarity: +29% (augmented)\nMonster Rarity: +66% (augmented)\nMonster Effectiveness: +16% (augmented)\nWaystone Drop Chance: +90% (augmented)\n--------\nItem Level: 79\n--------\n18% increased Monster Damage\n21% more Monster Life\nMonsters deal 18% of Damage as Extra Chaos\n+31% Monster Elemental Resistances\nMonsters take 26% reduced Extra Damage from Critical Hits\nPlayers are periodically Cursed with Enfeeble\n--------\nCan be used in a Map Device, allowing you to enter a Map. Waystones can only be used once.",
+    "total": 111,
+    "source": "Reconstructed clipboard test using Exiled Exchange 2 items.ts format and https://poexile.com/farming/waystones/ modifiers. Not a player capture."
+  }
+]

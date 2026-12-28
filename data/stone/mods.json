@@ -1,0 +1,450 @@
+[
+ {
+  "id": "rareMods",
+  "pattern": "Rare Monsters? (?:in (?:the )?Area )?(?:have|gain) (?:\\d+|an?) (?:additional|extra) (?:Monster )?Modifiers?",
+  "name": "Extra rare modifiers",
+  "weight": 0.6,
+  "kind": "Other / legacy",
+  "example": "Rare Monsters have 1 additional Modifiers"
+ },
+ {
+  "id": "fire",
+  "pattern": "(?:deal|gain).{0,50}(?:as extra|as additional) fire",
+  "name": "Extra fire damage",
+  "weight": 0.5,
+  "kind": "Prefix",
+  "example": "Monsters deal 20% of Damage as Extra Fire",
+  "trade": "explicit.stat_92381065"
+ },
+ {
+  "id": "cold",
+  "pattern": "(?:deal|gain).{0,50}(?:as extra|as additional) cold",
+  "name": "Extra cold damage",
+  "weight": 0.6,
+  "kind": "Prefix",
+  "example": "Monsters deal 20% of Damage as Extra Cold",
+  "trade": "explicit.stat_211727"
+ },
+ {
+  "id": "lightning",
+  "pattern": "(?:deal|gain).{0,50}(?:as extra|as additional) lightning",
+  "name": "Extra lightning damage",
+  "weight": 0.65,
+  "kind": "Prefix",
+  "example": "Monsters deal 20% of Damage as Extra Lightning",
+  "trade": "explicit.stat_512071314"
+ },
+ {
+  "id": "damage",
+  "pattern": "(?:increased|more) monster damage\\b|monsters? (?:deal|have) .{0,28}(?:increased|more) damage\\b",
+  "name": "Higher monster damage",
+  "weight": 0.8,
+  "kind": "Prefix",
+  "example": "20% increased Monster Damage",
+  "trade": "explicit.stat_1890519597"
+ },
+ {
+  "id": "speed",
+  "pattern": "(?:attack,? (?:cast|movement)(?: speed)?,? and (?:cast|movement) speed|monster (?:attack|cast|movement) speed|monsters? have .{0,20}(?:attack|cast|movement) speed)",
+  "name": "Faster monsters",
+  "weight": 0.8,
+  "kind": "Prefix",
+  "example": "Monsters have 10% increased Attack, Cast and Movement Speed",
+  "trade": "explicit.stat_3909654181"
+ },
+ {
+  "id": "crit",
+  "pattern": "(?:increased|more|%|monster) (?:monster )?crit(?:ical)?(?: hit| strike)? (?:chance|damage bonus|multiplier)",
+  "name": "Crit chance / bonus",
+  "weight": 1.2,
+  "kind": "Prefix",
+  "example": "Monsters have 260% increased Critical Hit Chance",
+  "trade": "explicit.stat_2753083623"
+ },
+ {
+  "id": "life",
+  "pattern": "(?:more|increased) monster (?:maximum )?life\\b|monsters? (?:have|gain) .{0,24}(?:more|increased) (?:maximum )?life\\b",
+  "name": "More monster life",
+  "weight": 0.45,
+  "kind": "Prefix",
+  "example": "26% more Monster Life",
+  "trade": "explicit.stat_95249895"
+ },
+ {
+  "id": "eleRes",
+  "pattern": "monster(?:s? have .{0,26})? (?:to (?:all )?)?elemental resistances?",
+  "name": "Monster elemental res.",
+  "weight": 0.5,
+  "kind": "Suffix",
+  "example": "+35% Monster Elemental Resistances",
+  "trade": "explicit.stat_1054098949"
+ },
+ {
+  "id": "armoured",
+  "pattern": "monsters? (?:are armou?red|have .{0,24}increased armou?r)",
+  "name": "Armoured monsters",
+  "weight": 0.45,
+  "kind": "Suffix",
+  "example": "Monsters are Armoured",
+  "trade": "explicit.stat_2539290279"
+ },
+ {
+  "id": "evasive",
+  "pattern": "monsters? (?:are evasive|have .{0,24}increased evasion)",
+  "name": "Evasive monsters",
+  "weight": 0.45,
+  "kind": "Suffix",
+  "example": "Monsters are Evasive",
+  "trade": "explicit.stat_2570249991"
+ },
+ {
+  "id": "extraES",
+  "pattern": "(?:maximum )?life as (?:extra |additional )?(?:maximum )?energy shield",
+  "name": "Extra energy shield",
+  "weight": 0.35,
+  "kind": "Suffix",
+  "example": "Monsters gain 12% of maximum Life as Extra maximum Energy Shield",
+  "trade": "explicit.stat_2887760183"
+ },
+ {
+  "id": "poison",
+  "pattern": "(?:chance to (?:inflict )?poison|monsters? poison) on hit",
+  "name": "Poison on hit",
+  "weight": 0.7,
+  "kind": "Prefix",
+  "example": "Monsters have 34% chance to Poison on Hit",
+  "trade": "explicit.stat_95221307"
+ },
+ {
+  "id": "bleed",
+  "pattern": "(?:chance to (?:inflict )?bleed(?:ing)?|monsters? (?:inflict )?bleed(?:ing)?) on hit",
+  "name": "Bleeding on hit",
+  "weight": 0.65,
+  "kind": "Prefix",
+  "example": "Monsters have 20% chance to inflict Bleeding on Hit",
+  "trade": "explicit.stat_2506820610"
+ },
+ {
+  "id": "threshold",
+  "pattern": "increased (?:monster )?(?:elemental )?(?:ailment|stun)(?: and (?:ailment|stun))? thresholds?",
+  "name": "Ailment / stun threshold",
+  "weight": 0.25,
+  "kind": "Suffix",
+  "example": "Monsters have 70% increased Ailment Threshold",
+  "trade": "explicit.stat_1994551050"
+ },
+ {
+  "id": "armourBreak",
+  "pattern": "monsters? (?:break armou?r|(?:have|inflict) .{0,32}armou?r break)",
+  "name": "Armour break",
+  "weight": 0.75,
+  "kind": "Prefix",
+  "example": "Monsters Break Armour equal to 30% of Physical Damage dealt",
+  "trade": "explicit.stat_1879340377"
+ },
+ {
+  "id": "accuracy",
+  "pattern": "increased (?:monster )?accuracy(?: rating)?",
+  "name": "Higher monster accuracy",
+  "weight": 0.25,
+  "kind": "Prefix",
+  "example": "Monsters have 40% increased Accuracy Rating",
+  "trade": "explicit.stat_1588049749"
+ },
+ {
+  "id": "chaos",
+  "pattern": "(?:deal|gain).{0,50}(?:as extra|as additional) chaos",
+  "name": "Extra chaos damage",
+  "weight": 0.9,
+  "kind": "Prefix",
+  "example": "Monsters deal 20% of Damage as Extra Chaos",
+  "trade": "explicit.stat_2200661314"
+ },
+ {
+  "id": "stun",
+  "pattern": "increased (?:monster )?stun build[ -]?up",
+  "name": "Higher stun buildup",
+  "weight": 0.55,
+  "kind": "Prefix",
+  "example": "Monsters have 100% increased Stun Buildup",
+  "trade": "explicit.stat_115425161"
+ },
+ {
+  "id": "ailments",
+  "pattern": "increased (?:monster )?elemental ailment application",
+  "name": "More elemental ailments",
+  "weight": 0.65,
+  "kind": "Suffix",
+  "example": "Monster have 120% increased Elemental Ailment Application",
+  "trade": "explicit.stat_3877264671"
+ },
+ {
+  "id": "projectiles",
+  "pattern": "(?:monsters? (?:fire|shoot|have) |monster projectiles?.{0,18})\\d+ additional projectiles?|monsters? (?:fire|shoot) additional projectiles?",
+  "name": "Additional projectiles",
+  "weight": 0.95,
+  "kind": "Other / legacy",
+  "example": "Monsters fire 3 additional Projectiles"
+ },
+ {
+  "id": "area",
+  "pattern": "increased (?:monster )?area of effect",
+  "name": "Larger monster skills",
+  "weight": 0.6,
+  "kind": "Other / legacy",
+  "example": "Monsters have 50% increased Area of Effect"
+ },
+ {
+  "id": "enfeeble",
+  "pattern": "cursed with (?:level \\d+ )?enfeeble",
+  "name": "Enfeeble",
+  "weight": 0.4,
+  "kind": "Suffix",
+  "example": "Players are periodically Cursed with Enfeeble",
+  "trade": "explicit.stat_2029171424"
+ },
+ {
+  "id": "chains",
+  "pattern": "cursed with (?:level \\d+ )?temporal chains",
+  "name": "Temporal Chains",
+  "weight": 1.5,
+  "kind": "Suffix",
+  "example": "Players are periodically Cursed with Temporal Chains",
+  "trade": "explicit.stat_1629357380"
+ },
+ {
+  "id": "weakness",
+  "pattern": "cursed with (?:level \\d+ )?elemental weakness",
+  "name": "Elemental Weakness",
+  "weight": 1,
+  "kind": "Suffix",
+  "example": "Players are periodically Cursed with Elemental Weakness",
+  "trade": "explicit.stat_554690751"
+ },
+ {
+  "id": "fireGround",
+  "pattern": "(?:ignited|burning) ground",
+  "name": "Ignited ground",
+  "weight": 0.45,
+  "kind": "Suffix",
+  "example": "Area has patches of Ignited Ground",
+  "trade": "explicit.stat_133340941"
+ },
+ {
+  "id": "coldGround",
+  "pattern": "chilled ground",
+  "name": "Chilled ground",
+  "weight": 0.35,
+  "kind": "Suffix",
+  "example": "Area has patches of Chilled Ground",
+  "trade": "explicit.stat_349586058"
+ },
+ {
+  "id": "shockGround",
+  "pattern": "shocked ground",
+  "name": "Shocked ground",
+  "weight": 0.8,
+  "kind": "Suffix",
+  "example": "Area has patches of Shocked Ground",
+  "trade": "explicit.stat_3477720557"
+ },
+ {
+  "id": "pen",
+  "pattern": "(?:monsters?|monster damage|damage).{0,25}penetrat(?:es?|ing).{0,25}elemental resistances?",
+  "name": "Elemental penetration",
+  "weight": 1.6,
+  "kind": "Prefix",
+  "example": "Monster Damage Penetrates 14% Elemental Resistances",
+  "trade": "explicit.stat_1898978455"
+ },
+ {
+  "id": "maxRes",
+  "pattern": "maximum player (?:elemental )?resistances?|players?.{0,30}maximum (?:elemental )?resistances?|maximum resistances? (?:of|for) players?",
+  "name": "Lower maximum resistances",
+  "weight": 1.75,
+  "kind": "Suffix",
+  "example": "-10% maximum Player Resistances",
+  "trade": "explicit.stat_3376488707"
+ },
+ {
+  "id": "flask",
+  "pattern": "(?:less|reduced) flask charges|flask charges .{0,18}(?:less|reduced)",
+  "name": "Fewer flask charges",
+  "weight": 0.35,
+  "kind": "Suffix",
+  "example": "Players gain 35% reduced Flask Charges",
+  "trade": "explicit.stat_2549889921"
+ },
+ {
+  "id": "recovery",
+  "pattern": "(?:less|reduced) (?:recovery (?:rate )?of (?:life|energy shield)|life and energy shield recovery)",
+  "name": "Slower life and ES recovery",
+  "weight": 1.5,
+  "kind": "Suffix",
+  "example": "Players have 40% less Recovery Rate of Life and Energy Shield",
+  "trade": "explicit.stat_4181072906"
+ },
+ {
+  "id": "cooldown",
+  "pattern": "(?:less|reduced) (?:skill )?cooldown recovery",
+  "name": "Slower cooldown recovery",
+  "weight": 0.3,
+  "kind": "Suffix",
+  "example": "Players have 30% less Cooldown Recovery Rate",
+  "trade": "explicit.stat_941368244"
+ },
+ {
+  "id": "critDef",
+  "pattern": "(?:less|reduced) extra damage from crit(?:ical)? (?:hits?|strikes?)",
+  "name": "Reduced crit damage",
+  "weight": 0.2,
+  "kind": "Suffix",
+  "example": "Monsters take 26% reduced Extra Damage from Critical Hits",
+  "trade": "explicit.stat_337935900"
+ },
+ {
+  "id": "curseDef",
+  "pattern": "(?:less|reduced) effect of curses on monsters?|monsters? have .{0,25}(?:less|reduced) effect of curses",
+  "name": "Weaker player curses",
+  "weight": 0.2,
+  "kind": "Suffix",
+  "example": "50% less effect of Curses on Monsters",
+  "trade": "explicit.stat_3796523155"
+ },
+ {
+  "id": "abyssBoss",
+  "pattern": "abysses lead to an? abyssal boss",
+  "name": "Abyssal boss",
+  "weight": 0.4,
+  "kind": "Desecrated Prefix",
+  "example": "Abysses lead to an Abyssal Boss"
+ },
+ {
+  "id": "pitRamp",
+  "pattern": "abyssal monsters have increased difficulty and reward",
+  "name": "Escalating Abysses",
+  "weight": 0.45,
+  "kind": "Desecrated Prefix",
+  "example": "Abyssal Monsters have increased Difficulty and Reward for each closed Pit"
+ },
+ {
+  "id": "abyssRare",
+  "pattern": "rare monsters.{0,32}(?:extra|additional) abyssal modifiers?",
+  "name": "Extra Abyssal modifiers",
+  "weight": 0.6,
+  "kind": "Desecrated Prefix",
+  "example": "Natural Rare Monsters in Area have 1 extra Abyssal Modifiers"
+ },
+ {
+  "id": "souls",
+  "pattern": "(?:eat the souls of slain monsters|steal the eaten souls)",
+  "name": "Soul-eating rares",
+  "weight": 0.9,
+  "kind": "Desecrated Suffix",
+  "example": "Natural Rare Monsters in Area Eat the Souls of slain Monsters in their Presence"
+ },
+ {
+  "id": "cycling",
+  "pattern": "deal no damage for \\d+ out of every \\d+ seconds",
+  "name": "Periodic damage immunity",
+  "weight": 2.5,
+  "kind": "Desecrated Suffix",
+  "example": "Players and their Minions deal no damage for 3 out of every 10 seconds"
+ },
+ {
+  "id": "deceleration",
+  "pattern": "less movement and skill speed for each time",
+  "name": "Stacking slow",
+  "weight": 1.7,
+  "kind": "Desecrated Suffix",
+  "example": "Players have 3% less Movement and Skill Speed for each time they've used a Skill Recently"
+ },
+ {
+  "id": "vines",
+  "pattern": "grasping vines? on hit",
+  "name": "Grasping vines",
+  "weight": 0.65,
+  "kind": "Desecrated Suffix",
+  "example": "Monsters inflict 1 Grasping Vines on Hit"
+ },
+ {
+  "id": "marked",
+  "pattern": "players? (?:are|become) marked for death",
+  "name": "Marked for Death",
+  "weight": 1.5,
+  "kind": "Desecrated Suffix",
+  "example": "Players are Marked for Death for 10 seconds"
+ },
+ {
+  "id": "manaGround",
+  "pattern": "mana siphoning ground",
+  "name": "Mana siphoning ground",
+  "weight": 0.75,
+  "kind": "Desecrated Suffix",
+  "example": "Area has patches of Mana Siphoning Ground"
+ },
+ {
+  "id": "pits",
+  "pattern": "area contains .*additional abyss",
+  "name": "More Abysses",
+  "weight": 0,
+  "kind": "Desecrated Prefix",
+  "example": "Area contains 2 additional Abysses"
+ },
+ {
+  "id": "spawn",
+  "pattern": "abysses spawn .*increased monsters",
+  "name": "Denser Abysses",
+  "weight": 0,
+  "kind": "Desecrated Prefix",
+  "example": "Abysses spawn 50% increased Monsters"
+ },
+ {
+  "id": "xp",
+  "pattern": "abyssal monsters grant .*increased experience",
+  "name": "Abyss experience",
+  "weight": 0,
+  "kind": "Desecrated Prefix",
+  "example": "Abyssal Monsters grant 50% increased Experience"
+ },
+ {
+  "id": "queen",
+  "pattern": "additional incubator queen",
+  "name": "Incubator Queen",
+  "weight": 0,
+  "kind": "Desecrated Prefix",
+  "example": "Area contains an additional Incubator Queen"
+ },
+ {
+  "id": "rares",
+  "pattern": "additional rare monsters are spawned from abysses|area is overrun by the abyssal",
+  "name": "Extra Abyss rares",
+  "weight": 0,
+  "kind": "Desecrated Prefix",
+  "example": "3 additional Rare Monsters are spawned from Abysses"
+ },
+ {
+  "id": "magic",
+  "pattern": "abyss (pits|cracks).*at least magic",
+  "name": "Magic Abyss packs",
+  "weight": 0,
+  "kind": "Desecrated Prefix",
+  "example": "Abyss Pits have 50% chance to spawn all Monsters as at least Magic"
+ },
+ {
+  "id": "depths",
+  "pattern": "abysses lead to an? abyssal depths",
+  "name": "Abyssal Depths",
+  "weight": 0,
+  "kind": "Desecrated Prefix",
+  "example": "Abysses lead to an Abyssal Depths"
+ },
+ {
+  "id": "loot",
+  "pattern": "abyss pits .*always have rewards",
+  "name": "Abyss pit rewards",
+  "weight": 0,
+  "kind": "Desecrated Prefix",
+  "example": "Abyss Pits in Area always have Rewards"
+ }
+]
