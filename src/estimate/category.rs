@@ -1,0 +1,543 @@
+//! Routing and numeric properties from an English rare tooltip. The model's
+//! defence and DPS inputs intentionally differ from displayed game stats.
+//! See StashSage docs/PIPELINE.md §3.1 and docs/WEAPON_FEATURES.md.
+use regex::Regex;
+use std::sync::LazyLock;
+
+const DAMAGE: [&str; 5] = ["physical", "fire", "cold", "lightning", "chaos"];
+const ATTACKS: [&str; 11] = [
+    "bow",
+    "crossbow",
+    "mace_one_hand_mace",
+    "mace_two_hand_mace",
+    "sword_one_hand_sword",
+    "sword_two_hand_sword",
+    "dagger",
+    "trap",
+    "quarterstaff",
+    "spear",
+    "talisman",
+];
+
+fn clean(text: &str) -> String {
+    text.trim()
+        .trim_start_matches('\u{feff}')
+        .replace('\u{200b}', "")
+        .replace(['\u{a0}', '\u{202f}'], " ")
+        .replace(['–', '−'], "-")
+}
+
+fn number(raw: &str) -> Option<f64> {
+    let raw = raw.trim().trim_end_matches('%').trim_start_matches('+');
+    if raw.is_empty() || !raw.bytes().all(|c| c.is_ascii_digit() || c == b'.') {
+        return None;
+    }
+    raw.parse()
+        .ok()
+        .filter(|x| (0.0..=100_000_000.0).contains(x))
+}
+
+fn property(text: &str, label: &str) -> Option<f64> {
+    let mut found = None;
+    for raw in text.lines().filter_map(|s| s.trim().strip_prefix(label)) {
+        let n = raw.trim().strip_suffix("(augmented)").unwrap_or(raw).trim();
+        let value = if n.contains([',', ' ']) {
+            static GROUPED: LazyLock<Regex> = LazyLock::new(|| {
+                Regex::new(r"^(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,3}(?: [0-9]{3})+)$").unwrap()
+            });
+            if !GROUPED.is_match(n) {
+                return None;
+            }
+            number(&n.replace([',', ' '], ""))?
+        } else {
+            number(n)?
+        };
+        if found.is_some_and(|old| old != value) {
+            return None;
+        }
+        found = Some(value);
+    }
+    found
+}
+
+fn defences(text: &str) -> Option<[f64; 3]> {
+    // An absent stat is zero. A malformed stat must not reroute a hybrid item.
+    let stat = |label: &str| {
+        if text.lines().any(|s| s.trim().starts_with(label)) {
+            property(text, label)
+        } else {
+            Some(0.)
+        }
+    };
+    let evasion = stat("Evasion Rating:")?;
+    let alias = stat("Evasion:")?;
+    if evasion > 0. && alias > 0. && evasion != alias {
+        return None;
+    }
+    Some([
+        stat("Armour:")?,
+        evasion.max(alias),
+        stat("Energy Shield:")?,
+    ])
+}
+
+fn kind(class: &str, base: &str) -> Option<&'static str> {
+    Some(match class {
+        "Body Armours" | "Body Armour" | "armour.chest" => "body_armour",
+        "Gloves" | "armour.gloves" => "gloves",
+        "Boots" | "armour.boots" => "boots",
+        "Helmets" | "armour.helmet" => "helmet",
+        "Shields" | "Targes" | "armour.shield" => "shield",
+        "Bucklers" | "armour.buckler" => "buckler",
+        "Foci" | "Focuses" | "armour.focus" => "focus",
+        "Quivers" | "armour.quiver" => "quiver",
+        "Rings" | "accessory.ring" => "ring",
+        "Amulets" | "accessory.amulet" => "amulet",
+        "Belts" | "accessory.belt" => "belt",
+        "Wands" | "weapon.wand" => "wand",
+        "Sceptres" | "Scepters" | "weapon.sceptre" => "sceptre",
+        "Staves" | "Staffs" | "weapon.staff" => "staff",
+        "Bows" | "weapon.bow" => "bow",
+        "Crossbows" | "weapon.crossbow" => "crossbow",
+        "One Hand Maces" | "weapon.onemace" => "mace_one_hand_mace",
+        "Two Hand Maces" | "weapon.twomace" => "mace_two_hand_mace",
+        "One Hand Swords" | "weapon.onesword" => "sword_one_hand_sword",
+        "Two Hand Swords" | "weapon.twosword" => "sword_two_hand_sword",
+        "Daggers" | "weapon.dagger" => "dagger",
+        "Traps" | "Trap Tools" | "weapon.trap" => "trap",
+        "Quarterstaves" | "Warstaves" | "weapon.warstaff" => "quarterstaff",
+        "Spears" | "weapon.spear" => "spear",
+        "Talismans" | "weapon.talisman" => "talisman",
+        "Jewels" | "jewel" => match base {
+            "Ruby" => "ruby",
+            "Emerald" => "emerald",
+            "Sapphire" => "sapphire",
+            "Diamond" => "diamond",
+            "Time-Lost Ruby" => "time-lost_ruby",
+            "Time-Lost Emerald" => "time-lost_emerald",
+            "Time-Lost Sapphire" => "time-lost_sapphire",
+            "Time-Lost Diamond" => "time-lost_diamond",
+            _ => return None,
+        },
+        "Tablets" | "Precursor Tablets" | "map.tablet" => match base {
+            "Abyss Tablet" => "tablet_abyss",
+            "Breach Tablet" => "tablet_breach",
+            "Delirium Tablet" => "tablet_delirium",
+            "Expedition Tablet" => "tablet_expedition",
+            "Irradiated Tablet" => "tablet_irradiated",
+            "Overseer Tablet" => "tablet_overseer",
+            "Ritual Tablet" => "tablet_ritual",
+            "Temple Tablet" => "tablet_temple",
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
+fn category(text: &str) -> Option<&'static str> {
+    let mut lines = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .peekable();
+    let first = lines.next()?;
+    let class = first.strip_prefix("Item Class: ").map(str::trim);
+    let rarity = if class.is_some() {
+        lines.next()?
+    } else {
+        first
+    };
+    if rarity != "Rarity: Rare" {
+        return None;
+    }
+    if lines.peek()?.starts_with("You cannot use this item.") {
+        lines.next();
+        lines.next_if_eq(&"--------");
+    }
+    let title = lines.next()?;
+    let base = lines.next()?;
+    if [title, base]
+        .iter()
+        .any(|s| s.starts_with("--------") || s.contains(':'))
+        || lines.any(|line| {
+            line == "Unidentified" || line.starts_with("Item Class:") || line.starts_with("Rarity:")
+        })
+    {
+        return None;
+    }
+    let class = match class {
+        Some(v) => v,
+        None => crate::trade::parse(text).ok()?.category,
+    };
+    kind(class, base)
+}
+
+fn socket_limit(category: &str) -> Option<usize> {
+    Some(match category {
+        "body_armour"
+        | "staff"
+        | "bow"
+        | "crossbow"
+        | "mace_two_hand_mace"
+        | "sword_two_hand_sword"
+        | "trap"
+        | "quarterstaff"
+        | "spear"
+        | "talisman" => 2,
+        "boots"
+        | "gloves"
+        | "helmet"
+        | "focus"
+        | "shield"
+        | "wand"
+        | "sceptre"
+        | "mace_one_hand_mace"
+        | "sword_one_hand_sword"
+        | "dagger" => 1,
+        _ => return None,
+    })
+}
+
+pub(super) fn segment(text: &str) -> Option<String> {
+    if text.len() > 128 * 1024 || text.contains('\0') {
+        return None;
+    }
+    let text = clean(text);
+    let group = category(&text)?;
+    if !matches!(
+        group,
+        "body_armour" | "helmet" | "gloves" | "boots" | "shield" | "focus" | "buckler"
+    ) {
+        if ATTACKS.contains(&group) && !crate::weapon::parse(&text)?.split_known {
+            return None;
+        }
+        return Some(group.to_owned());
+    }
+    // Match only segments present in the pack. A missing or unsupported
+    // defence combination has no safe neighbouring category.
+    let stats = defences(&text)?.map(|v| v > 0.);
+    if (group == "buckler" && stats != [false, true, false])
+        || (group == "focus" && stats != [false, false, true])
+    {
+        return None;
+    }
+    let suffix = match stats {
+        [true, true, true] if group == "body_armour" => "all_three",
+        [true, false, false] => "ar_only",
+        [false, true, false] => "ev_only",
+        [false, false, true] if group != "shield" => "es_only",
+        [true, true, false] => "ar_ev_only",
+        [true, false, true] => "ar_es_only",
+        [false, true, true] if group != "shield" => "ev_es_only",
+        _ => return None,
+    };
+    Some(format!("{group}_{suffix}"))
+}
+
+#[derive(Default)]
+struct Adjustments {
+    defence: f64,
+    defence_rune: f64,
+    physical_rune: f64,
+    flat_runes: [f64; 5],
+    sockets: usize,
+    skill: Option<f64>,
+    uses: Option<f64>,
+}
+
+fn adjustments(text: &str) -> Adjustments {
+    static ROLL: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)").unwrap());
+    let mut a = Adjustments::default();
+    let mut rune_group = false;
+    for raw in text.lines().map(str::trim) {
+        if raw.starts_with("--------") {
+            rune_group = false;
+            continue;
+        }
+        if raw.starts_with('{') {
+            rune_group = raw.to_ascii_lowercase().contains("rune modifier");
+            continue;
+        }
+        if let Some(raw) = raw.strip_prefix("Sockets:") {
+            a.sockets = raw
+                .split(|c: char| c.is_ascii_whitespace() || c == '-')
+                .filter(|s| s.len() == 1 && s.as_bytes()[0].is_ascii_alphabetic())
+                .count();
+            continue;
+        }
+        if let Some(s) = raw
+            .strip_prefix("Grants Skill: Level ")
+            .or_else(|| raw.strip_prefix("Grants Skills: Level "))
+        {
+            if a.skill.is_none() {
+                a.skill = s.split_whitespace().next().and_then(number);
+            }
+            continue;
+        }
+        if let Some(s) = raw
+            .strip_prefix("Remaining Uses:")
+            .or_else(|| raw.strip_prefix("Uses Remaining:"))
+            .or_else(|| raw.strip_prefix("Uses:"))
+        {
+            a.uses = s.split('/').next().and_then(number);
+            continue;
+        }
+        let low = raw.to_ascii_lowercase();
+        let line = ROLL.replace_all(&low, "");
+        if let Some(s) = line
+            .trim_end_matches(" (implicit)")
+            .strip_suffix(" uses remaining")
+            .or_else(|| {
+                line.trim_end_matches(" (implicit)")
+                    .strip_suffix(" use remaining")
+            })
+        {
+            if let Some(uses) = number(s) {
+                a.uses = Some(uses);
+            }
+            continue;
+        }
+        let rune = rune_group || line.ends_with(" (rune)");
+        let line = line
+            .trim_end_matches(" (rune)")
+            .trim_end_matches(" (fractured)")
+            .trim_end_matches(" (desecrated)");
+        if let Some((value, stat)) = line.split_once("% increased ") {
+            if let Some(n) = number(value) {
+                match stat {
+                    "physical damage" if rune => a.physical_rune += n,
+                    "armour, evasion and energy shield" if rune => a.defence_rune += n,
+                    "armour"
+                    | "evasion rating"
+                    | "energy shield"
+                    | "armour and evasion"
+                    | "armour and evasion rating"
+                    | "armour and energy shield"
+                    | "evasion and energy shield"
+                    | "armour, evasion and energy shield"
+                        if !rune =>
+                    {
+                        a.defence = a.defence.max(n)
+                    }
+                    _ => (),
+                }
+            }
+        }
+        if rune && line.starts_with("adds ") {
+            let words: Vec<_> = line.split_whitespace().collect();
+            if let ["adds", min, "to", max, kind, "damage"] = words.as_slice() {
+                if let (Some(low), Some(high), Some(i)) = (
+                    number(min),
+                    number(max),
+                    DAMAGE.iter().position(|s| s == kind),
+                ) {
+                    a.flat_runes[i] += (low + high) / 2.;
+                }
+            }
+        }
+    }
+    a
+}
+
+// Model-only feature normalization. The displayed DPS panel remains intact.
+pub(super) fn derived(text: &str, names: &[String], values: &mut [Option<f64>]) {
+    if text.len() > 128 * 1024 || text.contains('\0') {
+        return;
+    }
+    let text = clean(text);
+    let Some(group) = category(&text) else { return };
+    let a = adjustments(&text);
+    let quality = 1. + property(&text, "Quality:").unwrap_or_default() / 100.;
+    let scale = (100. + a.defence) / (100. + a.defence + a.defence_rune) / quality;
+    let Some(stats) = defences(&text) else { return };
+    let [ar, ev, es] = stats.map(|v| v * scale);
+    let block = property(&text, "Block Chance:")
+        .or_else(|| property(&text, "Chance to Block:"))
+        .or_else(|| property(&text, "Block:"));
+    let weapon = ATTACKS
+        .contains(&group)
+        .then(|| crate::weapon::parse(&text))
+        .flatten()
+        .filter(|w| w.split_known);
+    let dps = weapon.as_ref().map(|w| {
+        let mut by_type = [w.physical, w.fire, w.cold, w.lightning, w.chaos];
+        by_type[0] /= quality * (1. + a.physical_rune / 100.);
+        for (v, flat) in by_type.iter_mut().zip(a.flat_runes) {
+            *v = (*v - flat * w.aps).max(0.);
+        }
+        by_type
+    });
+    for (name, dest) in names.iter().zip(values) {
+        let value = match name.as_str() {
+            "ar_norm" => Some(ar),
+            "ev_norm" => Some(ev),
+            "es_norm" => Some(es),
+            "block_norm" => block,
+            "extra_sockets" => {
+                socket_limit(group).map(|limit| a.sockets.saturating_sub(limit) as f64)
+            }
+            "skill_value" => a.skill,
+            "remaining_uses" => a.uses,
+            "crit_chance" => weapon.as_ref().map(|w| w.crit),
+            "dps_total" => dps.map(|v| v.iter().sum()),
+            v if v.starts_with("dps_") => DAMAGE
+                .iter()
+                .position(|kind| *kind == &v[4..])
+                .and_then(|i| dps.map(|v| v[i])),
+            _ => continue,
+        };
+        if value.is_some() {
+            *dest = value;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(class: &str, base: &str, props: &str) -> String {
+        format!("Item Class: {class}\nRarity: Rare\nCorpse Cloak\n{base}\n--------\n{props}")
+    }
+    fn read(text: &str, names: &[&str]) -> Vec<Option<f64>> {
+        let keys: Vec<_> = names.iter().map(|s| s.to_string()).collect();
+        let mut values = vec![None; names.len()];
+        derived(text, &keys, &mut values);
+        values
+    }
+    #[test]
+    fn routes_use_equipment_class_and_defence_properties_only() {
+        for (class, props, expected) in [
+            (
+                "Body Armours",
+                "Armour: 1,201 (augmented)\nEvasion Rating: 480\nEnergy Shield: 93",
+                "body_armour_all_three",
+            ),
+            (
+                "Helmets",
+                "Armour: 201\nEnergy Shield: 86",
+                "helmet_ar_es_only",
+            ),
+            (
+                "Gloves",
+                "Evasion Rating: 102\nEnergy Shield: 51",
+                "gloves_ev_es_only",
+            ),
+            (
+                "Boots",
+                "Armour: 135\n+8 to Evasion Rating",
+                "boots_ar_only",
+            ),
+            (
+                "Shields",
+                "Armour: 355\nEvasion Rating: 220\nBlock Chance: 25%",
+                "shield_ar_ev_only",
+            ),
+            ("Bucklers", "Evasion Rating: 315", "buckler_ev_only"),
+            ("Foci", "Energy Shield: 418", "focus_es_only"),
+            ("Rings", "+12% to all Elemental Resistances", "ring"),
+            ("Staves", "Grants Skill: Level 19 Firebolt", "staff"),
+        ] {
+            assert_eq!(
+                segment(&item(class, "Test Base", props)).as_deref(),
+                Some(expected)
+            );
+        }
+        assert_eq!(
+            segment(&item("Jewels", "Time-Lost Ruby", "")).as_deref(),
+            Some("time-lost_ruby")
+        );
+        assert_eq!(
+            segment(&item("Tablets", "Abyss Tablet", "Remaining Uses: 9/10")).as_deref(),
+            Some("tablet_abyss")
+        );
+        assert_eq!(
+            segment("Rarity: Rare\nAsh Circle\nRuby Ring\n--------\n+30% to Fire Resistance")
+                .as_deref(),
+            Some("ring")
+        );
+    }
+    #[test]
+    fn no_guess_for_unsupported_or_mixed_tooltips() {
+        for (class, props) in [
+            ("Body Armours", "+200 to Armour"),
+            ("Body Armours", "Armour: 1,5\nEvasion Rating: 465"),
+            ("Helmets", "Armour: 110\nArmour: 210\nEnergy Shield: 92"),
+            ("Shields", "Energy Shield: 25"),
+            ("Waystones", "Waystone Tier: 15"),
+            (
+                "Boots",
+                "Armour: 110\nEvasion Rating: 11\nEnergy Shield: 56",
+            ),
+            (
+                "Bows",
+                "Elemental Damage: 28-45, 23-31\nAttacks per Second: 1.5",
+            ),
+            ("Foci", "Unidentified\nEnergy Shield: 78"),
+            ("Rings", "Rarity: Rare\nA second item"),
+            (
+                "One Hand Axes",
+                "Physical Damage: 12-14\nAttacks per Second: 1.5",
+            ),
+        ] {
+            assert!(
+                segment(&item(class, "Test Base", props)).is_none(),
+                "{class}"
+            );
+        }
+        assert!(segment("Item Class: Rings\nRarity: Unique\nEmberwake\nRuby Ring").is_none());
+    }
+    #[test]
+    fn defence_removes_quality_and_only_the_rune_share() {
+        let chest=item("Body Armours","Paragon Cuirass",
+            "Quality: +20% (augmented)\nArmour: 1,260 (augmented)\nEnergy Shield: 252\nSockets: S S S\n--------\n100(90-110)% increased Armour and Energy Shield\n10% increased Armour, Evasion and Energy Shield (rune)\nGrants Skill: Level 17 Blink");
+        let values = read(
+            &chest,
+            &["ar_norm", "es_norm", "extra_sockets", "skill_value"],
+        );
+        for (actual, want) in values.iter().zip([1000., 200., 1., 17.]) {
+            assert!((actual.unwrap() - want).abs() < 1e-8);
+        }
+        let shield = item(
+            "Shields",
+            "Tower Shield",
+            "Armour: 150\nBlock Chance: 27% (augmented)\nSockets: S",
+        );
+        assert_eq!(
+            read(&shield, &["block_norm", "extra_sockets"]),
+            [Some(27.), Some(0.)]
+        );
+    }
+    #[test]
+    fn tablet_uses_accept_property_and_implicit_forms() {
+        for raw in [
+            "8 Uses Remaining",
+            "8(6-10) Uses Remaining (implicit)",
+            "Remaining Uses: 8/10",
+        ] {
+            let tablet = item("Tablets", "Breach Tablet", raw);
+            assert_eq!(read(&tablet, &["remaining_uses"]), [Some(8.)]);
+        }
+    }
+    #[test]
+    fn model_dps_strips_quality_and_exact_runes_only() {
+        let bow=item("Bows","Rider Bow",
+            "Quality: +20% (augmented)\nPhysical Damage: 100-200 (augmented)\nElemental Damage: 12-28 (fire), 2-8 (cold)\nCritical Hit Chance: 5.5%\nAttacks per Second: 2.00\n--------\nSockets: S S S\n--------\n25% increased Physical Damage (rune)\nAdds 2 to 6 Fire Damage (rune)\nAdds 1 to 3 Cold Damage against Chilled Enemies (rune)\nAdds 5 to 10 Physical Damage");
+        assert_eq!(segment(&bow).as_deref(), Some("bow"));
+        let values = read(
+            &bow,
+            &[
+                "dps_physical",
+                "dps_fire",
+                "dps_cold",
+                "dps_lightning",
+                "dps_chaos",
+                "dps_total",
+                "crit_chance",
+                "extra_sockets",
+            ],
+        );
+        assert_eq!(values, [200., 32., 10., 0., 0., 242., 5.5, 1.].map(Some));
+    }
+}
