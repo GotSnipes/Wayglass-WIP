@@ -1,0 +1,420 @@
+E	# Life Regeneration per second	1-2/2.1-3/3.1-4/4.1-6/6.1-9/9.1-13/13.1-18/18.1-23/23.1-29/29.1-33/33.1-36
+E	# to # Physical Thorns damage	1-2,3-4/5-7,7-10/11-16,17-23/24-35,36-53/40-60,61-92/64-97,98-145/101-151,152-220
+E	#% Surpassing Chance to gain a Puppet Master stack whenever you use a Command Skill	20-35/36-50
+E	#% Surpassing chance for Slam Skills you use yourself to cause an Aftershock	11-20/21-30
+E	#% chance for Spell Skills to fire 2 additional Projectiles	10-15/16-20
+E	#% chance when you gain a Frenzy Charge to gain an additional Frenzy Charge	30-50
+E	#% chance when you gain a Power Charge to gain an additional Power Charge	30-50
+E	#% chance when you gain an Endurance Charge to gain an additional Endurance Charge	30-50
+E	#% increased Armour	10-14/15-20/21-26/27-32/33-38/39-44/45-50/15-26/27-42/43-55/56-67/68-79/80-91/92-100/101-110
+E	#% increased Armour and Energy Shield	15-26/27-42/43-55/56-67/68-79/80-91/92-100/101-110
+E	#% increased Armour and Energy Shield|+# to Armour|+# to maximum Energy Shield	6-13,3-5,2-4/14-20,6-16,5-6/21-26,17-23,7-8/27-32,24-32,9-10/33-38,33-41,11-12/39-42,42-52,13-15
+E	#% increased Armour and Energy Shield|+# to Stun Threshold	6-13,8-13/14-20,14-24/21-26,25-40/27-32,41-63/33-38,64-94/39-42,95-136
+E	#% increased Armour and Energy Shield|+# to maximum Life	6-13,7-10/14-20,11-19/21-26,20-25/27-32,26-32/33-38,33-41/39-42,42-49
+E	#% increased Armour and Energy Shield|+# to maximum Mana	6-13,6-8/14-20,9-16/21-26,17-20/27-32,21-26/33-38,27-32/39-42,33-39
+E	#% increased Armour and Evasion	15-26/27-42/43-55/56-67/68-79/80-91/92-100/101-110
+E	#% increased Armour and Evasion|+# to Armour|+# to Evasion Rating	6-13,3-5,2-3/14-20,6-16,4-14/21-26,17-23,15-21/27-32,24-32,22-29/33-38,33-41,30-39/39-42,42-52,40-50
+E	#% increased Armour and Evasion|+# to Stun Threshold	6-13,8-13/14-20,14-24/21-26,25-40/27-32,41-63/33-38,64-94/39-42,95-136
+E	#% increased Armour and Evasion|+# to maximum Life	6-13,7-10/14-20,11-19/21-26,20-25/27-32,26-32/33-38,33-41/39-42,42-49
+E	#% increased Armour and Evasion|+# to maximum Mana	6-13,6-8/14-20,9-16/21-26,17-20/27-32,21-26/33-38,27-32/39-42,33-39
+E	#% increased Armour, Evasion and Energy Shield	15-26/27-42/43-55/56-67/68-79/80-91/92-100/101-110
+E	#% increased Armour|+# to Armour	6-13,5-9/14-20,10-29/21-26,30-41/27-32,42-57/33-38,58-75/39-42,76-95
+E	#% increased Armour|+# to Stun Threshold	6-13,8-13/14-20,14-24/21-26,25-40/27-32,41-63/33-38,64-94/39-42,95-136
+E	#% increased Armour|+# to maximum Life	6-13,7-10/14-20,11-19/21-26,20-25/27-32,26-32/33-38,33-41/39-42,42-49
+E	#% increased Armour|+# to maximum Mana	6-13,6-8/14-20,9-16/21-26,17-20/27-32,21-26/33-38,27-32/39-42,33-39
+E	#% increased Attack Speed	5-7/8-10/11-13/14-16/17-19/20-22/23-25/26-28
+E	#% increased Block chance	15-19/20-24/25-30
+E	#% increased Cast Speed	9-12/13-15/16-18/19-21/22-24/25-27/28-30/14-18/19-23/24-28/29-33/34-37/38-42/43-48/13-14/15-16/17-18/19-20/21-24
+E	#% increased Chaos Damage	12-14/15-18/19-23/24-28/29-34/35-40
+E	#% increased Charm Charges gained	5-10/11-16/17-22/23-28/29-34/35-40
+E	#% increased Charm Effect Duration	4-9/10-15/16-21/22-27/28-33
+E	#% increased Cold Damage	12-14/15-18/19-23/24-28/29-34/35-40
+E	#% increased Cooldown Recovery Rate for throwing Traps	15-23/24-31/32-38
+E	#% increased Critical Damage Bonus	10-14/15-19/20-24/25-29/30-34/35-39
+E	#% increased Critical Damage Bonus for Attack Damage	10-14/15-19/20-24/25-29/30-34/35-39
+E	#% increased Critical Hit Chance	10-14/15-19/20-24/25-29/30-34/35-40/10-16/17-26/27-36/37-46/47-56/57-66
+E	#% increased Critical Hit Chance for Attacks	10-14/15-19/20-24/25-29/30-34/35-38
+E	#% increased Critical Hit Chance for Spells	27-33/34-39/40-46/47-53/54-59/60-73/40-49/50-59/60-69/70-79/80-89/90-109
+E	#% increased Critical Spell Damage Bonus	10-14/15-19/20-24/25-29/30-34/35-39/15-21/23-29/30-36/38-44/45-51/53-59
+E	#% increased Curse Magnitudes	13-18/19-25
+E	#% increased Damage with Bow Skills	11-20/21-25/26-30/31-35/36-40/41-45
+E	#% increased Decay inflicted	31-37/41-57
+E	#% increased Elemental Damage with Attacks	19-35/36-52/53-62/63-72/73-86/87-100/34-47/48-71/72-85/86-99/100-119/120-139
+E	#% increased Energy Shield	15-26/27-42/43-55/56-67/68-79/80-91/92-100/101-110
+E	#% increased Energy Shield Recharge Rate	16-19/20-23/24-27
+E	#% increased Energy Shield|+# to Stun Threshold	6-13,8-13/14-20,14-24/21-26,25-40/27-32,41-63/33-38,64-94/39-42,95-136
+E	#% increased Energy Shield|+# to maximum Energy Shield	6-13,4-7/14-20,8-13/21-26,14-16/27-32,17-20/33-38,21-25/39-42,26-30
+E	#% increased Energy Shield|+# to maximum Life	6-13,7-10/14-20,11-19/21-26,20-25/27-32,26-32/33-38,33-41/39-42,42-49
+E	#% increased Energy Shield|+# to maximum Mana	6-13,6-8/14-20,9-16/21-26,17-20/27-32,21-26/33-38,27-32/39-42,33-39
+E	#% increased Evasion Rating	10-14/15-20/21-26/27-32/33-38/39-44/45-50/15-26/27-42/43-55/56-67/68-79/80-91/92-100/101-110
+E	#% increased Evasion Rating|+# to Evasion Rating	6-13,4-6/14-20,7-26/21-26,27-38/27-32,39-53/33-38,54-70/39-42,71-90
+E	#% increased Evasion Rating|+# to Stun Threshold	6-13,8-13/14-20,14-24/21-26,25-40/27-32,41-63/33-38,64-94/39-42,95-136
+E	#% increased Evasion Rating|+# to maximum Life	6-13,7-10/14-20,11-19/21-26,20-25/27-32,26-32/33-38,33-41/39-42,42-49
+E	#% increased Evasion Rating|+# to maximum Mana	6-13,6-8/14-20,9-16/21-26,17-20/27-32,21-26/33-38,27-32/39-42,33-39
+E	#% increased Evasion and Energy Shield	15-26/27-42/43-55/56-67/68-79/80-91/92-100/101-110
+E	#% increased Evasion and Energy Shield|+# to Evasion Rating|+# to maximum Energy Shield	6-13,2-3,2-4/14-20,4-14,5-6/21-26,15-21,7-8/27-32,22-29,9-10/33-38,30-39,11-12/39-42,40-50,13-15
+E	#% increased Evasion and Energy Shield|+# to Stun Threshold	6-13,8-13/14-20,14-24/21-26,25-40/27-32,41-63/33-38,64-94/39-42,95-136
+E	#% increased Evasion and Energy Shield|+# to maximum Life	6-13,7-10/14-20,11-19/21-26,20-25/27-32,26-32/33-38,33-41/39-42,42-49
+E	#% increased Evasion and Energy Shield|+# to maximum Mana	6-13,6-8/14-20,9-16/21-26,17-20/27-32,21-26/33-38,27-32/39-42,33-39
+E	#% increased Exposure Effect	25-40/41-55
+E	#% increased Fire Damage	12-14/15-18/19-23/24-28/29-34/35-40
+E	#% increased Flammability Magnitude	51-60/61-70/71-80/81-90/91-100
+E	#% increased Flask Charges gained	5-10/11-16/17-22/23-28/29-34/35-40
+E	#% increased Flask Life Recovery rate	5-10/11-16/17-22/23-28/29-34/35-40
+E	#% increased Flask Mana Recovery rate	5-10/11-16/17-22/23-28/29-34/35-40
+E	#% increased Freeze Buildup	31-40/41-50/51-60/61-70/71-80
+E	#% increased Lightning Damage	12-14/15-18/19-23/24-28/29-34/35-40
+E	#% increased Magnitude of Damaging Ailments you inflict	20-30/31-45
+E	#% increased Mana Regeneration Rate	10-19/20-29/30-39/40-49/50-59/60-69/15-29/30-44/45-59/60-74/75-89/90-104
+E	#% increased Physical Damage	40-49/50-64/65-84/85-109/110-134/135-154/155-169/170-179
+E	#% increased Physical Damage|+# to Accuracy Rating	15-19,16-20/20-24,21-46/25-34,47-72/35-44,73-97/45-54,98-123/55-64,124-149/65-74,150-174/75-79,175-200
+E	#% increased Presence Area of Effect	36-45/46-55/56-65/66-80
+E	#% increased Projectile Speed	10-17/18-25/26-30/31-35/36-40
+E	#% increased Rarity of Items found	6-10/11-14/15-18/8-11/12-15/16-19
+E	#% increased Spell Damage	14-18/19-23/24-28/29-34/35-41/42-48
+E	#% increased Spirit	20-26/27-32/33-38/39-44/45-50/51-55/56-60/61-65
+E	#% increased Spirit|+# to maximum Mana	10-14,17-20/15-18,21-24/19-22,25-28/23-26,29-33/27-30,34-37/31-34,38-41/35-38,42-45
+E	#% increased Withered Magnitude	19-29/31-37
+E	#% increased bonuses gained from Shapeshifting forms	10-19/20-30
+E	#% increased chance to Shock	51-60/61-70/71-80/81-90/91-100
+E	#% increased maximum Energy Shield	10-14/15-20/21-26/27-32/33-38/39-44/45-50
+E	#% increased maximum Life	3-4/5-6/7-8
+E	#% increased maximum Mana	3-4/5-6/7-8
+E	#% more Spell Damage	20-23/24-26/27-31/32-36/37-41/42-46/47-51/52-57/32-37/38-43/44-50/51-57/58-66/67-76/77-87/88-99/10-12/13-15/16-17/18-19/20-21
+E	#% more Spell Damage|+# to maximum Mana	9-10,17-20/11-12,21-24/13-15,25-28/16-18,29-33/19-21,34-37/22-24,38-41/25-28,42-45/11-14,34-40/15-18,41-48/19-21,49-56/22-25,57-66/26-30,67-74/31-34,75-82/35-40,83-90
+E	#% of Damage taken Recouped as Life	10-12/13-15/16-18/19-21/22-24
+E	#% of Damage taken Recouped as Mana	10-12/13-15/16-18/19-21/22-24
+E	#% reduced Charm Charges used	10-8/13-11/16-14/19-17/22-20/25-23
+E	#% reduced Chill Duration on you	36-40/41-45/46-50/51-55/56-60
+E	#% reduced Duration of Bleeding on You	40-36/45-41/50-46/55-51/60-56
+E	#% reduced Flask Charges used	10-8/13-11/16-14/19-17/22-20/25-23
+E	#% reduced Freeze Duration on you	36-40/41-45/46-50/51-55/56-60
+E	#% reduced Ignite Duration on you	36-40/41-45/46-50/51-55/56-60
+E	#% reduced Movement Speed Penalty from using Skills while moving	20-10
+E	#% reduced Poison Duration on you	40-36/45-41/50-46/55-51/60-56
+E	#% reduced Shock duration on you	36-40/41-45/46-50/51-55/56-60
+E	+# to Accuracy Rating	11-32/33-60/61-84/85-123/124-167/168-236/237-346/347-450/451-550/551-650
+E	+# to Armour	12-22/23-51/52-68/69-107/108-140/141-186/187-225/226-267/268-311/312-351/16-27/28-56/57-77/78-98/99-127/128-159/160-190/191-221/222-248/249-277/278-310
+E	+# to Armour|+# to Evasion Rating	9-16,6-10/17-46,11-41/47-71,42-64/72-85,65-78/86-102,79-94/103-127,95-119/128-149,120-141/150-170,142-161
+E	+# to Armour|+# to maximum Energy Shield	9-16,5-8/17-46,9-15/47-71,16-21/72-85,22-25/86-102,26-29/103-127,30-36/128-149,37-42/150-170,43-48
+E	+# to Dexterity	5-8/9-12/13-16/17-20/21-24/25-27/28-30/31-33/34-36
+E	+# to Evasion Rating	8-17/18-38/39-51/52-79/80-107/108-141/142-174/175-202/203-233/11-18/19-46/47-66/67-87/88-116/117-146/147-176/177-207/208-234/235-261/262-300
+E	+# to Evasion Rating|+# to maximum Energy Shield	6-10,5-8/11-41,9-15/42-64,16-21/65-78,22-25/79-94,26-29/95-119,30-36/120-141,37-42/142-161,43-48
+E	+# to Intelligence	5-8/9-12/13-16/17-20/21-24/25-27/28-30/31-33/34-36
+E	+# to Maximum Rage	5-8/9-12/8-12/13-18
+E	+# to Spirit	30-33/34-37/38-42/43-46/47-50/51-53/54-56/57-61
+E	+# to Strength	5-8/9-12/13-16/17-20/21-24/25-27/28-30/31-33/34-36
+E	+# to Stun Threshold	6-11/12-29/30-49/50-72/73-97/98-124/125-163/164-206/207-253/254-304/305-352
+E	+# to all Attributes	2-4/5-7/8-10/11-13/14-16/17-18/19-20/21-22/23-24
+E	+# to maximum Energy Shield	8-14/15-20/21-24/25-33/34-41/42-51/52-61/62-70/71-79/80-89/10-17/18-24/25-30/31-35/36-41/42-47/48-60/61-73/74-80/81-90/91-96
+E	+# to maximum Life	10-19/20-29/30-39/40-59/60-79/80-99/100-119/120-139/140-159/160-179/180-199/200-224/225-250
+E	+# to maximum Mana	10-14/15-24/25-34/35-54/55-64/65-79/80-89/90-104/105-124/125-149/150-164/165-179/180-189/20-28/29-48/49-68/69-108/109-128/129-158/159-178/179-208/209-248/249-298/299-328
+E	+#% Surpassing chance to Pierce a target	12-14/15-17/18-20/21-23/24-26
+E	+#% of Armour also applies to Elemental Damage	14-19/20-25/26-31/32-37/38-43/44-50
+E	+#% to Chaos Resistance	4-7/8-11/12-15/16-19/20-23/24-27
+E	+#% to Cold Resistance	6-10/11-15/16-20/21-25/26-30/31-35/36-40/41-45
+E	+#% to Critical Damage Bonus	10-11/12-13/14-16/17-19/20-22/23-25
+E	+#% to Fire Resistance	6-10/11-15/16-20/21-25/26-30/31-35/36-40/41-45
+E	+#% to Lightning Resistance	6-10/11-15/16-20/21-25/26-30/31-35/36-40/41-45
+E	+#% to all Elemental Resistances	3-5/6-8/9-11/12-14/15-16/17-18
+E	+1 to Level of all Chaos Spell Skills	-
+E	+1 to Level of all Cold Spell Skills	-
+E	+1 to Level of all Fire Spell Skills	-
+E	+1 to Level of all Lightning Spell Skills	-
+E	+1 to Level of all Melee Skills	-
+E	+1 to Level of all Minion Skills	-
+E	+1 to Level of all Physical Spell Skills	-
+E	+1 to Level of all Projectile Skills	-
+E	+1 to Level of all Spell Skills	-
+E	+1 to Level of all Trap Skills	-
+E	+1 to Trap Limit	-
+E	+1 to maximum number of Elemental Infusions	-
+E	+1% to Maximum Chaos Resistance	-
+E	+1% to Maximum Cold Resistance	-
+E	+1% to Maximum Fire Resistance	-
+E	+1% to Maximum Lightning Resistance	-
+E	+1% to all Maximum Elemental Resistances	-
+E	+2 to Level of all Chaos Spell Skills	-
+E	+2 to Level of all Cold Spell Skills	-
+E	+2 to Level of all Fire Spell Skills	-
+E	+2 to Level of all Lightning Spell Skills	-
+E	+2 to Level of all Melee Skills	-
+E	+2 to Level of all Minion Skills	-
+E	+2 to Level of all Physical Spell Skills	-
+E	+2 to Level of all Projectile Skills	-
+E	+2 to Level of all Spell Skills	-
+E	+2 to Level of all Trap Skills	-
+E	+2 to Trap Limit	-
+E	+2 to maximum number of Elemental Infusions	-
+E	+2% to Maximum Chaos Resistance	-
+E	+2% to Maximum Cold Resistance	-
+E	+2% to Maximum Fire Resistance	-
+E	+2% to Maximum Lightning Resistance	-
+E	+2% to all Maximum Elemental Resistances	-
+E	+3 to Level of all Chaos Spell Skills	-
+E	+3 to Level of all Cold Spell Skills	-
+E	+3 to Level of all Fire Spell Skills	-
+E	+3 to Level of all Lightning Spell Skills	-
+E	+3 to Level of all Melee Skills	-
+E	+3 to Level of all Minion Skills	-
+E	+3 to Level of all Physical Spell Skills	-
+E	+3 to Level of all Projectile Skills	-
+E	+3 to Level of all Spell Skills	-
+E	+3 to Level of all Trap Skills	-
+E	+3% to Maximum Chaos Resistance	-
+E	+3% to Maximum Cold Resistance	-
+E	+3% to Maximum Fire Resistance	-
+E	+3% to Maximum Lightning Resistance	-
+E	+4 to Level of all Chaos Spell Skills	-
+E	+4 to Level of all Cold Spell Skills	-
+E	+4 to Level of all Fire Spell Skills	-
+E	+4 to Level of all Lightning Spell Skills	-
+E	+4 to Level of all Melee Skills	-
+E	+4 to Level of all Minion Skills	-
+E	+4 to Level of all Physical Spell Skills	-
+E	+4 to Level of all Projectile Skills	-
+E	+4 to Level of all Spell Skills	-
+E	+4 to Level of all Trap Skills	-
+E	+5 to Level of all Chaos Spell Skills	-
+E	+5 to Level of all Cold Spell Skills	-
+E	+5 to Level of all Fire Spell Skills	-
+E	+5 to Level of all Lightning Spell Skills	-
+E	+5 to Level of all Melee Skills	-
+E	+5 to Level of all Physical Spell Skills	-
+E	+5 to Level of all Projectile Skills	-
+E	+5 to Level of all Trap Skills	-
+E	10% increased Light Radius|#% increased Mana Regeneration Rate	13-17
+E	10% increased Light Radius|+# to Accuracy Rating	21-40
+E	10% increased Movement Speed	-
+E	15% increased Light Radius|#% increased Mana Regeneration Rate	18-22
+E	15% increased Light Radius|+# to Accuracy Rating	41-60
+E	15% increased Movement Speed	-
+E	15% reduced Attribute Requirements	-
+E	20% increased Movement Speed	-
+E	20% reduced Attribute Requirements	-
+E	25% increased Movement Speed	-
+E	25% reduced Attribute Requirements	-
+E	30% increased Movement Speed	-
+E	30% reduced Attribute Requirements	-
+E	35% increased Movement Speed	-
+E	35% reduced Attribute Requirements	-
+E	4% additional Physical Damage Reduction	-
+E	5% additional Physical Damage Reduction	-
+E	5% increased Light Radius|#% increased Mana Regeneration Rate	8-12
+E	5% increased Light Radius|+# to Accuracy Rating	10-20
+E	6% additional Physical Damage Reduction	-
+E	7% additional Physical Damage Reduction	-
+E	8% additional Physical Damage Reduction	-
+E	Adds # to # Cold Damage	1-2,3-4/3-5,6-9/6-9,10-16/11-15,17-24/17-20,26-32/22-29,34-44/31-38,47-59/40-53,62-80/55-69,83-106/72-81,110-123/2-3,4-6/5-8,8-13/9-13,14-22/15-22,23-32/23-28,35-43/29-40,45-61/42-53,64-81/55-74,84-111/77-98,115-148/102-114,154-173
+E	Adds # to # Cold damage to Attacks	3-4,5-8/5-6,9-11/7-8,12-14/9-10,15-17/11-13,18-21/14-15,22-24/16-20,25-31/21-24,32-37
+E	Adds # to # Fire Damage	1-2,3-5/4-6,7-10/7-11,13-19/13-19,21-29/20-24,32-37/25-33,38-54/35-44,56-71/47-59,74-97/62-85,101-129/88-101,133-154/2-4,5-7/5-9,9-15/10-16,17-26/17-25,27-39/27-34,41-52/36-49,54-74/51-64,77-98/67-89,102-137/93-119,142-182/123-143,187-216
+E	Adds # to # Fire damage to Attacks	3-5,6-9/6-8,10-13/9-11,14-17/12-13,18-20/11-16,21-26/13-19,27-32/20-24,33-36/25-29,37-45
+E	Adds # to # Lightning Damage	1-2,20-30/1-2,36-52/1-3,55-60/1-4,63-82/1-6,85-107/1-8,111-152/1-10,157-196/1-12,202-234/1-2,17-25/1-3,28-40/1-4,48-70/1-4,73-81/1-6,85-112/1-8,117-149/1-12,154-212/1-15,219-275/1-18,283-328
+E	Adds # to # Lightning damage to Attacks	1-2,33-40/1-2,41-47/1-3,48-59/1-4,60-71
+E	Adds # to # Physical Damage	1-2,4-5/4-6,7-11/6-9,11-16/8-12,14-21/10-15,18-26/13-20,23-35/16-24,28-42/21-31,36-53/26-39,44-66/2-3,5-7/5-8,9-14/7-11,14-21/10-16,18-28/13-20,23-34/17-27,30-45/21-32,36-54/27-41,46-69/34-51,58-86
+E	Adds # to # Physical Damage to Attacks	2-3,4-6/2-4,5-8/4-6,8-11/5-7,9-13/6-10,12-17/7-11,14-20/10-15,18-26/12-19,22-32
+E	Adds # to 3 Fire damage to Attacks	1-2
+E	Adds # to 3 Physical Damage to Attacks	1-2
+E	Adds 1 to # Cold damage to Attacks	2-3
+E	Adds 1 to # Lightning Damage	4-6/13-19/6-10
+E	Adds 1 to # Lightning damage to Attacks	4-6/10-15/16-22/23-27/28-32
+E	Allies in your Presence Regenerate # Life per second	1-2/2.1-3/3.1-4/4.1-6/6.1-9/9.1-13/13.1-18/18.1-23/23.1-29/29.1-33
+E	Allies in your Presence deal # to # added Attack Cold Damage	1-2,3-4/3-4,5-8/5-6,9-11/7-8,12-14/9-10,15-17/11-13,18-21/14-15,22-24/16-20,25-31/21-24,32-37
+E	Allies in your Presence deal # to # added Attack Fire Damage	1-2,3-4/3-5,6-9/6-8,10-13/9-11,14-17/12-13,18-20/14-16,21-26/17-19,27-30/20-24,31-38/25-29,39-45
+E	Allies in your Presence deal # to # added Attack Lightning Damage	1-2,33-40/1-2,41-47/1-3,48-59/1-4,60-71
+E	Allies in your Presence deal # to # added Attack Physical Damage	1-2,3-4/2-3,4-6/2-4,5-8/4-6,8-11/5-7,9-13/6-10,12-17/7-11,14-20/10-15,18-26/12-19,22-32
+E	Allies in your Presence deal #% increased Damage	25-34/35-44/45-54/55-64/65-74/75-89/90-104/105-119
+E	Allies in your Presence deal 1 to # added Attack Lightning Damage	5-7/10-15/16-22/23-27/28-32
+E	Allies in your Presence have #% increased Attack Speed	5-7/8-10/11-13/14-16
+E	Allies in your Presence have #% increased Cast Speed	5-8/9-12/13-16/17-20
+E	Allies in your Presence have #% increased Critical Damage Bonus	10-14/15-19/20-24/25-29/30-34/35-39
+E	Allies in your Presence have #% increased Critical Hit Chance	10-14/15-19/20-24/25-29/30-34/35-38
+E	Allies in your Presence have +#% to all Elemental Resistances	3-5/6-8/9-11/12-14/15-16/17-18
+E	Bow Attacks have +#% Surpassing chance to fire an additional Projectile	25-50/75-100/125-150/175-200/25-40/41-60
+E	Break #% increased Armour	50-75/76-100
+E	Causes #% increased Stun Buildup	21-30/31-40/41-50/51-60/61-70/71-80
+E	Flasks gain # charges per Second	0.3-0.35/0.37-0.42/0.43-0.48/0.5-0.55/0.57-0.62
+E	Gain # Life per enemy killed	4-6/7-9/10-18/19-28/29-40/41-53/54-68/69-84
+E	Gain # Mana per enemy killed	2-3/4-5/6-9/10-14/15-20/21-27/28-35/36-45
+E	Gain #% of Damage as Extra Cold Damage	13-15/16-18/19-21/22-24/25-27/28-30/26-30/31-36/37-42/43-48/49-54/55-60
+E	Gain #% of Damage as Extra Fire Damage	13-15/16-18/19-21/22-24/25-27/28-30/26-30/31-36/37-42/43-48/49-54/55-60
+E	Gain #% of Damage as Extra Lightning Damage	13-15/16-18/19-21/22-24/25-27/28-30/26-30/31-36/37-42/43-48/49-54/55-60
+E	Gain 2 Life per Enemy Hit with Attacks	-
+E	Gain 3 Life per Enemy Hit with Attacks	-
+E	Gain 4 Life per Enemy Hit with Attacks	-
+E	Gain 5 Life per Enemy Hit with Attacks	-
+E	Gain Deflection Rating equal to #% of Evasion Rating	8-11/12-14/15-17/18-20/21-23/24-26
+E	Generate 1 Glory when you kill an enemy	-
+E	Generate 2 Glory when you kill an enemy	-
+E	Grants 2 Life per Enemy Hit	-
+E	Grants 3 Life per Enemy Hit	-
+E	Grants 4 Life per Enemy Hit	-
+E	Grants 5 Life per Enemy Hit	-
+E	Grenade Skills have +1 Cooldown Use	-
+E	Grenade Skills have +2 Cooldown Uses	-
+E	Hits against you have #% reduced Critical Damage Bonus	21-27/28-34/35-41/42-47/48-54
+E	Leech #% of Physical Attack Damage as Life	6-6.9/7-7.9/8-8.9/9-9.9
+E	Leech #% of Physical Attack Damage as Mana	5-5.9/6-6.9/7-7.9/8-8.9
+E	Leeches #% of Physical Damage as Life	6-6.9/7-7.9/8-8.9/9-9.9
+E	Leeches #% of Physical Damage as Mana	5-5.9/6-6.9/7-7.9/8-8.9
+E	Loads 2 additional bolts	-
+E	Minions have #% increased maximum Life	21-25/26-30/31-35/36-40/41-45/46-50
+E	Skills which create Fissures have a #% chance to create an additional Fissure	40-60
+J	#% Surpassing Chance to create an additional Fissure	6-10
+J	#% Surpassing chance to extract an additional Impale	6-10
+J	#% faster start of Energy Shield Recharge	10-15
+J	#% increased Accuracy Rating	6-9
+J	#% increased Accuracy Rating with Bows	8-12
+J	#% increased Area of Effect	4-6
+J	#% increased Area of Effect of Curses	8-12
+J	#% increased Armour	12-18
+J	#% increased Armour Break Duration	12-18
+J	#% increased Armour, Evasion and Energy Shield from Equipped Shield	20-30
+J	#% increased Attack Damage	8-12
+J	#% increased Attack Speed	2-4
+J	#% increased Bleeding Duration	6-9
+J	#% increased Blind Effect	6-9
+J	#% increased Block chance	4-6
+J	#% increased Cast Speed	2-4
+J	#% increased Chaos Damage	8-12
+J	#% increased Charm Charges gained	8-12
+J	#% increased Charm Effect Duration	8-12
+J	#% increased Chill Duration on Enemies	16-24
+J	#% increased Cold Damage	8-12
+J	#% increased Cooldown Recovery Rate	3-5
+J	#% increased Cooldown Recovery Rate for throwing Traps	6-10
+J	#% increased Critical Damage Bonus	12-18
+J	#% increased Crossbow Reload speed	10-15
+J	#% increased Curse Duration	16-24
+J	#% increased Curse Magnitudes	2-4
+J	#% increased Damage against Enemies with Fully Broken Armour	16-24
+J	#% increased Damage if you have Consumed a Corpse Recently	12-18
+J	#% increased Damage while Shapeshifted	5-15
+J	#% increased Damage while you have an active Charm	12-18
+J	#% increased Damage with Ambushing Skills	10-15
+J	#% increased Damage with Bows	9-12
+J	#% increased Damage with Crossbows	9-12
+J	#% increased Damage with Daggers	9-12
+J	#% increased Damage with Hits against Rare and Unique Enemies	12-18
+J	#% increased Damage with Maces	9-12
+J	#% increased Damage with Plant Skills	5-15
+J	#% increased Damage with Quarterstaves	9-12
+J	#% increased Damage with Spears	9-12
+J	#% increased Damage with Swords	9-12
+J	#% increased Damage with Warcries	12-18
+J	#% increased Duration of Damaging Ailments on Enemies	6-9
+J	#% increased Duration of Ignite, Shock and Chill on Enemies	6-9
+J	#% increased Effect of your Mark Skills	4-8
+J	#% increased Elemental Ailment Threshold	12-18
+J	#% increased Elemental Damage	8-12
+J	#% increased Energy Shield from Equipped Focus	32-48
+J	#% increased Evasion Rating	12-18
+J	#% increased Fire Damage	8-12
+J	#% increased Flammability Magnitude	12-18
+J	#% increased Flask Charges gained	6-9
+J	#% increased Flask Effect Duration	6-9
+J	#% increased Freeze Buildup	12-18
+J	#% increased Freeze Buildup with Quarterstaves	12-18
+J	#% increased Freeze Threshold	20-30
+J	#% increased Global Physical Damage	8-12
+J	#% increased Glory generation for Banner Skills	14-21
+J	#% increased Hazard Damage	12-18
+J	#% increased Ignite Magnitude	8-12
+J	#% increased Impale Magnitude	8-12
+J	#% increased Knockback Distance	8-12
+J	#% increased Life Flask Charges gained	12-18
+J	#% increased Life Recovery from Flasks	8-12
+J	#% increased Life Regeneration rate	6-9
+J	#% increased Lightning Damage	8-12
+J	#% increased Magnitude of Ailments you inflict	8-12
+J	#% increased Magnitude of Bleeding you inflict	8-12
+J	#% increased Magnitude of Damaging Ailments you inflict with Critical Hits	12-18
+J	#% increased Magnitude of Poison you inflict	8-12
+J	#% increased Magnitude of Shock you inflict	10-15
+J	#% increased Mana Flask Charges gained	12-18
+J	#% increased Mana Recovery from Flasks	8-12
+J	#% increased Mana Regeneration Rate	8-12
+J	#% increased Melee Damage	8-12
+J	#% increased Melee Damage if you've dealt a Projectile Attack Hit in the past eight seconds	12-18
+J	#% increased Movement Speed	1-2
+J	#% increased Parried Debuff Duration	10-15
+J	#% increased Parry Damage	16-24
+J	#% increased Pin Buildup	12-18
+J	#% increased Poison Duration	6-9
+J	#% increased Presence Area of Effect	16-24
+J	#% increased Projectile Damage	8-12
+J	#% increased Projectile Damage if you've dealt a Melee Hit in the past eight seconds	12-18
+J	#% increased Projectile Speed	4-8
+J	#% increased Sand Disk Travel Distance	4-6
+J	#% increased Shade duration	10-15
+J	#% increased Shock Duration	16-24
+J	#% increased Skill Effect Duration	6-9
+J	#% increased Spell Damage	8-12
+J	#% increased Stun Buildup	12-18
+J	#% increased Stun Buildup with Maces	16-24
+J	#% increased Stun Threshold	9-12
+J	#% increased Stun Threshold if you haven't been Stunned Recently	16-24
+J	#% increased Stun Threshold while Parrying	16-24
+J	#% increased Thorns damage	12-18
+J	#% increased Totem Damage	12-16
+J	#% increased Totem Life	12-18
+J	#% increased Totem Placement speed	12-18
+J	#% increased Trap Damage	9-12
+J	#% increased Warcry Cooldown Recovery Rate	8-12
+J	#% increased Warcry Speed	12-18
+J	#% increased Withered Magnitude	6-9
+J	#% increased amount of Life Leeched	8-12
+J	#% increased amount of Mana Leeched	8-12
+J	#% increased bonuses gained from Equipped Quiver	4-6
+J	#% increased chance to Shock	12-18
+J	#% increased chance to inflict Ailments	8-12
+J	#% increased maximum Energy Shield	12-18
+J	#% of Damage taken Recouped as Life	2-3
+J	#% of Skill Mana Costs Converted to Life Costs	4-6
+J	+# to Maximum Rage	1-2
+J	+#% Surpassing chance to Pierce a target	12-18
+J	+1% to Maximum Cold Resistance	-
+J	+1% to Maximum Fire Resistance	-
+J	+1% to Maximum Lightning Resistance	-
+J	6% of Damage is taken from Mana before Life	-
+J	6% reduced Slowing Potency of Debuffs on You	-
+J	8% faster Curse Activation	-
+J	Add #% of maximum Energy Shield to your Ailment Threshold	8-12
+J	Add #% of maximum Energy Shield to your Stun Threshold	8-12
+J	Banner Skills have #% increased Area of Effect	9-12
+J	Banner Skills have #% increased Duration	16-24
+J	Break #% increased Armour	8-12
+J	Companions deal #% increased Damage	12-18
+J	Companions have #% increased maximum Life	12-18
+J	Damage Penetrates #% Cold Resistance	6-9
+J	Damage Penetrates #% Fire Resistance	6-9
+J	Damage Penetrates #% Lightning Resistance	6-9
+J	Damaging Ailments deal damage #% faster	4-6
+J	Debuffs on you expire #% faster	6-9
+J	Empowered Attacks deal #% increased Damage	12-18
+J	Fragment Skills deal #% increased Damage	10-15
+J	Gain # Rage when Hit by an Enemy	1-3
+J	Gain 1 Rage on Melee Hit	-
+J	Hazards have #% Surpassing Chance to Rearm	4-6
+J	Herald Skills deal #% increased Damage	16-24
+J	Mark Skills have #% increased Skill Effect Duration	20-30
+J	Mark Skills have #% increased Use Speed	8-12
+J	Meta Skills gain #% increased Energy	4-8
+J	Minions deal #% increased Damage	8-12
+J	Minions have #% additional Physical Damage Reduction	9-12
+J	Minions have #% increased Area of Effect	5-8
+J	Minions have #% increased Attack and Cast Speed	2-4
+J	Minions have #% increased Critical Damage Bonus	16-24
+J	Minions have #% increased maximum Life	8-12
+J	Minions have +#% to Chaos Resistance	8-12
+J	Minions have +#% to all Elemental Resistances	6-9
+J	Offering Skills have #% increased Duration	16-24
+J	Offerings have #% increased Maximum Life	16-24
+J	Projectiles have #% chance for an additional Projectile when Forking	10-15
+J	Projectiles have #% chance to Chain an additional time from terrain	3-5
+J	Recover #% of maximum Life on Kill	1-2
+J	Recover #% of maximum Mana on Kill	1-2
+J	Sand Disks have #% increased Area of Effect	4-6
+J	Shades have #% increased maximum Life	10-15
+J	Triggered Spells deal #% increased Spell Damage	12-16
+J	You can apply +# Maximum Impales on targets	1-2

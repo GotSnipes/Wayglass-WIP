@@ -1,0 +1,466 @@
+AbyssModRadiusJewelPrefixDamageTakenRecoupLife	Radius jewel	Prefix	Lightless	1	1	1% of Damage taken Recouped as Life
+AbyssModRadiusJewelPrefixDamageTakenRecoupMana	Radius jewel	Prefix	Lightless	1	1	1% of Damage taken Recouped as Mana
+AbyssModRadiusJewelPrefixPercentMaximumMana	Radius jewel	Prefix	Lightless	1	1	1% increased maximum Mana
+AbyssModRadiusJewelPrefixPercentMaximumLife	Radius jewel	Prefix	Lightless	1	1	1% increased maximum Life
+AbyssModRadiusJewelPrefixGlobalDefences	Radius jewel	Prefix	Lightless	1	1	(2-3)% increased Global Armour, Evasion and Energy Shield
+AbyssModRadiusJewelPrefixDamageTakenFromManaBeforeLife	Radius jewel	Prefix	Lightless	1	1	1% of Damage is taken from Mana before Life
+AbyssModRadiusJewelPrefixRegeneratePercentLifePerSecond	Radius jewel	Suffix	of the Lightless	1	1	Regenerate (0.1-0.15)% of maximum Life per second
+AbyssModRadiusJewelPrefixManaCostEfficiency	Radius jewel	Suffix	of the Lightless	1	1	(2-3)% increased Mana Cost Efficiency
+AbyssModRadiusJewelPrefixReducedCriticalHitChanceAgainstYou	Radius jewel	Suffix	of the Lightless	1	1	Hits have (5-3)% reduced Critical Hit Chance against you
+AbyssModRadiusJewelPrefixManaFlaskChargesPerSecond	Radius jewel	Suffix	of the Lightless	1	1	Mana Flasks gain 0.1 charges per Second
+AbyssModRadiusJewelPrefixLifeFlaskChargesPerSecond	Radius jewel	Suffix	of the Lightless	1	1	Life Flasks gain 0.1 charges per Second
+AbyssModRadiusJewelPrefixCharmChargesPerSecond	Radius jewel	Suffix	of the Lightless	1	1	Charms gain 0.1 charges per Second
+AbyssModJewelPrefixSpellDamageArmour	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(5-10)% increased Armour|(4-8)% increased Spell Damage
+AbyssModJewelPrefixSpellDamageEvasion	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(5-10)% increased Evasion Rating|(4-8)% increased Spell Damage
+AbyssModJewelPrefixSpellDamageEnergyShield	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(5-10)% increased maximum Energy Shield|(4-8)% increased Spell Damage
+AbyssModJewelPrefixAttackDamageArmour	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(5-10)% increased Armour|(4-8)% increased Attack Damage
+AbyssModJewelPrefixAttackDamageEvasion	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(5-10)% increased Evasion Rating|(4-8)% increased Attack Damage
+AbyssModJewelPrefixAttackDamageEnergyShield	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(5-10)% increased maximum Energy Shield|(4-8)% increased Attack Damage
+AbyssModJewelPrefixMinionDamageArmour	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(5-10)% increased Armour|Minions deal (4-8)% increased Damage
+AbyssModJewelPrefixMinionDamageEvasion	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(5-10)% increased Evasion Rating|Minions deal (4-8)% increased Damage
+AbyssModJewelPrefixMinionDamageEnergyShield	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(5-10)% increased maximum Energy Shield|Minions deal (4-8)% increased Damage
+AbyssModJewelPrefixThornsDamageArmour	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(5-10)% increased Armour|(4-8)% increased Thorns damage
+AbyssModJewelPrefixThornsDamageEvasion	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(5-10)% increased Evasion Rating|(4-8)% increased Thorns damage
+AbyssModJewelPrefixThornsDamageEnergyShield	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(5-10)% increased maximum Energy Shield|(4-8)% increased Thorns damage
+AbyssModJewelPrefixTotemDamageArmour	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(5-10)% increased Armour|(4-8)% increased Totem Damage
+AbyssModJewelPrefixTotemDamageEvasion	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(5-10)% increased Evasion Rating|(4-8)% increased Totem Damage
+AbyssModJewelPrefixTotemDamageEnergyShield	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(5-10)% increased maximum Energy Shield|(4-8)% increased Totem Damage
+AbyssModJewelPrefixFireDamageAndPen	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(4-8)% increased Fire Damage|Damage Penetrates (4-7)% Fire Resistance
+AbyssModJewelPrefixLightningDamageAndPen	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(4-8)% increased Lightning Damage|Damage Penetrates (4-7)% Lightning Resistance
+AbyssModJewelPrefixColdDamageAndPen	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(4-8)% increased Cold Damage|Damage Penetrates (4-7)% Cold Resistance
+AbyssModJewelPrefixBleedChanceAndMagnitude	Ruby, Sapphire, Emerald	Prefix	Lightless	1	0	15% increased chance to inflict Bleeding|(5-10)% increased Magnitude of Bleeding you inflict
+AbyssModJewelPrefixPoisonChanceAndMagnitude	Ruby, Sapphire, Emerald	Prefix	Lightless	1	0	15% increased chance to Poison|(5-10)% increased Magnitude of Poison you inflict
+AbyssModJewelPrefixWarcryBuffEffectAndDamage	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(4-8)% increased Warcry Buff Effect|(5-10)% increased Damage with Warcries
+AbyssModJewelPrefixCompanionLifeAndDamage	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	Companions have (5-10)% increased maximum Life|Companions deal (5-10)% increased Damage
+AbyssModJewelPrefixGlobalPhysicalDamageArmourBreak	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(4-8)% increased Global Physical Damage|Break (4-8)% increased Armour
+AbyssModJewelPrefixElementalDamageAilmentMagnitude	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(4-8)% increased Elemental Damage|(4-8)% increased Magnitude of Ailments you inflict
+AbyssModJewelPrefixChaosDamageWitherEffect	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(4-8)% increased Chaos Damage|(3-6)% increased Withered Magnitude
+AbyssModJewelPrefixMinionAreaAndLife	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	Minions have (4-8)% increased maximum Life|Minions have (3-6)% increased Area of Effect
+AbyssModJewelPrefixAuraSkillEffectPresenceAreaOfEffect	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	Aura Skills have (2-4)% increased Magnitudes|(8-15)% increased Presence Area of Effect
+AbyssModJewelPrefixElementalExposureEffect	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(4-8)% increased Exposure Effect
+AbyssModJewelPrefixAbyssalWastingEffect	Ruby, Sapphire, Emerald	Prefix	Lightless	1	1	(10-20)% increased Magnitude of Abyssal Wasting you inflict
+AbyssModJewelSuffixIncreasedStrength	Ruby, Sapphire, Emerald	Suffix	of the Abyss	1	1	(1-2)% increased Strength
+AbyssModJewelSuffixIncreasedDexterity	Ruby, Sapphire, Emerald	Suffix	of the Abyss	1	1	(1-2)% increased Dexterity
+AbyssModJewelSuffixIncreasedIntelligence	Ruby, Sapphire, Emerald	Suffix	of the Abyss	1	1	(1-2)% increased Intelligence
+AbyssModArmourJewelleryUlamanSuffixLightningChaosResistance	Armour, belt, ring, amulet	Suffix	of Ulaman	65	1	+(13-17)% to Lightning and Chaos Resistances
+AbyssModArmourJewelleryUlamanSuffixStrengthAndDexterity	Armour, belt, ring, amulet	Suffix	of Ulaman	65	1	+(9-15) to Strength and Dexterity
+AbyssModArmourJewelleryAmanamuSuffixFireChaosResistance	Armour, belt, ring, amulet	Suffix	of Amanamu	65	1	+(13-17)% to Fire and Chaos Resistances
+AbyssModArmourJewelleryAmanamuSuffixStrengthAndIntelligence	Armour, belt, ring, amulet	Suffix	of Amanamu	65	1	+(9-15) to Strength and Intelligence
+AbyssModArmourJewelleryKurgalSuffixColdChaosResistance	Armour, belt, ring, amulet	Suffix	of Kurgal	65	1	+(13-17)% to Cold and Chaos Resistances
+AbyssModArmourJewelleryKurgalSuffixDexterityAndIntelligence	Armour, belt, ring, amulet	Suffix	of Kurgal	65	1	+(9-15) to Dexterity and Intelligence
+AbyssModFourCatKurgalSuffixManaCostEfficiency	Helm, gloves, focus, quiver	Suffix	of Kurgal	65	1	(6-10)% increased Mana Cost Efficiency
+AbyssModHelmUlamanSuffixMarkedEnemyTakeIncreasedDamage	Dex base helm	Suffix	of Ulaman	65	1	Enemies you Mark take (4-8)% increased Damage
+AbyssModHelmUlamanSuffixCriticalHitDamage	Dex base helm	Suffix	of Ulaman	65	1	(13-20)% increased Critical Damage Bonus
+AbyssModHelmUlamanSuffixLifeCostEfficiency	Helmet	Suffix	of Ulaman	65	1	(8-12)% increased Life Cost Efficiency
+AbyssModHelmAmanamuSuffixSpiritReservationEfficiency	Helmet	Suffix	of Amanamu	65	1	(4-8)% increased Spirit Reservation Efficiency of Skills
+AbyssModHelmAmanamuSuffixGloryGeneration	Str base helm	Suffix	of Amanamu	65	1	(10-20)% increased Glory generation
+AbyssModHelmAmanamuSuffixPresenceAreaOfEffect	Helmet	Suffix	of Amanamu	65	1	(25-35)% increased Presence Area of Effect
+AbyssModHelmKurgalSuffixArcaneSurgeEffect	Int base helm	Suffix	of Kurgal	65	1	(20-30)% increased effect of Arcane Surge on you
+AbyssModGlovesUlamanSuffixAilmentMagnitude	Gloves	Suffix	of Ulaman	65	1	(10-20)% increased Magnitude of Ailments you inflict
+AbyssModGlovesUlamanSuffixPoisonChance	Gloves	Suffix	of Ulaman	65	0	(20-30)% increased chance to Poison
+AbyssModGlovesUlamanSuffixBleedChance	Gloves	Suffix	of Ulaman	65	0	(20-30)% chance to Aggravate Bleeding on targets you Hit with Attacks
+AbyssModGlovesUlamanSuffixIncisionChance	Gloves	Suffix	of Ulaman	65	0	(15-25)% chance for Attack Hits to apply Incision
+AbyssModGlovesUlamanSuffixFrenzyChargeConsumedSkillSpeed	Int base gloves	Suffix	of Ulaman	65	1	(8-12)% increased Skill Speed if you've consumed a Frenzy Charge Recently
+AbyssModGlovesAmanamuSuffixCurseAreaOfEffect	Dex base gloves	Suffix	of Amanamu	65	1	(12-20)% increased Area of Effect of Curses
+AbyssModGlovesAmanamuSuffixDazeChance	Gloves	Suffix	of Amanamu	65	0	(10-20)% chance to Daze on Hit
+AbyssModGlovesAmanamuSuffixPercentOfLifeLeechInstant	Gloves	Suffix	of Amanamu	65	0	(8-15)% of Leech is Instant
+AbyssModGlovesAmanamuSuffixImmobilisationBuildUp	Dex base gloves	Suffix	of Amanamu	65	1	(10-20)% increased Immobilisation Buildup
+AbyssModGlovesKurgalSuffixArcaneSurgeOnCriticalHit	Int base gloves	Suffix	of Kurgal	65	1	(10-15)% chance to Gain Arcane Surge when you deal a Critical Hit
+AbyssModGlovesKurgalSuffixCastSpeedWhileOnFullMana	Int base gloves	Suffix	of Kurgal	65	1	(8-15)% increased Cast Speed when on Full Life
+AbyssModBootsAndBeltUlamanSuffixReducedPoisonDurationSelf	Boots, belt	Suffix	of Ulaman	65	1	(30-20)% reduced Poison Duration on you
+AbyssModBootsAndBeltAmanamuSuffixReducedIgniteDuration	Boots, belt	Suffix	of Amanamu	65	1	(20-30)% reduced Ignite Duration on you
+AbyssModBootsAndBeltKurgalSuffixReducedBleedDurationSelf	Boots, belt	Suffix	of Kurgal	65	1	(30-20)% reduced Duration of Bleeding on You
+AbyssModBootsUlamanSuffixCorruptedBloodImmunity	Boots	Suffix	of Ulaman	65	1	Corrupted Blood cannot be inflicted on you
+AbyssModBootsUlamanSuffixReducedMovementPenaltyWhileSkilling	Boots	Suffix	of Ulaman	65	0	(10-6)% reduced Movement Speed Penalty from using Skills while moving
+AbyssModBootsAmanamuSuffixReducedPotencyOfSlows	Boots	Suffix	of Amanamu	65	1	(20-12)% reduced Slowing Potency of Debuffs on You
+AbyssModBootsAmanamuSuffixDodgeRollDistance	Boots	Suffix	of Amanamu	65	1	+(0.1-0.2) metres to Dodge Roll distance
+AbyssModBootsKurgalSuffixManaCostEfficiencyDodgeRolledRecently	Boots	Suffix	of Kurgal	65	1	(8-12)% increased Mana Cost Efficiency if you have Dodge Rolled Recently
+AbyssModBootsKurgalSuffixManaRegenerationStationary	Boots	Suffix	of Kurgal	65	1	(40-50)% increased Mana Regeneration Rate while stationary
+AbyssModBeltUlamanPrefixLifeFlasksGainChargesPerSecond	Belt	Prefix	Ulaman's	65	1	Life Flasks gain (0.1-0.2) charges per Second
+AbyssModBeltUlamanPrefixChanceToNotConsumeFlaskConsumeCharges	Belt	Prefix	Ulaman's	65	1	(10-18)% chance for Flasks you use to not consume Charges
+AbyssModBeltUlamanPrefixLifeRegenRateDuringLifeFlaskEffect	Belt	Prefix	Ulaman's	65	1	(20-30)% increased Life Regeneration rate during Effect of any Life Flask
+AbyssModBeltUlamanSuffixReducedSlowPotencySelfIfCharmedRecently	Belt	Suffix	of Ulaman	65	1	(25-17)% reduced Slowing Potency of Debuffs on You if you've used a Charm Recently
+AbyssModBeltAmanamuPrefixCharmsGainChargesPerSecond	Belt	Prefix	Amanamu's	65	1	Charms gain (0.1-0.2) charges per Second
+AbyssModBeltAmanamuPrefixGainFireThornsPer100MaximumLife	Belt	Prefix	Amanamu's	65	1	2 to 4 Fire Thorns damage per 100 maximum Life
+AbyssModBeltAmanamuPrefixChanceToNotConsumeCharmCharges	Belt	Prefix	Amanamu's	65	1	(10-18)% chance for Charms you use to not consume Charges
+AbyssModBeltAmanamuSuffixThornsBaseCriticalStrikeChance	Belt	Suffix	of Amanamu	65	1	+(2-4)% to Thorns Critical Hit Chance
+AbyssModBeltKurgalPrefixManaFlasksGainChargesPerSecond	Belt	Prefix	Kurgal's	65	1	Mana Flasks gain (0.1-0.2) charges per Second
+AbyssModBeltKurgalPrefixGainArmourPercentOfMana	Belt	Prefix	Kurgal's	65	1	Gain (6-12)% of Maximum Mana as Armour
+AbyssModBeltKurgalPrefixChanceToNotConsumeFlaskConsumeCharges	Belt	Prefix	Kurgal's	65	1	(10-15)% chance for Flasks you use to not consume Charges
+AbyssModBeltKurgalSuffixManaRegenerationRate	Belt	Suffix	of Kurgal	65	1	(30-40)% increased Mana Regeneration Rate
+AbyssModBodyShieldUlamanSuffixHitsAgainstYouReducedCriticalDamage	Body armour, shield	Suffix	of Ulaman	65	1	Hits have (25-17)% reduced Critical Hit Chance against you
+AbyssModBodyShieldAmanamuSuffixLifeRecoup	Helm, shield (base limits)	Suffix	of Amanamu	65	1	(10-20)% of Damage taken Recouped as Life
+AbyssModBodyShieldAmanamuSuffixReducedCursedEffectSelf	Body armour, shield	Suffix	of Amanamu	65	1	(35-25)% reduced effect of Curses on you
+AbyssModBodyShieldKurgalSuffixManaRecoup	Body armour, shield	Suffix	of Kurgal	65	1	(10-20)% of Damage taken Recouped as Mana
+AbyssModBodyShieldKurgalSuffixElementalEnergyShieldRecoup	Helm, shield (base limits)	Suffix	of Kurgal	65	1	(10-20)% of Elemental Damage taken Recouped as Energy Shield
+AbyssModBodyShieldKurgalSuffixArmourAppliesToChaosDamage	Helm, shield (base limits)	Suffix	of Kurgal	65	1	+(23-31)% of Armour also applies to Chaos Damage
+AbyssModBodyArmourUlamanSuffixDeflectDamagePrevented	Dex base body armour	Suffix	of Ulaman	65	1	Prevent +(3-5)% of Damage from Deflected Hits
+AbyssModBodyArmourUlamanSuffixCompanionReservationEfficiency	Dex base body armour	Suffix	of Ulaman	65	1	(12-18)% increased Reservation Efficiency of Companion Skills
+AbyssModBodyArmourAmanamuSuffixSpiritReservationEfficiency	Body armour	Suffix	of Amanamu	65	1	(6-12)% increased Spirit Reservation Efficiency of Skills
+AbyssModBodyArmourKurgalSuffixDamageTakenFromManaBeforeLife	Int base body armour	Suffix	of Kurgal	65	1	(10-20)% of Damage is taken from Mana before Life
+AbyssModShieldUlamanSuffixMaximumBlockChance	Shield	Suffix	of Ulaman	65	1	+(1-2)% to maximum Block chance
+AbyssModShieldUlamanSuffixParryDebuffMagnitude	Shield (base limits)	Suffix	of Ulaman	65	1	(20-30)% increased Parried Debuff Magnitude
+AbyssModShieldUlamanSuffixParryDebuffDuration	Shield (base limits)	Suffix	of Ulaman	65	1	(25-35)% increased Parried Debuff Duration
+AbyssModShieldUlamanSuffixLightningTakenAsPhysAndGlancingWhileActiveBlocking	Shield (base limits)	Suffix	of Ulaman	65	1	(30-40)% of Physical damage taken as Lightning damage while Blocking|You take +(8-15)% of damage from Blocked Hits while Blocking
+AbyssModShieldAmanamuSuffixShieldSkillsFullyBreakArmourOnHeavyStun	Shield (base limits)	Suffix	of Amanamu	65	1	Shield Skills fully Break Armour when they Heavy Stun targets
+AbyssModShieldAmanamuSuffixHeavyStunDecaySelf	Shield (base limits)	Suffix	of Amanamu	65	1	Your Heavy Stun buildup empties (30-40)% faster
+AbyssModShieldAmanamuSuffixAllMaximumResistances	Shield	Suffix	of Amanamu	65	1	+1% to all maximum Resistances
+AbyssModShieldKurgalSuffixFlatManaGainedOnBlock	Shield	Suffix	of Kurgal	65	1	(6-12) Mana gained when you Block
+AbyssModShieldKurgalSuffixEnergyShieldRechargeRateBlockedRecently	Shield (base limits)	Suffix	of Kurgal	65	1	(40-50)% increased Energy Shield Recharge Rate if you've Blocked Recently
+AbyssModFocusUlamanPrefixMaximumSpellTotems	Focus	Prefix	Ulaman's	65	1	+1 to maximum number of Summoned Totems which cast Spells
+AbyssModFocusUlamanPrefixSpellDamageWhileWieldingMeleeWeapon	Focus	Prefix	Ulaman's	65	0	(61-79)% increased Spell Damage while wielding a Melee Weapon
+AbyssModFocusUlamanPrefixMoreSpellDamageWhileWieldingMeleeWeapon	Focus	Prefix	Ulaman's	65	1	(20-25)% more Spell Damage while wielding a Melee Weapon
+AbyssModFocusUlamanSuffixSpellManaCostConvertedToLifeCost	Focus	Suffix	of Ulaman	65	1	(10-20)% of Spell Mana Cost Converted to Life Cost
+AbyssModFocusUlamanSuffixChanceForTwoAdditionalSpellProjectiles	Focus	Suffix	of Ulaman	65	1	(10-16)% chance for Spell Skills to fire 2 additional Projectiles
+AbyssModFocusAmanamuPrefixCurseMagnitude	Focus	Prefix	Amanamu's	65	1	(8-16)% increased Curse Magnitudes
+AbyssModFocusAmanamuPrefixOfferingBuffEffect	Focus	Prefix	Amanamu's	65	1	Offering Skills have (12-20)% increased Buff effect
+AbyssModFocusAmanamuSuffixGlobalMinionSkillLevels	Focus	Suffix	of Amanamu	65	0	+1 to Level of all Minion Skills
+AbyssModFocusAmanamuPrefixGlobalMinionSkillLevels	Focus	Prefix	Amanamu's	65	1	+1 to Level of all Minion Skills
+AbyssModFocusAmanamuSuffixFasterCurseActivation	Focus	Suffix	of Amanamu	65	1	(20-10)% faster Curse Activation
+AbyssModFocusKurgalPrefixInvocationSpellDamage	Focus	Prefix	Kurgal's	65	0	Invocated Spells deal (61-79)% increased Damage
+AbyssModFocusKurgalPrefixInvocationMoreSpellDamage	Focus	Prefix	Kurgal's	65	1	Invocated Spells deal (17-25)% more Damage
+AbyssModFocusKurgalPrefixSpellAreaOfEffect	Focus	Prefix	Kurgal's	65	1	Spell Skills have (10-20)% increased Area of Effect
+AbyssModFocusKurgalSuffixChanceForAdditionalInfusion	Focus	Suffix	of Kurgal	65	1	(15-25)% chance when collecting an Elemental Infusion to gain an|additional Elemental Infusion of the same type
+AbyssModQuiverUlamanPrefixIncreasesToProjectileSpeedApplyToDamage	Quiver	Prefix	Ulaman's	65	1	Increases and Reductions to Projectile Speed also apply to Damage with Bows
+AbyssModQuiverUlamanSuffixChanceForExtraProjectilesWhileMoving	Quiver	Suffix	of Ulaman	65	1	Projectile Attacks have a (8-12)% chance to fire two additional Projectiles while moving
+AbyssModQuiverUlamanSuffixAttackCostConvertedToLifeCost	Quiver	Suffix	of Ulaman	65	1	(10-14)% of Skill Mana Costs Converted to Life Costs
+AbyssModQuiverAmanamuPrefixProjectileDamageCloseRange	Quiver	Prefix	Amanamu's	65	1	Projectiles deal (20-30)% increased Damage with Hits against Enemies within 2m
+AbyssModQuiverAmanamuSuffixProjectileCriticalHitDamageCloseRange	Quiver	Suffix	of Amanamu	65	1	Projectiles have (18-26)% increased Critical Damage Bonus against Enemies within 2m
+AbyssModQuiverKurgalPrefixProjectileDamageFar	Quiver	Prefix	Kurgal's	65	1	Projectiles deal (20-30)% increased Damage with Hits against Enemies further than 6m
+AbyssModQuiverKurgalSuffixProjectileCriticalHitChanceFar	Quiver	Suffix	of Kurgal	65	1	Projectiles have (18-26)% increased Critical Hit Chance against Enemies further than 6m
+AbyssModRingAmuletUlamanPrefixAttackDamageWhileLowLife	Ring, amulet	Prefix	Ulaman's	65	1	(15-25)% increased Attack Damage while on Low Life
+AbyssModRingAmuletUlamanSuffixSkillSpeed	Ring, amulet	Suffix	of Ulaman	65	1	(3-6)% increased Skill Speed
+AbyssModRingAmuletUlamanSuffixRecoverPercentMaxLifeOnKill	Ring, amulet	Suffix	of Ulaman	65	1	Recover (2-3)% of maximum Life on Kill
+AbyssModRingAmuletAmanamuPrefixRemnantEffect	Ring, amulet	Prefix	Amanamu's	65	1	Remnants you create have (8-15)% increased effect
+AbyssModRingAmuletAmanamuPrefixMinionDamageIfYou'veHitRecently	Ring, amulet	Prefix	Amanamu's	65	1	Minions deal (15-25)% increased Damage if you've Hit Recently
+AbyssModRingAmuletAmanamuSuffixSkillEffectDuration	Ring, amulet	Suffix	of Amanamu	65	1	(8-12)% increased Skill Effect Duration
+AbyssModRingAmuletAmanamuSuffixRemnantCollectionRange	Ring, amulet	Suffix	of Amanamu	65	1	Remnants can be collected from (20-30)% further away
+AbyssModRingAmuletKurgalPrefixSpellDamageWhileEnergyShieldFull	Ring, amulet	Prefix	Kurgal's	65	1	(15-25)% increased Spell Damage while on Full Energy Shield
+AbyssModRingAmuletKurgalSuffixExposureEffect	Ring, amulet	Suffix	of Kurgal	65	1	(10-15)% increased Exposure Effect
+AbyssModRingAmuletKurgalSuffixCooldownRecoveryRate	Ring, amulet	Suffix	of Kurgal	65	1	(8-12)% increased Cooldown Recovery Rate
+AbyssModRingAmuletKurgalSuffixRecoverPercentMaxManaOnKill	Ring, amulet	Suffix	of Kurgal	65	1	Recover (2-3)% of maximum Mana on Kill
+AbyssModRingUlamanPrefixShockMagnitudeIfConsumedFrenzyCharge	Ring	Prefix	Ulaman's	65	1	(20-30)% increased Magnitude of Shock if you've consumed a Frenzy Charge Recently
+AbyssModRingAmanamuPrefixIgniteMagnitudeIfConsumedEnduranceCharge	Ring	Prefix	Amanamu's	65	1	(20-30)% increased Magnitude of Ignite if you've consumed an Endurance Charge Recently
+AbyssModRingAmanamuSuffixLifeLeechAmount	Ring	Suffix	of Amanamu	65	1	(12-20)% increased amount of Life Leeched
+AbyssModRingKurgalPrefixFreezeBuildupIfConsumedPowerCharge	Ring	Prefix	Kurgal's	65	1	(20-30)% increased Freeze Buildup if you've consumed an Power Charge Recently
+AbyssModRingKurgalSuffixManaLeechAmount	Ring	Suffix	of Kurgal	65	1	(12-20)% increased amount of Mana Leeched
+AbyssModAmuletUlamanPrefixEvasionRatingFromEquippedBody	Amulet	Prefix	Ulaman's	65	1	(35-50)% increased Evasion Rating from Equipped Body Armour
+AbyssModAmuletUlamanPrefixGlobalDeflectionRating	Amulet	Prefix	Ulaman's	65	1	(10-20)% increased Deflection Rating
+AbyssModAmuletUlamanPrefixChanceToNotConsumeGlory	Amulet	Prefix	Ulaman's	65	1	(20-30)% chance for Skills to retain 40% of Glory on use
+AbyssModAmuletUlamanSuffixHeraldReservationEfficiency	Amulet	Suffix	of Ulaman	65	1	(10-20)% increased Reservation Efficiency of Herald Skills
+AbyssModAmuletUlamanSuffixGlobalLevelOfSkillGems	Amulet	Suffix	of Ulaman	65	1	+1 to Level of all Skills
+AbyssModAmuletAmanamuPrefixArmourFromEquippedBody	Amulet	Prefix	Amanamu's	65	1	(35-50)% increased Armour from Equipped Body Armour
+AbyssModAmuletAmanamuPrefixGlobalDefences	Amulet	Prefix	Amanamu's	65	1	(15-25)% increased Global Armour, Evasion and Energy Shield
+AbyssModAmuletAmanamuSuffixReducedRequirementEquipmentAndSkill	Amulet	Suffix	of Amanamu	65	1	Equipment and Skill Gems have (15-10)% reduced Attribute Requirements
+AbyssModAmuletAmanamuSuffixAuraMagnitude	Amulet	Suffix	of Amanamu	65	1	Aura Skills have (8-16)% increased Magnitudes
+AbyssModAmuletKurgalPrefixEnergyShieldFromEquippedBody	Amulet	Prefix	Kurgal's	65	1	(35-50)% increased Energy Shield from Equipped Body Armour
+AbyssModAmuletKurgalPrefixChanceInvocatedSpellsConsumeHalfEnergy	Amulet	Prefix	Kurgal's	65	1	Invocated Spells have (10-20)% chance to consume half as much Energy
+AbyssModAmuletKurgalSuffixCooldownRecoveryRateCommandSkills	Amulet	Suffix	of Kurgal	65	1	Minions have (12-20)% increased Cooldown Recovery Rate
+AbyssModAmuletKurgalSuffixDamageFromManaBeforeLife	Amulet	Suffix	of Kurgal	65	1	(8-16)% of Damage is taken from Mana before Life
+AbyssModAmuletKurgalSuffixQualityofAllSkills	Amulet	Suffix	of Kurgal	65	1	+(3-5)% to Quality of all Skills
+AbyssModStaffUlamanPrefixSpellDamagePer100MaximumLife	Staff	Prefix	Ulaman's	65	1	(4-5)% increased Spell Damage per 100 Maximum Life
+AbyssModStaffUlamanPrefixMagnitudeOfDamagingAilments	Staff	Prefix	Ulaman's	65	1	(40-64)% increased Magnitude of Damaging Ailments you inflict
+AbyssModStaffUlamanSuffixCastSpeedWhileLowLife	Staff	Suffix	of Ulaman	65	1	(30-40)% increased Cast Speed when on Low Life
+AbyssModStaffUlamanSuffixChanceForSpellsToFireTwoAdditionalProjectiles	Staff	Suffix	of Ulaman	65	1	(25-35)% chance for Spell Skills to fire 2 additional Projectiles
+AbyssModStaffAmanamuPrefixSpellDamageWithSpellsThatCostLife	Staff	Prefix	Amanamu's	65	0	(148-178)% increased Spell Damage with Spells that cost Life
+AbyssModStaffAmanamuPrefixMoreSpellDamageWithSpellsThatCostLife	Staff	Prefix	Amanamu's	65	1	(71-81)% more Spell Damage with Spells that cost Life
+AbyssModStaffAmanamuPrefixFlatSpirit	Staff	Prefix	Amanamu's	65	1	+(35-50) to Spirit
+AbyssModStaffAmanamuPrefixDamageAsChaos	Staff	Prefix	Amanamu's	65	1	Gain (40-50)% of Damage as Extra Chaos Damage
+AbyssModStaffAmanamuSuffixSpellManaCostConvertedToLifeCost	Staff	Suffix	of Amanamu	65	1	(25-35)% of Spell Mana Cost Converted to Life Cost
+AbyssModStaffAmanamuSuffixArchonDuration	Staff	Suffix	of Amanamu	65	1	(25-35)% increased Archon Buff duration
+AbyssModStaffAmanamuSuffixBlockChance	Staff	Suffix	of Amanamu	65	1	+(20-25)% to Block chance
+AbyssModStaffKurgalPrefixSpellDamagePer100MaximumMana	Staff	Prefix	Kurgal's	65	1	(4-5)% increased Spell Damage per 100 maximum Mana
+AbyssModStaffKurgalPrefixMaximumInfusions	Staff	Prefix	Kurgal's	65	1	+(1-2) to maximum number of Elemental Infusions
+AbyssModStaffKurgalSuffixArchonCooldownRecovery	Staff	Suffix	of Kurgal	65	1	Archon recovery period expires (25-35)% faster
+AbyssModStaffKurgalSuffixCastSpeedWhileFullMana	Wand	Suffix	of Kurgal	65	1	(26-36)% increased Cast Speed while on Full Mana
+AbyssModStaffKurgalSuffixPuppetMasterStacks	Staff	Suffix	of Kurgal	65	1	+(3-4) maximum stacks of Puppet Master
+AbyssModWandUlamanPrefixDamageAsExtraPhysical	Wand	Prefix	Ulaman's	65	1	Gain (21-25)% of Damage as Extra Physical Damage
+AbyssModWandUlamanPrefixBleedMagnitude	Wand	Prefix	Ulaman's	65	1	(74-89)% increased Damage over Time
+AbyssModWandUlamanSuffixArmourBreakAmount	Wand	Suffix	of Ulaman	65	1	Break (31-39)% increased Armour
+AbyssModWandUlamanSuffixBreakArmourSpellCrits	Wand	Suffix	of Ulaman	65	1	Break Armour on Critical Hit with Spells equal to (11-18)% of Physical Damage dealt
+AbyssModWandUlamanSuffixHinderedEnemiesTakeIncreasedPhysical	Wand	Suffix	of Ulaman	65	1	Enemies Hindered by you take (4-7)% increased Physical Damage
+AbyssModWandAmanamuPrefixIncreasedElementalDamage	Wand	Prefix	Amanamu's	65	1	(74-89)% increased Elemental Damage
+AbyssModWandAmanamuPrefixHybridSpellAndMinionDamage	Wand	Prefix	Amanamu's	65	0	Minions deal (55-64)% increased Damage|(55-64)% increased Spell Damage
+AbyssModWandAmanamuPrefixHybridMoreSpellAndIncreasedMinionDamage	Wand	Prefix	Amanamu's	65	1	Minions deal (55-64)% increased Damage|(33-37)% more Spell Damage
+AbyssModWandAmanamuPrefixSpellDamageWithSpellsThatCostLife	Wand	Prefix	Amanamu's	65	0	(74-89)% increased Spell Damage with Spells that cost Life
+AbyssModWandAmanamuPrefixMoreSpellDamageWithSpellsThatCostLife	Wand	Prefix	Amanamu's	65	1	(43-49)% more Spell Damage with Spells that cost Life
+AbyssModWandAmanamuSuffixSpellAreaOfEffect	Wand	Suffix	of Amanamu	65	1	Spell Skills have (8-16)% increased Area of Effect
+AbyssModWandAmanamuSuffixSpellManaCostConvertedToLifeSkillEfficiency	Wand	Suffix	of Amanamu	65	1	(15-25)% of Spell Mana Cost Converted to Life Cost|(5-10)% increased Cost Efficiency
+AbyssModWandAmanamuSuffixHinderedEnemiesTakeIncreasedElemental	Wand	Suffix	of Amanamu	65	1	Enemies Hindered by you take (4-7)% increased Elemental Damage
+AbyssModWandKurgalPrefixInvocatedSpellDamage	Wand	Prefix	Kurgal's	65	0	Invocated Spells deal (75-89)% increased Damage
+AbyssModWandKurgalPrefixInvocatedMoreSpellDamage	Wand	Prefix	Kurgal's	65	1	Invocated Spells deal (45-55)% more Damage
+AbyssModWandKurgalSuffixCastSpeedPerDifferentSpellCastRecently	Wand	Suffix	of Kurgal	65	1	(3-5)% increased Cast Speed for each different Non-Instant Spell you've Cast Recently
+AbyssModWandKurgalSuffixHinderedEnemiesTakeIncreasedChaos	Wand	Suffix	of Kurgal	65	1	Enemies Hindered by you take (4-7)% increased Chaos Damage
+AbyssModGenWeaponUlamanPrefixLightningPenetration	Weapon	Prefix	Ulaman's	65	1	Hits with this Weapon Penetrate (15-25)% Lightning Resistance
+AbyssModGenWeaponUlamanSuffixSkillCostConvertedToLife	Weapon	Suffix	of Ulaman	65	1	(15-20)% of Skill Mana Costs Converted to Life Costs
+AbyssModGenWeaponAmanamuPrefixFirePenetration	Weapon	Prefix	Amanamu's	65	1	Hits with this Weapon Penetrate (15-25)% Fire Resistance
+AbyssModGenWeaponAmanamuSuffixSpiritReservationEfficiency	Weapon	Suffix	of Amanamu	65	1	(5-10)% increased Spirit Reservation Efficiency of Skills
+AbyssModGenWeaponKurgalPrefixColdPenetration	Weapon	Prefix	Kurgal's	65	1	Hits with this Weapon Penetrate (15-25)% Cold Resistance
+AbyssModGenWeaponKurgalSuffixAttackCostEfficiency	Weapon	Suffix	of Kurgal	65	1	(8-15)% increased Cost Efficiency of Attacks
+AbyssModAllMacesUlamanPrefixMaximumMeleeAttackTotems	Mace, talisman	Prefix	Ulaman's	65	1	+1 to maximum number of Summoned Totems which use Melee Attacks
+AbyssModAllMacesKurgalPrefixIncreasedPhysicalDamageReducedAttackSpeed	Mace	Prefix	Kurgal's	65	1	(110-154)% increased Physical Damage|15% reduced Attack Speed
+AbyssModAllMacesKurgalSuffixCostEfficiencyOfAttackSkills	Mace	Suffix	of Kurgal	65	1	(8-15)% increased Cost Efficiency of Attacks
+AbyssMod1HMaceUlamanPrefixDamageWhileActiveTotem	1H mace	Prefix	Ulaman's	65	1	(41-59)% increased Damage while you have a Totem
+AbyssMod1HMaceUlamanSuffixTotemPlacementSpeed	1H mace	Suffix	of Ulaman	65	1	(17-25)% increased Totem Placement speed
+AbyssMod1HMaceAmanamuPrefixDamageAgainstFullyArmourBrokenEnemies	1H mace	Prefix	Amanamu's	65	1	(41-59)% increased Damage against Enemies with Fully Broken Armour
+AbyssMod1HMaceAmanamuSuffixBreakPercentArmourPhysicalDamage	1H mace	Suffix	of Amanamu	65	1	Break Armour equal to (2-4)% of Physical Damage dealt
+AbyssMod1HMaceAmanamuSuffixAdditionalFissureChance	1H mace	Suffix	of Amanamu	65	1	Skills which create Fissures have a (15-25)% chance to create an additional Fissure
+AbyssMod1HMaceAmanamuSuffixChanceSlamSkillsCauseAftershocks	1H mace	Suffix	of Amanamu	65	1	(14-20)% Surpassing chance for Mace Slam Skills you use yourself to cause an Aftershock
+AbyssMod1HMaceKurgalPrefixEmpoweredAttackDamage	1H mace	Prefix	Kurgal's	65	1	Empowered Attacks deal (41-59)% increased Damage
+AbyssMod1HMaceKurgalSuffixWarcryCooldownRecoveryRate	1H mace	Suffix	of Kurgal	65	1	(17-25)% increased Warcry Cooldown Recovery Rate
+AbyssMod2HMaceUlamanPrefixDamageWhileActiveTotem	2H mace, talisman	Prefix	Ulaman's	65	1	(86-99)% increased Damage while you have a Totem
+AbyssMod2HMaceUlamanSuffixTotemPlacementSpeed	2H mace, talisman	Suffix	of Ulaman	65	1	(25-31)% increased Totem Placement speed
+AbyssMod2HMaceAmanamuPrefixDamageAgainstFullyArmourBrokenEnemies	2H mace	Prefix	Amanamu's	65	1	(86-99)% increased Damage against Enemies with Fully Broken Armour
+AbyssMod2HMaceAmanamuSuffixBreakPercentArmourPhysicalDamage	2H mace	Suffix	of Amanamu	65	1	Break Armour equal to (4-7)% of Physical Damage dealt
+AbyssMod2HMaceAmanamuSuffixAdditionalFissureChance	2H mace, talisman	Suffix	of Amanamu	65	1	Skills which create Fissures have a (25-31)% chance to create an additional Fissure
+AbyssMod2HMaceAmanamuSuffixChanceSlamSkillsCauseAftershocks	2H mace	Suffix	of Amanamu	65	1	(20-27)% Surpassing chance for Mace Slam Skills you use yourself to cause an Aftershock
+AbyssMod2HMaceKurgalPrefixEmpoweredAttackDamage	2H mace, talisman	Prefix	Kurgal's	65	1	Empowered Attacks deal (86-99)% increased Damage
+AbyssMod2HMaceKurgalSuffixWarcryCooldownRecoveryRate	2H mace, talisman	Suffix	of Kurgal	65	1	(25-31)% increased Warcry Cooldown Recovery Rate
+AbyssModQuarterstaffUlamanPrefixLightningDamageShockMagnitude	Quarterstaff	Prefix	Ulaman's	65	1	(86-99)% increased Lightning Damage|(14-23)% increased Magnitude of Shock you inflict
+AbyssModQuarterstaffUlamanSuffixRecoverLifeWhenExpendingTenCombo	Quarterstaff	Suffix	of Ulaman	65	1	Recover (6-12)% of Maximum Life when you expend at least 10 Combo
+AbyssModQuarterstaffAmanamuPrefixFireDamageIgniteMagnitude	Quarterstaff	Prefix	Amanamu's	65	1	(86-99)% increased Fire Damage|(14-23)% increased Ignite Magnitude
+AbyssModQuarterstaffAmanamuSuffixChanceToGenerateAdditionalCombo	Quarterstaff	Suffix	of Amanamu	65	1	(25-40)% chance to build an additional Combo on Hit
+AbyssModQuarterstaffKurgalPrefixColdDamageFreezeBuildup	Quarterstaff	Prefix	Kurgal's	65	1	(86-99)% increased Cold Damage|(14-23)% increased Freeze Buildup
+AbyssModQuarterstaffKurgalSuffixRecoverManaWhenExpendingTenCombo	Quarterstaff	Suffix	of Kurgal	65	1	Recover (4-6)% of Maximum Mana when you expend at least 10 Combo
+AbyssModCrossbowUlamanPrefixMaximumRangedAttackTotems	Crossbow	Prefix	Ulaman's	65	1	+1 to Ballista Totem Limit
+AbyssModCrossbowUlamanSuffixAttacksChainAdditionalTime	Crossbow	Suffix	of Ulaman	65	1	Attacks Chain an additional time
+AbyssModCrossbowUlamanSuffixProjectileCriticalHitDamageCloseRange	Crossbow	Suffix	of Ulaman	65	1	Projectiles have (27-38)% increased Critical Damage Bonus against Enemies within 2m
+AbyssModCrossbowAmanamuPrefixGrenadeAdditionalCooldown	Crossbow	Prefix	Amanamu's	65	1	Grenade Skills have +1 Cooldown Use
+AbyssModCrossbowAmanamuPrefixGrenadeDamageAndDuration	Crossbow	Prefix	Amanamu's	65	1	(101-121)% increased Grenade Damage|(20-30)% increased Skill Effect Duration for Grenade Skills
+AbyssModCrossbowAmanamuSuffixAdditionalGrenadeTriggerChance	Crossbow	Suffix	of Amanamu	65	1	Grenades have (15-25)% chance to activate a second time
+AbyssModCrossbowKurgalPrefixProjectileDamageCloseRange	Crossbow	Prefix	Kurgal's	65	1	Projectiles deal (85-109)% increased Damage with Hits against Enemies within 2m
+AbyssModCrossbowKurgalSuffixReloadSpeed	Crossbow	Suffix	of Kurgal	65	1	(17-25)% increased Reload speed
+AbyssModCrossbowKurgalSuffixChanceForInstantReload	Crossbow	Suffix	of Kurgal	65	1	(15-20)% chance when you Reload a Crossbow to be immediate
+AbyssModBowSpearUlamanPrefixProjectileDamageFar	Bow, spear	Prefix	Ulaman's	65	1	Projectiles deal (60-79)% increased Damage with Hits against Enemies further than 6m
+AbyssModBowSpearUlamanSuffixChanceForExtraProjectilesWhileMoving	Bow, spear	Suffix	of Ulaman	65	1	Projectile Attacks have a (10-18)% chance to fire two additional Projectiles while moving
+AbyssModBowSpearUlamanSuffixAttackSpeedLocalAndWithCompanion	Bow, spear	Suffix	of Ulaman	65	1	(8-13)% increased Attack Speed|(8-13)% increased Attack Speed while your Companion is in your Presence
+AbyssModBowSpearAmanamuPrefixCompanionDamageAndDamageWithCompanion	Bow, spear, talisman	Prefix	Amanamu's	65	1	Companions deal (40-59)% increased Damage|(40-59)% increased Damage while your Companion is in your Presence
+AbyssModBowSpearAmanamuPrefixAttackSkillAreaOfEffect	Bow, spear	Prefix	Amanamu's	65	1	(12-23)% increased Area of Effect for Attacks
+AbyssModBowSpearAmanamuSuffixCompanionAndLocalAttackSpeed	Bow, spear, talisman	Suffix	of Amanamu	65	1	(12-18)% increased Attack Speed|Companions have (12-18)% increased Attack Speed
+AbyssModBowSpearAmanamuSuffixChancePierceAdditionalTime	Bow, spear	Suffix	of Amanamu	65	1	+(40-60)% Surpassing chance to Pierce a target
+AbyssModBowSpearKurgalPrefixChanceChainFromTerrain	Bow, spear	Prefix	Kurgal's	65	1	Projectiles have (25-35)% chance to Chain an additional time from terrain
+AbyssModBowSpearKurgalSuffixProjectileCriticalHitChanceFar	Bow, spear	Suffix	of Kurgal	65	1	Projectiles have (25-34)% increased Critical Hit Chance against Enemies further than 6m
+AbyssModBowSpearKurgalSuffixImmobilisationBuildup	Bow, spear	Suffix	of Kurgal	65	1	(25-34)% increased Immobilisation Buildup
+AbyssModBowKurgalPrefixIncreasedQuiverStats	Bow	Prefix	Kurgal's	65	1	(30-40)% increased bonuses gained from Equipped Quiver
+AbyssModSpearKurgalPrefixMeleeDamageIfProjectileAttackHitEightSeconds	Spear	Prefix	Kurgal's	65	1	(60-79)% increased Melee Damage if you've dealt a Projectile Attack Hit in the past eight seconds
+AbyssModTalismanUlamanSuffixGainXRageOnMeleeHit	Talisman	Suffix	of Ulaman	65	1	Gain (3-6) Rage on Melee Hit
+AbyssModTalismanAmanamuPrefixMinionsDealIncreasedDamageIfYouHitRecently	Talisman	Prefix	Amanamu's	65	1	Minions deal (60-79)% increased Damage if you've Hit Recently
+AbyssModTalismanKurgalPrefixWarcriesEmpowerXAdditionalAttacks	Talisman	Prefix	Kurgal's	65	1	Warcries Empower (1-2) additional Attacks
+AbyssModTalismanKurgalSuffixCriticalHitChanceAgainstMarkedTargets	Talisman	Suffix	of Kurgal	65	1	(39-51)% increased Critical Hit Chance against Marked Enemies
+AbyssModDaggerUlamanPrefixAmbushingSkillDamage	Dagger	Prefix	Ulaman's	65	1	(60-79)% increased Damage with Ambushing Skills
+AbyssModDaggerUlamanPrefixDaggerChanceToDoubleProjectiles	Dagger	Prefix	Ulaman's	65	1	Dagger Skills have (15-25)% chance to double number of Projectiles fired
+AbyssModDaggerUlamanSuffixDaggerMeleeStrikeRange	Dagger	Suffix	of Ulaman	65	1	+(0.1-0.3) metres to Melee Strike Range with Daggers
+AbyssModDaggerUlamanSuffixMaximumDarkness	Dagger	Suffix	of Ulaman	65	1	+(4-8) to Maximum Darkness
+AbyssModDaggerAmanamuPrefixImpaleEffect	Dagger	Prefix	Amanamu's	65	1	(15-25)% increased Impale Magnitude
+AbyssModDaggerAmanamuPrefixRemnantEffect	Dagger	Prefix	Amanamu's	65	1	Remnants you create have (10-15)% increased effect
+AbyssModDaggerAmanamuSuffixMaximumImpales	Dagger	Suffix	of Amanamu	65	1	You can apply +(20-30) Maximum Impales on targets
+AbyssModDaggerAmanamuSuffixAdditionalRemnantChance	Dagger	Suffix	of Amanamu	65	1	(10-20)% chance to create an additional Remnant
+AbyssModDaggerKurgalPrefixDamageWithShades	Dagger	Prefix	Kurgal's	65	1	(60-79)% increased damage with Shades
+AbyssModDaggerKurgalPrefixShadeLife	Dagger	Prefix	Kurgal's	65	1	Shades have (20-30)% increased maximum Life
+AbyssModDaggerKurgalSuffixShadeDuration	Dagger	Suffix	of Kurgal	65	1	(20-30)% increased Shade duration
+AbyssModDaggerKurgalSuffixShadeLimit	Dagger	Suffix	of Kurgal	65	1	+1 to Shade Limit
+AbyssModTrapUlamanPrefixTrapSurpassingRearmChance	Trap	Prefix	Ulaman's	65	1	Traps have (15-25)% Surpassing Chance to Rearm
+AbyssModTrapUlamanPrefixDamagingAilmentMagnitude	Trap	Prefix	Ulaman's	65	1	(40-64)% increased Magnitude of Damaging Ailments you inflict
+AbyssModTrapUlamanSuffixTrapLimit	Trap	Suffix	of Ulaman	65	1	+1 to Trap Limit
+AbyssModTrapUlamanSuffixAmbushingSkillCriticalHitChance	Trap	Suffix	of Ulaman	65	1	(30-40)% increased Critical Hit chance with Ambushing Skills
+AbyssModTrapAmanamuPrefixImpaleEffect	Trap	Prefix	Amanamu's	65	1	(20-30)% increased Impale Magnitude
+AbyssModTrapAmanamuPrefixAdditionalImpaleExtractionSurpassingChance	Trap	Prefix	Amanamu's	65	1	(30-50)% Surpassing chance to extract an additional Impale
+AbyssModTrapAmanamuSuffixMaximumImpales	Trap	Suffix	of Amanamu	65	1	You can apply +(3-5) Maximum Impales on targets
+AbyssModTrapAmanamuSuffixAmbushingSkillImmobilisationBuildup	Trap	Suffix	of Amanamu	65	1	(25-35)% increased Immobilisation Buildup with Ambushing Skills
+AbyssModTrapKurgalPrefixAdditionalTrapCooldown	Trap	Prefix	Kurgal's	65	1	Skills which Throw Traps have +1 Cooldown use
+AbyssModTrapKurgalPrefixHazardAreaOfEffect	Trap	Prefix	Kurgal's	65	1	(10-20)% increased Hazard Area of Effect
+AbyssModTrapKurgalSuffixHazardImmobilisationBuildup	Trap	Suffix	of Kurgal	65	1	(20-30)% increased Hazard Immobilisation buildup
+AbyssModTrapKurgalSuffixTrapCooldownRecoveryRate	Trap	Suffix	of Kurgal	65	1	(15-25)% increased Cooldown Recovery Rate for throwing Traps
+AbyssMod1HSwordUlamanPrefixSkillFromReadyStanceDamage	1H sword	Prefix	Ulaman's	65	1	(60-79)% increased Damage if you have used a skill from Ready Stance Recently
+AbyssMod1HSwordUlamanPrefixDamagingAilmentMagnitude	1H sword	Prefix	Ulaman's	65	1	(30-42)% increased Magnitude of Damaging Ailments you inflict
+AbyssMod1HSwordUlamanSuffixDamagingAilmentDuration	1H sword	Suffix	of Ulaman	65	1	(12-22)% increased Duration of Damaging Ailments on Enemies
+AbyssMod1HSwordUlamanSuffixReadyStanceMovementPenaltyReduction	1H sword	Suffix	of Ulaman	65	1	(22-14)% reduced Movement Speed Penalty while Readied
+AbyssMod1HSwordAmanamuPrefixAttackDamageWhileSurrounded	1H sword	Prefix	Amanamu's	65	1	(60-79)% increased Attack Damage while Surrounded
+AbyssMod1HSwordAmanamuPrefixSkillFromReadyStanceAreaOfEffect	1H sword	Prefix	Amanamu's	65	1	Skills used while Readied have (7-15)% increased Area of Effect
+AbyssMod1HSwordAmanamuSuffixSkillFromReadyStanceEchoChance	1H sword	Suffix	of Amanamu	65	1	Sword Skills used from Ready Stance have (12-15)% chance to be Echoed
+AbyssMod1HSwordAmanamuSuffixSurroundedAreaOfEffect	1H sword	Suffix	of Amanamu	65	1	(10-20)% increased Surrounded Area of Effect
+AbyssMod1HSwordKurgalPrefixChannelingSkillDamage	1H sword	Prefix	Kurgal's	65	1	Channelling Skills deal (60-79)% increased Damage
+AbyssMod1HSwordKurgalPrefixDamageWhile5BuriedBladesInPresence	1H sword	Prefix	Kurgal's	65	1	(60-79)% increased Damage while at least 5 Buried Blades are in your Presence
+AbyssMod1HSwordKurgalSuffixChannelingSkillManaCostEfficiency	1H sword	Suffix	of Kurgal	65	1	(7-15)% increased Mana Cost Efficiency of Channelling Skills
+AbyssMod1HSwordKurgalSuffixBuriedBladeLimit	1H sword	Suffix	of Kurgal	65	1	+(1-3) to Buried Blade Limit
+AbyssMod2HSwordUlamanPrefixSkillFromReadyStanceDamage	2H sword	Prefix	Ulaman's	65	1	(86-99)% increased Damage if you have used a skill from Ready Stance Recently
+AbyssMod2HSwordUlamanPrefixDamagingAilmentMagnitude	2H sword	Prefix	Ulaman's	65	1	(40-64)% increased Magnitude of Damaging Ailments you inflict
+AbyssMod2HSwordUlamanSuffixDamagingAilmentDuration	2H sword	Suffix	of Ulaman	65	1	(20-30)% increased Duration of Damaging Ailments on Enemies
+AbyssMod2HSwordUlamanSuffixReadyStanceMovementPenaltyReduction	2H sword	Suffix	of Ulaman	65	1	(30-20)% reduced Movement Speed Penalty while Readied
+AbyssMod2HSwordAmanamuPrefixAttackDamageWhileSurrounded	2H sword	Prefix	Amanamu's	65	1	(86-99)% increased Attack Damage while Surrounded
+AbyssMod2HSwordAmanamuPrefixSkillFromReadyStanceAreaOfEffect	2H sword	Prefix	Amanamu's	65	1	Skills used while Readied have (10-20)% increased Area of Effect
+AbyssMod2HSwordAmanamuSuffixSkillFromReadyStanceEchoChance	2H sword	Suffix	of Amanamu	65	1	Sword Skills used from Ready Stance have (12-20)% chance to be Echoed
+AbyssMod2HSwordAmanamuSuffixSurroundedAreaOfEffect	2H sword	Suffix	of Amanamu	65	1	(15-25)% increased Surrounded Area of Effect
+AbyssMod2HSwordKurgalPrefixChannelingSkillDamage	2H sword	Prefix	Kurgal's	65	1	Channelling Skills deal (86-99)% increased Damage
+AbyssMod2HSwordKurgalPrefixDamageWhile5BuriedBladesInPresence	2H sword	Prefix	Kurgal's	65	1	(86-99)% increased Damage while at least 5 Buried Blades are in your Presence
+AbyssMod2HSwordKurgalSuffixChannelingSkillManaCostEfficiency	2H sword	Suffix	of Kurgal	65	1	(10-20)% increased Mana Cost Efficiency of Channelling Skills
+AbyssMod2HSwordKurgalSuffixBuriedBladeLimit	2H sword	Suffix	of Kurgal	65	1	+(2-4) to Buried Blade Limit
+AbyssModBootsUlamanSuffixLifeRegenMoving	Boots	Suffix	of Ulaman	65	1	(40-50)% increased Life Regeneration Rate while moving
+MapAbyssalOverrun	Waystone	Prefix	Abyssal	1	1	Area contains (14-18) additional Abysses|Area is overrun by the Abyssal|3 additional Rare Monsters are spawned from Abysses
+MapAbyssalAdditionalPits	Waystone	Prefix	Abyssal	1	1	Area contains (2-3) additional Abysses
+MapAbyssalIncreasedAbyssMonsters	Waystone	Prefix	Abyssal	1	1	Abysses spawn (50-100)% increased Monsters
+MapAbyssalAbyssMonsterExperience	Waystone	Prefix	Abyssal	1	1	Abyssal Monsters grant (50-100)% increased Experience
+MapAbyssCracksAlwaysLeadToDepths	Waystone	Prefix	Abyssal	1	1	Abysses lead to an Abyssal Depths
+MapAbyssAlwaysContainsBoss	Waystone	Prefix	Abyssal	78	1	Abysses lead to an Abyssal Boss
+MapAbyssCracksAllMagicMonsterChance	Waystone	Prefix	Abyssal	1	1	Abyss Cracks have (40-60)% chance to spawn all Monsters as at least Magic|Abyss Pits have (50-80)% chance to spawn all Monsters as at least Magic
+MapAbyssDifficultyRewardIncreasePerPit	Waystone	Prefix	Abyssal	1	1	Abyssal Monsters have increased Difficulty and Reward for each closed Pit
+MapAbyssContainsHarvester	Waystone	Prefix	Abyssal	1	1	Area contains an additional Incubator Queen
+MapAbyssModManaSiphonGround	Waystone	Suffix	of Siphoning	1	1	Area has patches of Mana Siphoning Ground
+MapAbyssRareMonstersAbyssalModifier	Waystone	Prefix	Abyssal	1	1	Natural Rare Monsters in Area have 1 extra Abyssal Modifier
+MapAbyssRareMonstersSoulEater	Waystone	Suffix	of Consumption	1	1	Natural Rare Monsters in Area Eat the Souls of slain Monsters in their Presence|Players steal the Eaten Souls of Slain Rare Monsters in Area
+MapAbyssGuaranteeRewards	Waystone	Prefix	Abyssal	1	1	Abyss Pits in Area always have Rewards
+MapAbyssVines	Waystone	Suffix	of Grasping	1	1	Monsters inflict 1 Grasping Vine on Hit
+MapAbyssActionSpeed	Waystone	Suffix	of Deceleration	1	1	Players have 3% less Movement and Skill Speed for each time they've used a Skill Recently
+MapAbyssDamageRotation	Waystone	Suffix	of Cycling	1	1	Players and their Minions deal no damage for 3 out of every 10 seconds
+MapAbyssMarkedForDeath	Waystone	Suffix	of Retribution	1	1	Players are Marked for Death for 10 seconds after killing a Rare or Unique monster
+HistoricAbyssJewelAttributesGrantExtraTribute	Undying Hate	Attribute		1	1	Conquered Attribute Passive Skills also grant +(2-5) to Tribute
+HistoricAbyssJewelAttributesGrantExtraStrength	Undying Hate	Attribute		1	1	Conquered Attribute Passive Skills also grant +(4-8) to Strength
+HistoricAbyssJewelAttributesGrantExtraDexterity	Undying Hate	Attribute		1	1	Conquered Attribute Passive Skills also grant +(4-8) to Dexterity
+HistoricAbyssJewelAttributesGrantExtraIntelligence	Undying Hate	Attribute		1	1	Conquered Attribute Passive Skills also grant +(4-8) to Intelligence
+HistoricAbyssJewelAttributesGrantExtraAllAttributes	Undying Hate	Attribute		1	1	Conquered Attribute Passive Skills also grant +(2-3) to all Attributes
+HistoricAbyssJewelSmallGrantEvasionRatingIncrease	Undying Hate	Small		1	1	Conquered Small Passive Skills also grant (2-4)% increased Evasion Rating
+HistoricAbyssJewelSmallGrantArmourIncrease	Undying Hate	Small		1	1	Conquered Small Passive Skills also grant (2-4)% increased Armour
+HistoricAbyssJewelSmallGrantEnergyShieldIncrease	Undying Hate	Small		1	1	Conquered Small Passive Skills also grant (2-4)% increased Energy Shield
+HistoricAbyssJewelSmallGrantManaRegenerationRateIncrease	Undying Hate	Small		1	1	Conquered Small Passive Skills also grant (2-3)% increased Mana Regeneration rate
+HistoricAbyssJewelSmallGrantLifeRegenerationRateIncrease	Undying Hate	Small		1	1	Conquered Small Passive Skills also grant (2-3)% increased Life Regeneration rate
+HistoricAbyssJewelSmallGrantSpellDamageIncrease	Undying Hate	Small		1	1	Conquered Small Passive Skills also grant (3-5)% increased Spell damage
+HistoricAbyssJewelSmallGrantAttackDamageIncrease	Undying Hate	Small		1	1	Conquered Small Passive Skills also grant (3-5)% increased Attack damage
+HistoricAbyssJewelSmallGrantElementalDamageIncrease	Undying Hate	Small		1	1	Conquered Small Passive Skills also grant (3-5)% increased Elemental Damage
+HistoricAbyssJewelSmallGrantPhysicalDamageIncrease	Undying Hate	Small		1	1	Conquered Small Passive Skills also grant (3-5)% increased Physical damage
+HistoricAbyssJewelSmallGrantChaosDamageIncrease	Undying Hate	Small		1	1	Conquered Small Passive Skills also grant (3-5)% increased Chaos damage
+HistoricAbyssJewelSmallGrantMinionDamageIncrease	Undying Hate	Small		1	1	Conquered Small Passive Skills also grant Minions deal (3-5)% increased damage
+HistoricAbyssJewelSmallGrantStunThresholdIncrease	Undying Hate	Small		1	1	Conquered Small Passive Skills also grant (3-6)% increased Stun Threshold
+HistoricAbyssJewelSmallGrantElementalAilmentThresholdIncrease	Undying Hate	Small		1	1	Conquered Small Passive Skills also grant (3-6)% increased Elemental Ailment Threshold
+UniqueHeartPrefixDamageGainedAsFire	Heart of the Well	Prefix		1	1	Gain (9-15)% of Damage as Extra Fire Damage
+UniqueHeartPrefixDamageGainedAsCold	Heart of the Well	Prefix		1	1	Gain (7-13)% of Damage as Extra Chaos Damage
+UniqueHeartPrefixDamageGainedAsLightning	Heart of the Well	Prefix		1	1	Gain (9-15)% of Damage as Extra Cold Damage
+UniqueHeartPrefixDamageGainedAsChaos	Heart of the Well	Prefix		1	1	Gain (9-15)% of Damage as Extra Lightning Damage
+UniqueHeartPrefixMinionReviveSpeed	Heart of the Well	Prefix		1	1	Minions Revive (5-10)% faster
+UniqueHeartPrefixIncreasedSkillSpeed	Heart of the Well	Prefix		1	1	(4-8)% increased Skill Speed
+UniqueHeartPrefixManaCostEfficiency	Heart of the Well	Prefix		1	1	(8-16)% increased Mana Cost Efficiency
+UniqueHeartPrefixGlobalCooldownRecovery	Heart of the Well	Prefix		1	1	(10-18)% increased Cooldown Recovery Rate
+UniqueHeartPrefixChanceToPierce	Heart of the Well	Prefix		1	1	+(30-50)% Surpassing chance to Pierce a target
+UniqueHeartPrefixSkillEffectDuration	Heart of the Well	Prefix		1	1	(10-15)% increased Skill Effect Duration
+UniqueHeartPrefixMinionLifeGainAsEnergyShield	Heart of the Well	Prefix		1	1	Minions gain (10-15)% of their maximum Life as Extra maximum Energy Shield
+UniqueHeartPrefixMinionLifeRegeneration	Heart of the Well	Prefix		1	1	Minions Regenerate (1-3)% of maximum Life per second
+UniqueHeartPrefixDamageWhileInPresenceOfCompanion	Heart of the Well	Prefix		1	1	(15-25)% increased Damage while your Companion is in your Presence
+UniqueHeartPrefixAggravateBleedOnAttackHitChance	Heart of the Well	Prefix		1	1	(5-10)% chance to Aggravate Bleeding on targets you Hit with Attacks
+UniqueHeartPrefixLuckyLightningDamageChancePercent	Heart of the Well	Prefix		1	1	(15-25)% chance for Lightning Damage with Hits to be Lucky
+UniqueHeartPrefixRecoverLifeOnKillingPoisonedEnemy	Heart of the Well	Prefix		1	1	Recover (2-4)% of maximum Life on Killing a Poisoned Enemy
+UniqueHeartPrefixPercentOfLeechIsInstant	Heart of the Well	Prefix		1	0	(8-15)% of Leech is Instant
+UniqueHeartPrefixEvasionRatingFromBodyArmour	Heart of the Well	Prefix		1	1	(40-60)% increased Evasion Rating from Equipped Body Armour
+UniqueHeartPrefixBodyArmourFromBodyArmour	Heart of the Well	Prefix		1	1	(40-60)% increased Armour from Equipped Body Armour
+UniqueHeartPrefixMaximumEnergyShieldFromBodyArmour	Heart of the Well	Prefix		1	1	(40-60)% increased Energy Shield from Equipped Body Armour
+UniqueHeartPrefixTriggersRefundEnergySpent	Heart of the Well	Prefix		1	1	(6-12)% chance for Trigger skills to refund half of Energy Spent
+UniqueHeartPrefixManaRegenerationRateWhileMoving	Heart of the Well	Prefix		1	1	(20-30)% increased Mana Regeneration Rate while moving
+UniqueHeartPrefixCullingStrikeThreshold	Heart of the Well	Prefix		1	1	(15-25)% increased Culling Strike Threshold
+UniqueHeartPrefixPhysicalDamagePreventedRecoup	Heart of the Well	Prefix		1	1	(5-10)% of Physical Damage prevented Recouped as Life
+UniqueHeartPrefixMaximumElementalResistance	Heart of the Well	Prefix		1	1	+1% to all Maximum Elemental Resistances
+UniqueHeartPrefixIceCrystalMaximumLife	Heart of the Well	Prefix		1	1	(40-60)% increased Ice Crystal Life
+UniqueHeartPrefixRecoupSpeed	Heart of the Well	Prefix		1	1	(8-14)% increased speed of Recoup Effects
+UniqueHeartPrefixFlaskLifeRegenForXSeconds	Heart of the Well	Prefix		1	1	Regenerate (1-1.5)% of maximum Life per Second if you've used a Life Flask in the past 10 seconds
+UniqueHeartPrefixCharmRecoverManaOnUse	Heart of the Well	Prefix		1	1	Recover (5-10)% of maximum Mana when a Charm is used
+UniqueHeartPrefixCharmChanceToUseOtherCharm	Heart of the Well	Prefix		1	1	(10-15)% chance when a Charm is used to use another Charm without consuming Charges
+UniqueHeartPrefixCharmEffect	Heart of the Well	Prefix		1	1	Charms applied to you have (15-25)% increased Effect
+UniqueHeartPrefixThornsCriticalStrikeChance	Heart of the Well	Prefix		1	1	+(2-4)% to Thorns Critical Hit Chance
+UniqueHeartPrefixThornsFromPercentBodyArmour	Heart of the Well	Prefix		1	1	Gain Physical Thorns damage equal to (4-6)% of Item Armour on Equipped Body Armour
+UniqueHeartPrefixAttackSpeedPercentIfRareOrUniqueEnemyNearby	Heart of the Well	Prefix		1	1	(5-8)% increased Attack Speed while a Rare or Unique Enemy is in your Presence
+UniqueHeartPrefixElementalExposureEffect	Heart of the Well	Prefix		1	1	(15-25)% increased Exposure Effect
+UniqueHeartSuffixMaximumFireResist	Heart of the Well	Suffix		1	1	+1% to Maximum Fire Resistance
+UniqueHeartSuffixMaximumColdResist	Heart of the Well	Suffix		1	1	+1% to Maximum Cold Resistance
+UniqueHeartSuffixMaximumLightningResist	Heart of the Well	Suffix		1	1	+1% to Maximum Lightning Resistance
+UniqueHeartSuffixSkillEffectDuration	Heart of the Well	Suffix		1	1	(3-8)% increased Skill Effect Duration
+UniqueHeartSuffixLifeRegenerationRate	Heart of the Well	Suffix		1	1	(6-12)% increased Life Regeneration rate
+UniqueHeartSuffixStunDamageIncrease	Heart of the Well	Suffix		1	1	(6-12)% increased Stun Buildup
+UniqueHeartSuffixIncreasedStunThreshold	Heart of the Well	Suffix		1	1	(5-10)% increased Stun Threshold
+UniqueHeartSuffixRageOnHit	Heart of the Well	Suffix		1	1	Gain 1 Rage on Melee Hit
+UniqueHeartSuffixGainRageWhenHit	Heart of the Well	Suffix		1	1	Gain (1-2) Rage when Hit by an Enemy
+UniqueHeartSuffixLifeCost	Heart of the Well	Suffix		1	1	(2-3)% of Skill Mana Costs Converted to Life Costs
+UniqueHeartSuffixAilmentChance	Heart of the Well	Suffix		1	1	(4-8)% increased chance to inflict Ailments
+UniqueHeartSuffixIncreasedAilmentThreshold	Heart of the Well	Suffix		1	1	(6-12)% increased Elemental Ailment Threshold
+UniqueHeartSuffixIncreasedAttackSpeed	Heart of the Well	Suffix		1	1	(2-3)% increased Attack Speed
+UniqueHeartSuffixGlobalCooldownRecovery	Heart of the Well	Suffix		1	1	(2-3)% increased Cooldown Recovery Rate
+UniqueHeartSuffixDebuffTimePassed	Heart of the Well	Suffix		1	1	Debuffs on you expire (4-8)% faster
+UniqueHeartSuffixFasterAilmentDamageForJewel	Heart of the Well	Suffix		1	1	Damaging Ailments deal damage (2-4)% faster
+UniqueHeartSuffixMovementVelocity	Heart of the Well	Suffix		1	1	(1-2)% increased Movement Speed
+UniqueHeartSuffixSlowPotency	Heart of the Well	Suffix		1	1	(10-5)% reduced Slowing Potency of Debuffs on You
+UniqueHeartSuffixIncreasedFlaskChargesGained	Heart of the Well	Suffix		1	1	(4-8)% increased Flask Charges gained
+UniqueHeartSuffixFlaskDuration	Heart of the Well	Suffix		1	1	(4-8)% increased Flask Effect Duration
+UniqueHeartSuffixBaseChanceToPoison	Heart of the Well	Suffix		1	0	(5-10)% chance to Poison on Hit
+UniqueHeartSuffixBaseChanceToBleed	Heart of the Well	Suffix		1	0	(5-10)% chance to inflict Bleeding
+UniqueHeartSuffixIncreasedCastSpeedForJewel	Heart of the Well	Suffix		1	1	(2-3)% increased Cast Speed
+UniqueHeartSuffixCritChanceForJewel	Heart of the Well	Suffix		1	0	(4-8)% increased Critical Hit Chance
+UniqueHeartSuffixCritMultiplierForJewel	Heart of the Well	Suffix		1	1	(6-12)% increased Critical Damage Bonus
+UniqueHeartSuffixSpellCritMultiplierForJewel	Heart of the Well	Suffix		1	0	(6-12)% increased Critical Spell Damage Bonus
+UniqueHeartSuffixSpellCriticalStrikeChance	Heart of the Well	Suffix		1	1	(4-8)% increased Critical Hit Chance for Spells
+UniqueHeartSuffixDamageRemovedFromManaBeforeLife	Heart of the Well	Suffix		1	1	(2-3)% of Damage is taken from Mana before Life
+UniqueHeartSuffixMaximumLifeOnKillPercent	Heart of the Well	Suffix		1	1	Recover (1-2)% of maximum Life on Kill
+UniqueHeartSuffixManaGainedOnKillPercentage	Heart of the Well	Suffix		1	1	Recover (1-2)% of maximum Mana on Kill
+UniqueHeartSuffixLifeRecoupForJewel	Heart of the Well	Suffix		1	1	(2-3)% of Damage taken Recouped as Life
+UniqueHeartSuffixManaRegeneration	Heart of the Well	Suffix		1	1	(4-8)% increased Mana Regeneration Rate
+UniqueHeartSuffixMinionPhysicalDamageReduction	Heart of the Well	Suffix		1	1	Minions have (3-12)% additional Physical Damage Reduction
+UniqueHeartSuffixMinionAttackSpeedAndCastSpeed	Heart of the Well	Suffix		1	1	Minions have (2-3)% increased Attack and Cast Speed
+UniqueHeartSuffixMinionCriticalStrikeChanceIncrease	Heart of the Well	Suffix		1	1	Minions have (6-12)% increased Critical Hit Chance
+UniqueHeartSuffixMinionElementalResistance	Heart of the Well	Suffix		1	1	Minions have +(3-4)% to all Elemental Resistances
+UniqueHeartSuffixStunThresholdfromEnergyShield	Heart of the Well	Suffix		1	1	Add (4-10)% of maximum Energy Shield to your Stun Threshold
+UniqueHeartSuffixAilmentThresholdfromEnergyShield	Heart of the Well	Suffix		1	1	Add (4-10)% of maximum Energy Shield to your Ailment Threshold
+UniqueWatcherVeiledSpiritReservationEfficiency	The Watcher in the Dark	Suffix		1	1	(12-16)% increased Spirit Reservation Efficiency of Skills
+UniqueWatcherVeiledManaCostEfficiency	The Watcher in the Dark	Suffix		1	1	(12-16)% increased Mana Cost Efficiency
+UniqueWatcherVeiledCurseAreaOfEffect	The Watcher in the Dark	Suffix		1	1	(11-21)% increased Area of Effect of Curses
+UniqueWatcherVeiledEffectOfCurses	The Watcher in the Dark	Suffix		1	1	(11-18)% increased Curse Magnitudes
+UniqueWatcherVeiledMinionLife	The Watcher in the Dark	Suffix		1	1	Minions have (41-50)% increased maximum Life
+UniqueWatcherVeiledPresenceAreaOfEffect	The Watcher in the Dark	Suffix		1	1	(46-55)% increased Presence Area of Effect
+UniqueWatcherVeiledManaRegeneration	The Watcher in the Dark	Suffix		1	1	(68-91)% increased Mana Regeneration Rate
+UniqueWatcherVeiledAlliesInPresenceCastSpeed	The Watcher in the Dark	Suffix		1	1	Allies in your Presence have (8-15)% increased Cast Speed
+UniqueWatcherVeiledAlliesInPresenceAllElementalResistance	The Watcher in the Dark	Suffix		1	1	Allies in your Presence have +(11-18)% to all Elemental Resistances
+UniqueWatcherVeiledAlliesInPresenceFlatLifeRegen	The Watcher in the Dark	Suffix		1	1	Allies in your Presence Regenerate (29.1-33) Life per second
+UniqueWatcherVeiledAlliesInPresenceCriticalHitChance	The Watcher in the Dark	Suffix		1	1	Allies in your Presence have (26-41)% increased Critical Hit Chance
+UniqueKulemakHisWinnowingFlame_1	The Unborn Lich	Prefix		1	1	Grants skill: His Winnowing Flame
+UniqueKulemakHisFoulEmergence_1	The Unborn Lich	Prefix		1	1	Grants skill: His Foul Emergence
+UniqueKulemakHisDarkHorizon_1	The Unborn Lich	Prefix		1	0	Grants skill: His Dark Horizon
+UniqueKulemakHisVileIntrusion_1	The Unborn Lich	Prefix		1	1	Grants skill: His Vile Intrusion
+UniqueKulemakHisScatteringCalamity_1	The Unborn Lich	Prefix		1	1	Grants skill: His Scattering Calamity
+UniqueKulemakHisGraveCommand_1	The Unborn Lich	Prefix		1	1	Grants skill: His Grave Command
+UniqueKulemakUnholyMightAndMagnitude_1	The Unborn Lich	Prefix		1	1	You have Unholy Might|(28-56)% increased Magnitude of Unholy Might buffs you grant
+UniqueKulemakChaosDamageAndExplosion_1	The Unborn Lich	Prefix		1	1	(100-160)% increased Chaos Damage|Enemies you kill have a (5-10)% chance to explode, dealing a quarter of their maximum Life as Chaos damage
+UniqueKulemakSpellPhysicalDamageBleedChance_1	The Unborn Lich	Prefix		1	1	(100-160)% increased Spell Physical Damage|(40-50)% increased Pin Buildup
+UniqueKulemakChaosDamageCurseLowersChaosRes_1	The Unborn Lich	Prefix		1	1	(100-160)% increased Chaos Damage|Enemies you Curse have -(8-5)% to Chaos Resistance
+UniqueKulemakSpiritAndSpiritReservationEfficiency_1	The Unborn Lich	Prefix		1	1	+(40-60) to Spirit|(6-10)% increased Spirit Reservation Efficiency of Skills
+UniqueKulemakElementalDamageEleAilmentDuration_1	The Unborn Lich	Prefix		1	1	(100-160)% increased Elemental Damage|(10-20)% increased Duration of Elemental Ailments on Enemies
+GenesisTreeAmuletColdDamageAsPortionOfDamage	Genesis amulet	Prefix	Tul's	1	1	Gain (10-20)% of Physical Damage as Extra Cold Damage
+GenesisTreeAmuletAnaemiaOnHit	Genesis amulet	Prefix	Uul-Netol's	1	1	Inflict Anaemia on Hit, increasing additional Life Loss from Corrupted Blood by (2-3)%
+GenesisTreeFireSpellBaseCriticalChance	Genesis amulet	Suffix	of Xoph	1	1	+(4-5)% to Fire Spell Critical Hit Chance
+GenesisTreeAdditionalMaximumSeals	Genesis amulet	Suffix	of Esh	1	1	Sealed Skills have +1 to maximum Seals
+GenesisTreeBeltMinionAdditionalProjectileChance	Genesis belt	Suffix	of Scattering	1	1	Minions have +(50-100)% Surpassing chance to fire an additional Projectile
+GenesisTreeRingMaximumElementalInfusion	Genesis ring	Suffix	of Amplification	1	1	+1 to maximum number of Elemental Infusions
+GenesisTreeBeltSealGainFrequency	Genesis belt	Suffix	of Expectation	1	1	Sealed Skills have (21-35)% increased Seal gain frequency
+GenesisTreeRingOfferingEffect	Genesis ring	Prefix	Dedicated	1	1	Offering Skills have (23-30)% increased Buff effect
+GenesisTreeRingTemporaryMinionLimit	Genesis ring	Suffix	of Multitudes	1	1	Temporary Minion Skills have +1 to Limit of Minions summoned
+GenesisTreeRingMinionArmourBreak	Genesis ring	Prefix	Scratching	1	1	Minions Break Armour equal to (2-4)% of Physical damage dealt
+GenesisTreeRingMinionAilmentMagnitude	Genesis ring	Prefix	Contaminating	1	1	Minions have (35-45)% increased Magnitude of Damaging Ailments
+GenesisTreeRingCommandSkillSpeed	Genesis ring	Suffix	of Punctuality	1	1	Minions have (20-30)% increased Skill Speed with Command Skills
+GenesisTreeRingMinionCooldownRecovery	Genesis ring	Suffix	of Invigoration	1	1	Minions have (21-29)% increased Cooldown Recovery Rate
+GenesisTreeRingMinionPuppetMaster	Genesis ring	Suffix	of the Cabal	1	1	(40-50)% Surpassing Chance to gain a Puppet Master stack whenever you use a Command Skill
+GenesisTreeRingSpellDamageAsExtraLightning	Genesis ring	Prefix	Storm Chaser's	1	1	Gain (8-12)% of Damage as Extra Lightning Damage with Spells
+GenesisTreeRingSpellDamageAsExtraFire	Genesis ring	Prefix	Fire Breather's	1	1	Gain (8-12)% of Damage as Extra Fire Damage with Spells
+GenesisTreeRingSpellDamageAsExtraCold	Genesis ring	Prefix	Tempest Rider's	1	1	Gain (8-12)% of Damage as Extra Cold Damage with Spells
+GenesisTreeRingSpellDamageAsExtraChaos	Genesis ring	Prefix	Soul Stealer's	1	1	Spells Gain (8-12)% of Damage as extra Chaos Damage
+GenesisTreeRingDamageTakenFromManaBeforeLife	Genesis ring	Prefix	Burdensome	1	1	(8-12)% of Damage is taken from Mana before Life
+GenesisTreeRingExposureEffect	Genesis ring	Suffix	of Drenching	1	1	(25-35)% increased Exposure Effect
+GenesisTreeRingMaximumInvocationEnergy	Genesis ring	Suffix	of Vastness	1	1	Invocated skills have (25-35)% increased Maximum Energy
+GenesisTreeRingSpellImpaleEffect	Genesis ring	Suffix	of Lancing	1	1	(20-30)% increased Magnitude of Impales inflicted with Spells
+GenesisTreeBeltFireDamageIfFireInfusionCollectedLast8Seconds	Genesis belt	Prefix	Erupting	1	1	(41-59)% increased Fire Damage if you've collected a Fire Infusion in the past 8 seconds
+GenesisTreeBeltLightningDamageIfLightningInfusionCollectedLast8Seconds	Genesis belt	Prefix	Energising	1	1	(41-59)% increased Lightning Damage if you've collected a Lightning Infusion in the past 8 seconds
+GenesisTreeBeltColdDamageIfColdInfusionCollectedLast8Seconds	Genesis belt	Prefix	Glacial	1	1	(41-59)% increased Cold Damage if you've collected a Cold Infusion in the past 8 seconds
+GenesisTreeBeltArchonEffect	Genesis belt	Prefix	Unshackling	1	1	(20-39)% increased effect of Archon Buffs on you
+GenesisTreeBeltChanceToNotConsumeInfusionIfLostArchonPast6Seconds	Genesis belt	Suffix	of Reverberation	1	1	Skills have (40-50)% chance to not remove Elemental Infusions but still count as consuming them if you've lost an Archon Buff in the past 6 seconds
+GenesisTreeBeltSpellElementalAilmentMagnitude	Genesis belt	Suffix	of Imbuing	1	1	(30-40)% increased Magnitude of Elemental Ailments you inflict with Spells
+GenesisTreeBeltArchonDuration	Genesis belt	Suffix	of Exertion	1	1	(40-50)% increased Archon Buff duration
+GenesisTreeBeltArchonUndeathOnOfferingUse	Genesis belt	Suffix	of Unending	1	1	(35-50)% chance to gain Archon of Undeath when you create an Offering
+GenesisTreeBeltMinionDamagePerDifferentCommandSkillUsedLast15Seconds	Genesis belt	Prefix	Instructor's	1	1	(7-12)% increased Minion Damage per different Command Skill used in the past 15 seconds
+GenesisTreeBeltMinionsGiganticRevivedRecently	Genesis belt	Prefix	Monstrous	1	1	Your Minions are Gigantic if they have Revived Recently
+GenesisTreeBeltDamageRemovedFromSpectres	Genesis belt	Prefix	Underling's	1	1	5% of Damage from Hits is taken from your Spectres' Life before you
+GenesisTreeBeltMinionReservationEfficiency	Genesis belt	Suffix	of Coherence	1	1	(7-10)% increased Reservation Efficiency of Minion Skills
+GenesisTreeBeltMinionMeleeSplash	Genesis belt	Suffix	of Ravaging	1	1	Minions' Strikes have Melee Splash
+GenesisTreeBeltMinionDuration	Genesis belt	Suffix	of Binding	1	1	(35-49)% increased Minion Duration
+ConvertedAbyssModQuarterstaffChaosAndAilment1	Quarterstaff	Prefix	Lich's	65	0	(86-99)% increased Chaos Damage|(14-23)% increased Magnitude of Ailments you inflict
