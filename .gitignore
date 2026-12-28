@@ -1,0 +1,30 @@
+# Rust and distribution outputs
+/target/
+/dist/
+/Currency/
+/previews/
+/test-previews/
+*.exe
+*.dll
+*.pdb
+*.zip
+
+# Local profiles, diagnostic files and build imports
+profile.json
+test.xml
+*.pob
+*.pob2
+*.bak
+*.log
+*.dmp
+*.tmp
+.env
+.env.*
+
+# Editor and desktop metadata
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store
