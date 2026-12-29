@@ -324,6 +324,16 @@ impl App {
         let prev_lost = std::mem::replace(&mut self.lost_focus, away);
         let returning = prev_lost && !away;
         if away {
+            if !self.test && !prev_lost && matches!(self.live, listings::State::Working(_)) {
+                listings::log_diag(&format!(
+                    "live pause: away fg={} hwnd={} origin={} vis={} paused={}",
+                    fg as usize,
+                    self.hwnd as usize,
+                    self.origin as usize,
+                    self.visible,
+                    self.paused
+                ));
+            }
             self.outside = None;
             if !fg.is_null() && !self.paused {
                 self.paused = true;

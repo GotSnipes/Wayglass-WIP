@@ -171,6 +171,16 @@ impl App {
         };
         replacement.confirm = replacement.view.is_none() && !had_plan;
         replacement.prepare(&self.profile);
+        let active_len = self
+            .profile
+            .review
+            .as_ref()
+            .map_or(0, |r| r.active_nodes.len());
+        crate::listings::log_diag(&format!(
+            "tree scan: attempt={attempt} refresh={refresh} rect={rect:?} view={} map={} active={active_len} err={failure}",
+            replacement.view.is_some(),
+            replacement.map.is_some()
+        ));
         if !host::game_active()
             || unsafe { GetForegroundWindow() } != origin
             || game_rect(origin) != Some(rect)

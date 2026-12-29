@@ -858,7 +858,7 @@ fn stone_text() -> String {
 fn routed_items_clear_previous_details() {
     let mut a = example();
     a.event(Event::Price(SWORD.into(), false));
-    assert_eq!(a.item.as_ref().unwrap().base, "Rider Bow");
+    assert_eq!(a.item.as_ref().unwrap().base,"Rider Bow");
     assert!(a.item.is_some());
 
     a.event(Event::Price(stone_text(), false));
@@ -869,35 +869,32 @@ fn routed_items_clear_previous_details() {
     assert_eq!(a.item.as_ref().unwrap().base, "Jade Amulet");
 
     a.event(Event::Price(SWORD.into(), true));
-    assert_eq!(a.item.as_ref().unwrap().base, "Rider Bow");
+    assert_eq!(a.item.as_ref().unwrap().base,"Rider Bow");
     a.event(Event::Price("not an item".to_string(), false));
     assert!(a.item.is_none());
 }
 #[test]
-fn backing_out_of_price_check_commits_the_filter_and_returns_to_setup() {
-    let mut a = example();
-    a.check_item(JADE);
-    a.change(Page::Check);
-    assert_eq!(a.history.len(), 1);
-    let i = a
-        .item
-        .as_ref()
-        .unwrap()
-        .rows
-        .iter()
-        .position(|row| row.numeric)
-        .unwrap();
-    a.act(Act::Edit(Field::Roll(i, false)));
-    let edit = a.editor.as_mut().unwrap();
-    edit.initial = false;
-    edit.text = "8".into();
-    a.act(Act::Previous);
-    assert_eq!(a.page, Page::Setup);
-    assert!(a.history.is_empty() && a.editor.is_none());
-    assert_eq!(
-        a.item.as_ref().unwrap().rows[i].effective(a.strict).0,
-        Some(8.)
-    );
+fn backing_out_of_listings_during_edit_preserves_the_previous_page() {
+    for action in [Act::Previous, Act::Live] {
+        let mut a = example();
+        a.check_item(JADE);
+        a.change(Page::Check);
+        let history = a.history.len();
+        assert!(history > 0);
+        a.live = listings::State::Notice("Offline".to_owned());
+        let i = a.item.as_ref().unwrap().rows.iter().position(|row| row.numeric).unwrap();
+        a.act(Act::Edit(Field::Roll(i, false)));
+        let edit = a.editor.as_mut().unwrap();
+        edit.initial = false;
+        edit.text = "8".into();
+        a.act(action);
+        assert!(matches!(a.live, listings::State::Inactive));
+        assert_eq!(a.page, Page::Check);
+        assert_eq!(a.history.len(), history);
+        assert_eq!(a.item.as_ref().unwrap().rows[i].effective(a.strict).0, Some(8.));
+        a.act(Act::Previous);
+        assert_eq!(a.page, Page::Setup);
+    }
 }
 #[test]
 fn manual_edit_and_reset() {
@@ -1112,7 +1109,7 @@ fn offer_review_waystone_and_repeated_failures_do_not_displace_last_item() {
     a.event(Event::Price(JADE.into(), false));
     a.event(Event::LastCheck);
     assert_eq!(a.item.as_ref().unwrap().base, "Jade Amulet");
-    assert_eq!(a.inspect_text, JADE);
+    assert_eq!(a.inspect_text,JADE);
 }
 
 #[test]
@@ -1262,7 +1259,7 @@ fn private_snapshot_review() {
                 assert_eq!(at((415, 28)), Some(Act::Pin));
                 assert_eq!(at((454, 28)), Some(Act::Close));
                 assert!(a.actions.iter().any(|v| v.1 == Act::Official));
-                assert!(a.actions.iter().any(|v| v.1 == Act::PastePrices));
+                assert!(!a.actions.iter().any(|v| v.1 == Act::PastePrices));
             }
             for &(rect, action) in &a.actions {
                 let (x, y, w, h) = rect;

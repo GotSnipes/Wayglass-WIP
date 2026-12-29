@@ -9,6 +9,7 @@ mod estimate;
 mod exchange;
 mod host;
 mod http;
+mod listings;
 mod navigation;
 mod offers;
 
@@ -121,6 +122,9 @@ enum Act {
     PastePrices,
     LoadPrice(usize),
     ClearPrices,
+    Live,
+    RefreshLive,
+    LivePage(i32),
     Previous,
 
     Page(Page),
@@ -337,6 +341,9 @@ struct App {
     swap_scroll: usize,
     deal: value::Deal,
     market: value::Market,
+    live: listings::State,
+    refresh_pace: listings::RefreshPace,
+    refresh_wait: u64,
     inspect_text: String,
     craft: craft::Memory,
     plan: planner::Plan,
@@ -413,6 +420,9 @@ impl App {
             swap_scroll: 0,
             deal: value::Deal::default(),
             market: value::Market::default(),
+            live: listings::State::default(),
+            refresh_pace: Default::default(),
+            refresh_wait: 0,
             inspect_text: String::new(),
             craft: craft::Memory::default(),
             plan: planner::Plan::default(),
@@ -570,6 +580,7 @@ impl App {
     }
     fn forget(&mut self) {
         self.detail = None;
+        self.live = listings::State::Inactive;
         self.clear_pasted_prices();
         self.status.clear();
     }
@@ -909,6 +920,10 @@ impl App {
         if self.page == Page::Inspect && a != Act::Rescan {
             self.hud.clear_scan();
         }
+        // A committed filter invalidates the old results. Keep the intent of
+        // the control the player actually clicked before that happens.
+        let had_listings =
+            self.page == Page::Check && !matches!(self.live, listings::State::Inactive);
         let was_editing = self.editor.is_some();
         if !self.commit() && !matches!(a, Act::Close | Act::ResetFilters | Act::Clear) {
             self.restore_game_focus();
@@ -1098,7 +1113,18 @@ impl App {
                 }
             }
 
+            Act::Previous | Act::Live
+                if had_listings && matches!(self.live, listings::State::Inactive) =>
+            {
+                ()
+            }
             Act::Previous => self.previous(),
+            Act::Live => self.toggle_live(false),
+            Act::RefreshLive if had_listings => {
+                self.toggle_live(true);
+            }
+            Act::RefreshLive => (),
+            Act::LivePage(delta) => self.live.page(delta),
             Act::Official => {
                 if self.item.as_ref().is_some_and(|v| {
                     v.rows.iter().any(|r| {
@@ -1208,6 +1234,14 @@ impl App {
         }
     }
     fn scroll(&mut self, delta: i32) {
+        if self.page == Page::Check
+            && self.hover.1 >= 440
+            && !matches!(self.live, listings::State::Inactive)
+            && self.market.prices.is_empty()
+        {
+            self.live.page(delta);
+            return;
+        }
         let n = match self.page {
             Page::Inspect => self.path_scroll_limit(),
             Page::Swap => self.swap_note_limit(),

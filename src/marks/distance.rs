@@ -474,6 +474,9 @@ impl App {
         let Some(d) = h.distance.as_mut() else {
             return;
         };
+        if cmd == Cmd::Reset {
+            crate::listings::log_diag("path: Reset (clearing plan + selected notable)");
+        }
         if matches!(cmd, Cmd::Plan | Cmd::Include) || d.planning() {
             if let Err(e) = d.plan_cmd(r, cmd) {
                 self.note = e.into();
@@ -1282,13 +1285,7 @@ pub(in crate::marks) mod tests {
         let mut c = Canvas::new(324, 225, 1.).unwrap();
         let step_size = |c: &mut Canvas, n: usize| {
             let s = (n + 1).to_string();
-            let cap = if n < 9 {
-                13
-            } else if n < 99 {
-                11
-            } else {
-                9
-            };
+            let cap = if n < 9 { 13 } else if n < 99 { 11 } else { 9 };
             (9..=cap)
                 .rev()
                 .find(|&sz| c.fits(&s, (23, 76, 14, 24), sz, 5))
@@ -1310,15 +1307,7 @@ pub(in crate::marks) mod tests {
         let r = a.profile.review.clone().unwrap();
         a.act(Act::Path(Cmd::Open));
         a.act(Act::Path(Cmd::Select(6544)));
-        assert!(a
-            .hud
-            .distance
-            .as_ref()
-            .unwrap()
-            .steps()
-            .unwrap()
-            .path
-            .is_empty());
+        assert!(a.hud.distance.as_ref().unwrap().steps().unwrap().path.is_empty());
         a.act(Act::Path(Cmd::Steps));
         assert_eq!(a.hud.distance.as_ref().unwrap().mode, Mode::Held);
         let mut d = Measure::new(&r.tree, None);

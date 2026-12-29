@@ -48,7 +48,8 @@ impl Journey {
     }
     pub(super) fn revisits_origin(&self, r: &Review, route: &Route) -> bool {
         self.origin.is_some_and(|start| {
-            route.path.contains(&start) && !r.active_nodes.iter().any(|&(owned, _)| owned == start)
+            route.path.contains(&start)
+                && !r.active_nodes.iter().any(|&(owned, _)| owned == start)
         })
     }
     fn push(&mut self, r: &Review, to: u32) -> Result<(), &'static str> {
@@ -156,11 +157,7 @@ impl Measure {
             Cmd::Owned if !p.ready() => {
                 // Use the same main-tree membership as routes::extend. Without
                 // a source every later destination fails until the user resets.
-                if !r
-                    .active_nodes
-                    .iter()
-                    .any(|&(id, _)| routes::name(&r.tree, id).is_some())
-                {
+                if !r.active_nodes.iter().any(|&(id, _)| routes::name(&r.tree, id).is_some()) {
                     return Err("No allocated main-tree nodes. Pick a start instead.");
                 }
                 p.build = true;
@@ -272,6 +269,7 @@ impl App {
             return;
         };
         if !surface.armed(self.hwnd) {
+            crate::listings::log_diag("pick: surface not armed");
             self.note = "Pick missed. Check the crosshair or use Map.".into();
             return;
         }
@@ -308,9 +306,11 @@ impl App {
             )
         };
         let Some(id) = candidate(down).filter(|&id| down == up || candidate(up) == Some(id)) else {
+            crate::listings::log_diag(&format!("pick: miss down={down:?} up={up:?}"));
             self.note = "Click closer to the centre of one node.".into();
             return;
         };
+        crate::listings::log_diag(&format!("pick: selected id={id}"));
         self.note.clear();
         self.path_command(Cmd::Select(id));
     }
@@ -390,6 +390,7 @@ impl App {
         ) {
             Activation::Wait => return false,
             Activation::Cancel(reason) => {
+                crate::listings::log_diag(&format!("pick: cancel reason={reason}"));
                 self.end_pick();
                 self.note = reason.into();
             }
@@ -415,11 +416,13 @@ impl App {
                     SetFocus(self.hwnd);
                 }
                 if let Some(p) = picker::Picker::new(self.hwnd, self.hud.rect) {
+                    crate::listings::log_diag("pick: armed");
                     self.hud.pick_wait = None;
                     self.hud.pick_requested = false;
                     self.hud.picker = Some(p);
                     self.note.clear();
                 } else {
+                    crate::listings::log_diag("pick: Picker::new failed");
                     self.end_pick();
                     self.note = "Cannot open picker. Check other overlays.".into();
                 }
@@ -555,11 +558,7 @@ impl App {
                 );
                 let badge = format!("{owned} owned");
                 let b_area = (238, 66, 70, 19);
-                let b_size = if c.fits(&badge, b_area, 11, 2) {
-                    11
-                } else {
-                    10
-                };
+                let b_size = if c.fits(&badge, b_area, 11, 2) { 11 } else { 10 };
                 c.text(badge, b_area, b_size, START_INK, 2);
             } else {
                 let area = (16, 66, 292, 19);

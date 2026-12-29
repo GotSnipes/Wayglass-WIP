@@ -132,6 +132,16 @@ impl View {
             [&self.features, &self.linked],
             self.width as f64 / unit,
         );
+        if fit.is_none() {
+            crate::listings::log_diag(&format!(
+                "tree auto: no match tree={tree} world={} features={} linked={} w={} h={}",
+                world.len(),
+                self.features.len(),
+                self.linked.len(),
+                self.width,
+                self.height
+            ));
+        }
         let fit = fit?;
         Some(Mapping {
             tree,

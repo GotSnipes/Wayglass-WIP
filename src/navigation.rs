@@ -19,7 +19,8 @@ impl App {
         Some(key.finish())
     }
     fn restore_price_scroll(&mut self, location: Location) {
-        // Restore only the filter list, regardless of the mouse position.
+        // scroll(0) also routes to offers or listings based on the mouse.
+        // Restore only the filter list, leaving any live results untouched.
         self.scroll = match &self.item {
             Some(item) if location.price_key == self.price_key() => {
                 location.scroll.min(item.rows.len().saturating_sub(5))
@@ -28,11 +29,7 @@ impl App {
         };
     }
     pub(super) fn return_to_check(&mut self) {
-        let previous = self
-            .history
-            .iter()
-            .find(|loc| loc.page == Page::Check)
-            .copied();
+        let previous = self.history.iter().find(|loc| loc.page == Page::Check).copied();
         self.change(Page::Check);
         if let Some(location) = previous {
             self.restore_price_scroll(location);
@@ -47,11 +44,7 @@ impl App {
                 detail: self.detail,
                 scroll: self.scroll,
                 swap: self.return_to_swap,
-                price_key: if self.page == Page::Check {
-                    self.price_key()
-                } else {
-                    None
-                },
+                price_key: if self.page == Page::Check { self.price_key() } else { None },
             });
         }
     }
@@ -75,6 +68,10 @@ impl App {
         self.draw();
     }
     pub(super) fn previous(&mut self) {
+        if self.page == Page::Check && !matches!(self.live, listings::State::Inactive) {
+            self.toggle_live(false);
+            return;
+        }
         if self.page == Page::Gear && self.detail.take().is_some() {
             self.scroll = 0;
             return;

@@ -70,6 +70,7 @@ impl App {
             return false;
         }
         self.end_pick();
+        crate::listings::log_diag(&format!("pick: ended reason={reason}"));
         self.note = match reason {
             LOST_FOCUS => "Picking stopped. Wayglass lost focus.",
             COVERED => "Picker blocked. Check other overlays.",
