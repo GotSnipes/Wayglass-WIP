@@ -1,6 +1,4 @@
-//! Tooltip weapon attack damage. The displayed ranges and attack rate already
-//! reflect local modifiers, quality and socketed bonuses. Never add affixes again.
-//! This is weapon DPS only, before skills, global buffs, crits, reload or defenses.
+//! Parse tooltip properties for weapon pricing and official trade filters only.
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -12,11 +10,8 @@ pub struct Weapon {
     pub lightning: f64,
     pub chaos: f64,
     pub elemental: f64,
-    pub total: f64,
     pub aps: f64,
     pub crit: f64,
-    pub average: f64,
-    pub name: String,
     /// False if one or more elemental ranges had no explicit damage-type tag.
     pub split_known: bool,
 }
@@ -208,15 +203,15 @@ pub fn parse(text: &str) -> Option<Weapon> {
                 unresolved.push(range);
             }
         }
-        // If both formats occur, a repeated range is one property. Resolve it
-        // only when an explicit named property supplies the corresponding tag.
-        if !unresolved.is_empty() {
-            for (idx, range) in tagged.iter().enumerate() {
-                if !in_group[idx] {
-                    if let Some(value) = range {
-                        let pos = unresolved.iter().position(|r| r == value)?;
-                        unresolved.remove(pos);
-                    }
+        // Separate properties can identify one untagged entry each. A tag
+        // already in the group cannot also claim another element's equal roll.
+        for (idx, range) in tagged.iter().enumerate() {
+            if in_group[idx] {
+                continue;
+            }
+            if let Some(value) = range {
+                if let Some(pos) = unresolved.iter().position(|r| r == value) {
+                    unresolved.remove(pos);
                 }
             }
         }
@@ -230,17 +225,14 @@ pub fn parse(text: &str) -> Option<Weapon> {
         return None;
     }
     Some(Weapon {
-        name: name.into(),
         physical: physical * aps,
         fire: fire * aps,
         cold: cold * aps,
         lightning: lightning * aps,
         chaos: chaos * aps,
         elemental: elemental * aps,
-        total: average * aps,
         aps,
         crit,
-        average,
         split_known: unresolved.is_empty(),
     })
 }
@@ -258,15 +250,12 @@ mod tests {
     #[test]
     fn three_elements_and_physical() {
         let d = parse(BOW).unwrap();
-        assert_eq!(d.name, "Oblivion Strike");
         assert!(d.split_known);
         near(d.physical, 58.2);
         near(d.fire, 37.8);
         near(d.cold, 13.2);
         near(d.lightning, 52.2);
         near(d.elemental, 103.2);
-        near(d.total, 161.4);
-        near(d.average, 134.5);
         near(d.aps, 1.2);
         near(d.crit, 5.0);
         near(d.chaos, 0.0);
@@ -275,7 +264,6 @@ mod tests {
     fn quality_thousands_and_augmented_aps() {
         let d=weapon("Quality: +29% (augmented)\nPhysical Damage: 414-1,043 (augmented)\nCritical Hit Chance: 5.00%\nAttacks per Second: 2.07 (augmented)\nReload Time: 0.60 (augmented)\n--------\n18% increased Attack Speed\nAdds 40 to 100 Physical Damage").unwrap();
         near(d.physical, 728.5 * 2.07);
-        near(d.total, d.physical);
     }
     #[test]
     fn clipboard_thousands_spaces_keep_damage_ranges_intact() {
@@ -293,7 +281,6 @@ mod tests {
         let d=weapon("Fire Damage: 47–92 (fire)\nCold Damage: 4-16\nLightning Damage: 1-45 (lightning)\nChaos Damage: 5 to 15 (chaos)\nAttacks per Second: 1.27\nCritical Hit Chance: 8.45% (augmented)").unwrap();
         near(d.elemental, 102.5 * 1.27);
         near(d.chaos, 12.7);
-        near(d.total, 112.5 * 1.27);
     }
     #[test]
     fn unknown_elements_stay_unknown() {
@@ -302,7 +289,28 @@ mod tests {
         near(d.elemental, 160.0);
         near(d.fire + d.cold + d.lightning, 0.0);
         let duplicate=weapon("Elemental Damage: 10-20 (fire), 5-25 (cold)\nFire Damage: 10-20\nAttacks per Second: 1.50").unwrap();
-        near(duplicate.total, 45.0);
+        near(duplicate.elemental, 45.0);
+    }
+    #[test]
+    fn equal_elemental_ranges_are_matched_one_to_one() {
+        for stats in [
+            "Elemental Damage: 10-20 (fire), 10-20",
+            "Elemental Damage: 10-20, 10-20 (fire)\nFire Damage: 10-20",
+            "Fire Damage: 10-20\nElemental Damage: 10-20, 10-20",
+        ] {
+            let w = weapon(&format!("{stats}\nAttacks per Second: 1")).unwrap();
+            near(w.fire, 15.);
+            near(w.elemental, 30.);
+            assert!(!w.split_known);
+        }
+        let w = weapon(
+            "Elemental Damage: 10-20, 10-20 (cold)\nFire Damage: 10-20\nAttacks per Second: 1",
+        )
+        .unwrap();
+        assert!(w.split_known);
+        near(w.fire, 15.);
+        near(w.cold, 15.);
+        near(w.elemental, 30.);
     }
     #[test]
     fn malformed_damage_and_nonweapons() {

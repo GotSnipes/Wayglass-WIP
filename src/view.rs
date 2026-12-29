@@ -36,12 +36,12 @@ impl App {
             Page::Stone => "WAYSTONE",
 
             Page::Check => "PRICE CHECK",
+            Page::Swap if self.weapon_candidate => "WEAPON SWAP",
             Page::Swap => "GEAR SWAP",
             Page::Value => "VALUE CHECK",
             Page::Craft => "CORRUPTION",
             Page::Abyss => "ABYSS RANGES",
             Page::Plan => "GEAR PLAN",
-            Page::Weapon => "WEAPON DPS",
             Page::Regex => "STASH REGEX",
             Page::Defence => "DEFENCES",
             Page::Gear => "CHARACTER",
@@ -83,17 +83,6 @@ impl App {
                 false,
                 Act::Page(Page::Inspect),
             );
-        } else if self.return_to_weapon
-            && self.weapon.is_some()
-            && matches!(self.page, Page::Gear | Page::Defence | Page::Damage)
-        {
-            self.btn(
-                c,
-                (23, 13, 101, 31),
-                "‹  Weapon",
-                false,
-                Act::Page(Page::Weapon),
-            );
         } else if self.return_to_swap
             && self.candidate.is_some()
             && matches!(self.page, Page::Gear | Page::Damage | Page::Defence)
@@ -133,6 +122,11 @@ impl App {
                 }
             }
         }
+        if !self.history.is_empty() || self.page == Page::Gear && self.detail.is_some() {
+            let back = (359, 10, 36, 36);
+            c.back_seal(back, self.hot == Act::Previous);
+            self.actions.push((back, Act::Previous));
+        }
         let pin = (398, 10, 36, 36);
         let close = (437, 10, 36, 36);
         c.image(
@@ -158,7 +152,6 @@ impl App {
             Page::Abyss => self.abyss_panel(c),
             Page::Craft => self.craft_panel(c),
             Page::Plan => self.plan_panel(c),
-            Page::Weapon => self.dps(c),
             Page::Setup => self.settings(c),
             Page::Tree | Page::Gear | Page::Damage | Page::Defence => self.character(c),
             _ => (),
@@ -169,11 +162,18 @@ impl App {
         let hint = match self.hot {
             Act::Pin if self.locked => "Unpin   ·   Dismiss when the pointer leaves",
             Act::Pin => "Pin   ·   Keep this overlay open until dismissed",
+            Act::Previous => "Back to the previous view",
             Act::Close => "Close   ·   Esc",
-            Act::Remember => "Save this item before corruption   ·   Check it again with Ctrl+D",
+            Act::Remember => "Save this item before corruption   ·   Check it again with Ctrl+F",
             Act::Page(Page::Craft) => "Compare with your saved item or clear the snapshot",
             Act::Page(Page::Abyss) => "Inspect roll ranges or search the Abyss catalogue",
             Act::PlanSlot => "Test this swap in your local gear plan",
+            Act::WeaponRef if self.using_reference() => {
+                "Clear the reference and use your imported equipment"
+            }
+            Act::WeaponRef => "Use this weapon for comparisons until cleared or reimported",
+            Act::SwapMode if self.swap_resists => "Compare this item's properties and modifiers",
+            Act::SwapMode => "Check resistance losses and remaining overcap",
             Act::Page(Page::Damage) => {
                 "Damage from the imported PoB2 build and its combat settings"
             }
@@ -187,7 +187,14 @@ impl App {
             Act::Hourly if self.page == Page::Check => {
                 "Check the last complete UTC hour. Keeps your rates."
             }
+            Act::Hourly if self.exchange_open() => {
+                "Get the last complete hour of trades for this item"
+            }
             Act::Hourly => "Get last hour’s GGG trades and replace both rates",
+            Act::ExchangeMode(true) => "Compare hourly returns for any exchange item",
+            Act::ExchangeMode(false) => "Convert a manual price or compare your own offer",
+            Act::Edit(Field::ExchangeItem) => "Type an item name and press Enter to check it",
+            Act::Edit(Field::ExchangeCount) => "Enter the number of items you want to exchange",
             Act::LoadPrice(_) => "Select a lot   ·   Value → Hourly rates for conversions",
             Act::Official => "Open matching listings on the official trade site",
             Act::Check(i) => self
@@ -204,18 +211,20 @@ impl App {
             c.text(hint, (20, 618, 448, 27), 12, GOLD, 1);
         } else {
             let help=match self.page{
- Page::Inspect|Page::Card=>"",Page::Stone if !self.attached=>"Ctrl+D on a Waystone in game   ·   Wheel to scroll   ·   Esc to close",
+ Page::Inspect|Page::Card=>"",Page::Stone if !self.attached=>"Ctrl+F on a Waystone in game   ·   Wheel to scroll   ·   Esc to close",
  Page::Stone=>"F7   Similar listings     ·     F6   Close     ·     Wheel   Scroll modifiers",
  Page::Regex=>"Zero ignores a field. Use the arrow buttons or type a value.",
 Page::Check=>"Filters apply to the trade search   ·   View matches opens trade",
+ Page::Value if self.exchange_open()=>"Hourly averages   ·   Actual offers and whole-orb payouts vary",
  Page::Value=>"Total price ÷ item count   ·   Press Enter to apply",
  Page::Plan=>"Session only   ·   Importing a new build resets this plan",
  Page::Craft=>"Snapshots stay here until cleared or Wayglass exits",
- Page::Abyss=>"Ctrl+Alt+A   ·   Show ranges at the Well of Souls",
- Page::Swap=>"To change the item, hover another and press Ctrl+D",
+ Page::Abyss=>"Ctrl+Alt+E   ·   Show ranges at the Well of Souls",
+ Page::Swap=>"To change the item, hover another and press Ctrl+F",
+ Page::Defence if self.profile.review.is_none()=>"Enter your defences or import a PoB2 build.",
+ Page::Tree|Page::Gear|Page::Damage if self.profile.review.is_none()=>"Copy a build code, then choose Import PoB2.",
  Page::Defence if self.return_to_swap=>"PoB2 defences   ·   The comparison does not change this build",
  Page::Damage=>"PoB2 snapshot   ·   Import again after changing your build",
- Page::Weapon=>"Weapon damage per second, before character and skill modifiers",
  Page::Setup=>"This product isn't affiliated with or endorsed by Grinding Gear Games in any way.",
  Page::Tree|Page::Gear|Page::Defence=>"Local PoB2 snapshot   ·   Import again after changing your build",
  };
@@ -647,7 +656,7 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
         } else {
             c.text("Waystones", (21, 106, 220, 32), 20, GOLD, 4);
             c.text(
-                "Hover an identified Waystone and press Ctrl+D.",
+                "Hover an identified Waystone and press Ctrl+F.",
                 (21, 137, 444, 22),
                 13,
                 DUST,
@@ -889,7 +898,7 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
             }
             self.actions.push((rect, action));
         }
-        let value = self.stash();
+        let value = stone::preview(self);
         let ok = value.is_ok();
         let text = value.unwrap_or_else(|e| e);
         self.band(
@@ -897,9 +906,11 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
             465,
             "STASH REGEX",
             &if ok {
-                format!("{} / 250 characters", text.chars().count())
-            } else {
+                format!("{} / 250 characters", text.encode_utf16().count())
+            } else if text.contains("/ 250") {
                 "Over limit".into()
+            } else {
+                "Check filters".into()
             },
         );
         c.fill((19, 488, 450, 79), DARK);
@@ -971,10 +982,10 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
 
     fn check(&mut self, c: &mut Canvas) {
         let Some(item) = self.item.as_ref() else {
-            self.band(c, 120, "ITEM CHECK", "Ctrl+D");
+            self.band(c, 120, "ITEM CHECK", "Ctrl+F");
             c.text(
                 if self.status.is_empty() {
-                    "Hover an item and press Ctrl+D."
+                    "Hover an item and press Ctrl+F."
                 } else {
                     &self.status
                 },
@@ -1191,30 +1202,15 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
         self.slider(c, 390);
         self.price_panel(c, base);
         self.btn(c, (18, 573, 100, 35), "Defaults", false, Act::ResetFilters);
-        let compare = self.candidate.is_some();
-        let both = compare && self.weapon.is_some();
-        if self.weapon.is_some() {
+        let left = if self.candidate.is_some() {
             self.btn(
                 c,
-                (121, 573, if both { 53 } else { 86 }, 35),
-                "DPS",
-                false,
-                Act::Page(Page::Weapon),
-            )
-        }
-        if compare {
-            self.btn(
-                c,
-                (if both { 177 } else { 121 }, 573, 89, 35),
+                (121, 573, 98, 35),
                 "Compare",
                 false,
                 Act::Page(Page::Swap),
             );
-        }
-        let left = if both {
-            269
-        } else if compare || self.weapon.is_some() {
-            215
+            222
         } else {
             121
         };
@@ -1225,240 +1221,6 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
             true,
             Act::Official,
         );
-    }
-    fn dps(&mut self, c: &mut Canvas) {
-        // A narrow polished inlay in the existing bronze rail. Draw at the
-        // destination resolution to keep the highlights fine at every DPI.
-        fn inlay(c: &mut Canvas, mid: i32, share: f64, hue: u32) {
-            c.image("rail", (135, mid - 10, 163, 20));
-            let b = c.rect((141, mid - 4, 151, 9));
-            let (width, height) = (b.right - b.left, b.bottom - b.top);
-            if width <= 0 || height <= 0 || b.right > c.w || b.bottom > c.h {
-                return;
-            }
-            let Some(mut layer) = Canvas::new(width, height, c.scale) else {
-                return;
-            };
-            let minimum = if share > 0. { 1. } else { 0. };
-            let end = (width as f64 * share).round().max(minimum) as f32;
-            let scale = c.scale as f32;
-            let channels = [
-                (hue >> 16) as f32,
-                ((hue >> 8) & 255) as f32,
-                (hue & 255) as f32,
-            ];
-            layer.raster(|u, v| {
-                let x = u * scale;
-                let y = v * scale / height as f32;
-                let fleck = ((u * 2.7 + v * 7.2).sin() * 31.7).fract();
-                let edge = (y - 0.48).abs() * 2.;
-                let polish = (1. - (y - 0.30).abs() * 6.).max(0.);
-                let tone = if x >= end {
-                    // Recessed channel with a worn bottom lip and quarter marks.
-                    let notch = ((u + 0.45) % 37.75 < 0.9) && y > 0.5;
-                    let n = 10. + y * 9. + fleck * 3. + if notch { 37. } else { 0. };
-                    [n * 1.19, n, n * 0.87]
-                } else if end > 4. * scale && x > end - 1.5 * scale {
-                    let rim = 0.92 - 0.56 * edge + 0.25 * polish;
-                    [254. * rim, 211. * rim, 139. * rim]
-                } else {
-                    let grain = 0.045 * fleck + 0.047 * (u * 0.28 + v * 0.6).sin();
-                    let light = 0.85 - edge * 0.53 + grain + polish * 0.35;
-                    channels.map(|ch| ch * light + polish * 41.)
-                };
-                let [r, g, b] = tone.map(|v| v.clamp(0., 255.) as u32);
-                (r << 16) | (g << 8) | b
-            });
-            c.blit_keyed(&layer, b.left, b.top, 0x010203);
-        }
-        // Keep long magic names and unusually large rolls inside the panel.
-        fn fit(c: &mut Canvas, s: &str, area: Box4, max: i32, color: u32, style: u32) {
-            let size = (12..=max)
-                .rev()
-                .find(|&size| c.fits(s, area, size, style))
-                .unwrap_or(11);
-            c.text(s, area, size, color, style);
-        }
-        let Some(w) = &self.weapon else {
-            c.image("rule", (52, 149, 384, 9));
-            c.text("Check an attack weapon", (23, 179, 442, 38), 23, FG, 5);
-            c.text(
-                "Hover a weapon in Path of Exile 2 and press",
-                (23, 218, 442, 28),
-                15,
-                DUST,
-                1,
-            );
-            for (i, key) in ["Ctrl", "Alt", "W"].into_iter().enumerate() {
-                let x = 112 + 98 * i as i32;
-                let keycap = (x, 261, 68, 44);
-                c.image("quarry", keycap);
-                c.text(key, keycap, 19, GOLD, 5);
-                if i < 2 {
-                    c.text("+", (x + 68, 261, 30, 44), 17, DUST, 1);
-                }
-            }
-            self.band(c, 340, "WEAPON TOOLTIP", "English item text");
-            for (i, (label, detail)) in [
-                ("Damage", "Physical, elemental or chaos ranges"),
-                ("Speed", "Attacks per second"),
-                ("Weapon DPS", "Average hit × attacks per second"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let y = 364 + i as i32 * 44;
-                c.image(["row1", "row0", "row2"][i], (19, y, 450, 44));
-                c.text(label, (36, y, 116, 44), 15, GOLD, 4);
-                fit(c, detail, (154, y, 298, 44), 14, FG, 2);
-            }
-            self.line(c, 520);
-            let hint = if self.item.is_some() {
-                "Couldn’t read both damage and attack speed.\nTry a weapon with both values on its tooltip."
-            } else {
-                "No character import required.\nWayglass reads the values printed on the weapon."
-            };
-            fit(c, hint, (34, 543, 420, 57), 14, DUST, 17);
-            return;
-        };
-
-        fit(c, &w.name, (27, 105, 434, 37), 23, GOLD, 5);
-        c.image("rule", (19, 139, 450, 9));
-        for (x, width, label, value, total) in [
-            (18, 126, "Average hit", format!("{:.1}", w.average), false),
-            (166, 126, "Attacks / sec", format!("{:.2}", w.aps), false),
-            (314, 156, "TOTAL DPS", format!("{:.1}", w.total), true),
-        ] {
-            let (y, h) = if total { (148, 84) } else { (155, 70) };
-            c.image("quarry", (x, y, width, h));
-            let ink = if total { 0xffdf95 } else { FG };
-            let split = h * 52 / 100;
-            fit(
-                c,
-                label,
-                (x + 12, y + 6, width - 24, split - 6),
-                14,
-                if total { GOLD } else { DUST },
-                5,
-            );
-            fit(
-                c,
-                &value,
-                (x + 8, y + split - 1, width - 16, h - split - 4),
-                if total { 28 } else { 22 },
-                ink,
-                5,
-            );
-        }
-        c.text("×", (144, 163, 22, 55), 20, GOLD, 5);
-        c.text("=", (292, 163, 22, 55), 19, GOLD, 5);
-
-        c.image("frieze", (19, 235, 450, 26));
-        c.text("DAMAGE TYPE", (39, 235, 203, 26), 12, GOLD, 4);
-        c.text("SHARE", (298, 235, 66, 26), 12, GOLD, 6);
-        c.text("DPS", (370, 235, 79, 26), 12, GOLD, 6);
-        let typed = [
-            ("Physical", w.physical, FG),
-            ("Fire", w.fire, 0xbf8366),
-            ("Cold", w.cold, 0x91aaba),
-            ("Lightning", w.lightning, 0xd6b976),
-            ("Chaos", w.chaos, 0xa095ac),
-        ];
-        // When even one range lacks a tag, draw a single elemental row.
-        // The proportions still represent the entire weapon in either mode.
-        let grouped = [typed[0], ("Elemental", w.elemental, GOLD), typed[4]];
-        let rows: &[(&str, f64, u32)] = if w.split_known { &typed } else { &grouped };
-        let height = 190 / rows.len() as i32;
-        for (i, &(label, amount, hue)) in rows.iter().enumerate() {
-            let y = 262 + i as i32 * height;
-            let mid = y + height / 2;
-            let color = if amount > 0.0 { hue } else { DUST };
-            c.image(
-                if i % 2 == 0 { "row1" } else { "row0" },
-                (19, y, 450, height),
-            );
-            let icon = match label {
-                "Physical" => "atlas-physical",
-                "Fire" => "atlas-fire",
-                "Cold" => "atlas-cold",
-                "Lightning" => "atlas-lightning",
-                "Chaos" => "atlas-chaos",
-                _ => "atlas-elemental",
-            };
-            c.image(icon, (24, mid - 14, 28, 28));
-            fit(c, label, (58, y, 76, height), 14, color, 4);
-            let share = (amount / w.total).clamp(0.0, 1.0);
-            inlay(c, mid, share, color);
-            let percent = if share > 0.0 && share < 0.001 {
-                "<0.1%".into()
-            } else {
-                format!("{:.1}%", 100.0 * share)
-            };
-            fit(c, &percent, (298, y, 66, height), 14, DUST, 2);
-            fit(
-                c,
-                &format!("{amount:.1}"),
-                (370, y, 79, height),
-                17,
-                color,
-                6,
-            );
-        }
-
-        c.image("rule", (19, 452, 450, 8));
-        c.image("row2", (19, 461, 450, 49));
-        c.fill((243, 466, 1, 38), LINE);
-        let crit = if w.crit > 0.0 {
-            format!("{:.2}%", w.crit)
-        } else {
-            "—".into()
-        };
-        let elements = if w.split_known {
-            ("Elemental DPS", format!("{:.1}", w.elemental))
-        } else {
-            ("Elemental types", "Combined".into())
-        };
-        for (i, (label, value)) in [elements, ("Critical chance", crit)]
-            .into_iter()
-            .enumerate()
-        {
-            let x = 20 + i as i32 * 225;
-            c.text(label, (x, 462, 223, 21), 13, FG, 1);
-            fit(c, &value, (x, 480, 223, 28), 19, GOLD, 5);
-        }
-        let detail = if w.split_known {
-            "Damage ranges include the weapon’s local bonuses."
-        } else {
-            "The tooltip leaves some elemental ranges unlabelled."
-        };
-        fit(c, detail, (24, 517, 440, 22), 14, FG, 1);
-        fit(
-            c,
-            "Excludes critical strikes, reload time and skill modifiers.",
-            (24, 539, 440, 22),
-            13,
-            DUST,
-            1,
-        );
-        let has_build = self.profile.review.is_some();
-        if has_build {
-            self.btn(
-                c,
-                (if self.item.is_some() { 250 } else { 145 }, 573, 198, 35),
-                "Build damage",
-                false,
-                Act::Page(Page::Damage),
-            );
-        }
-        if self.item.is_some() {
-            self.btn(
-                c,
-                (if has_build { 40 } else { 145 }, 573, 198, 35),
-                "Trade filters",
-                true,
-                Act::Page(Page::Check),
-            );
-        }
     }
     fn settings(&mut self, c: &mut Canvas) {
         self.band(c, 112, "TRADE SETTINGS", "Local profile");
@@ -1499,11 +1261,10 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
             _ => 29,
         };
         for (i, (chord, action)) in [
-            ("Ctrl+D", "Price check or Waystone rating"),
-            ("Ctrl+Alt+D", "Pinned price check"),
-            ("Ctrl+Alt+W", "Weapon DPS"),
+            ("Ctrl+F", "Price check or Waystone rating"),
+            ("Ctrl+Alt+F", "Pinned price check"),
             ("Ctrl+Alt+G", "Equipment and defences"),
-            ("Ctrl+Alt+A", "Well of Souls roll ranges"),
+            ("Ctrl+Alt+E", "Well of Souls roll ranges"),
             (host::tree_shortcut(), "Passive tree and route distance"),
             ("Ctrl+Alt+Space", "Open these settings"),
             ("F6", "Pin or close Waystone details"),
@@ -1512,13 +1273,13 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
         .into_iter()
         .enumerate()
         {
-            let y = 270 + i as i32 * 26;
-            c.image(if i % 2 == 0 { "row1" } else { "row0" }, (19, y, 450, 26));
-            c.fill((292, y + 4, 1, 18), LINE);
+            let y = 270 + i as i32 * 29;
+            c.image(if i % 2 == 0 { "row1" } else { "row0" }, (19, y, 450, 29));
+            c.fill((292, y + 5, 1, 19), LINE);
             let chord = host::display_chord(chord);
             if chord == "Unavailable" {
-                c.text(action, (34, y, 250, 26), 14, FG, 0);
-                c.text(chord, (299, y, 157, 26), 13, AMBER, 6);
+                c.text(action, (34, y, 250, 29), 14, FG, 0);
+                c.text(chord, (299, y, 157, 29), 13, AMBER, 6);
                 continue;
             }
             let width = chord.split('+').map(|k| key_width(k) + 12).sum::<i32>() - 12;
@@ -1526,7 +1287,7 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
             let parts = chord.split('+').count();
             for (j, key) in chord.split('+').enumerate() {
                 if j > 0 {
-                    c.text("+", (x, y, 12, 26), 12, DUST, 1);
+                    c.text("+", (x, y, 12, 29), 12, DUST, 1);
                     x += 12;
                 }
                 let w = key_width(key);
@@ -1537,12 +1298,12 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
                     } else {
                         "atlas-key"
                     },
-                    (x, y + 1, w, 24),
+                    (x, y + 2, w, 24),
                 );
-                c.text(key, (x, y, w, 24), 13, if primary { GOLD } else { FG }, 5);
+                c.text(key, (x, y, w, 29), 13, if primary { GOLD } else { FG }, 5);
                 x += w;
             }
-            c.text(action, (34, y, 250, 26), 14, FG, 0);
+            c.text(action, (34, y, 250, 29), 14, FG, 0);
         }
 
         self.line(c, 509);
@@ -1589,7 +1350,6 @@ fn sample_stone() -> stone::Stone {
     });
     S.clone()
 }
-const BOW:&str="Item Class: Bows\nRarity: Rare\nOblivion Strike\nRider Bow\n--------\nPhysical Damage: 36-61\nElemental Damage: 27-36 (fire), 9-13 (cold), 5-82 (lightning)\nCritical Hit Chance: 5.00%\nAttacks per Second: 1.20\n--------\nItem Level: 80\n--------\nAdds 5(1-5) to 82(62-89) Lightning Damage";
 const RARE:&str="Item Class: Amulets\nRarity: Rare\nVortex Scarab\nJade Amulet\n--------\nItem Level: 82\n--------\n+32 to Spirit\n+46 to maximum Life\n+24% to Lightning Resistance";
 
 pub fn render(path: &Path) {
@@ -1597,7 +1357,6 @@ pub fn render(path: &Path) {
     let mut app = App::new(true);
     app.last = Some(sample_stone());
 
-    app.weapon = weapon::parse(BOW);
     app.item = trade::parse(RARE).ok();
     app.set_candidate(RARE);
     app.act(Act::Use);
@@ -1620,7 +1379,6 @@ pub fn render(path: &Path) {
         Page::Card,
         Page::Stone,
         Page::Regex,
-        Page::Weapon,
         Page::Check,
         Page::Gear,
         Page::Damage,
@@ -1633,7 +1391,6 @@ pub fn render(path: &Path) {
             app.note = "Copy a build code, then choose Import PoB2.".into();
         }
         if page == Page::Check {
-            app.weapon = None;
             app.preview_estimate();
         }
         let (w, h) = app.size();

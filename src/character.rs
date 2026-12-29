@@ -3,6 +3,8 @@ use super::*;
 use passives::{Gear, Review};
 #[path = "forge.rs"]
 pub(super) mod forge;
+#[path = "roll_panel.rs"]
+mod roll_panel;
 
 const GEAR_LINES: usize = 11;
 const TREE_ROWS: usize = 5;
@@ -479,7 +481,7 @@ impl App {
         let Some(review) = self.profile.review.as_ref() else {
             forge::band(c, 152, "IMPORT YOUR BUILD", "Path of Building 2");
             let first = if self.profile.link.is_empty() {
-                "Find your PoE 2 character and open the build page."
+                "Find your character and open the build page."
             } else {
                 "Open your saved character page to copy a fresh export."
             };
@@ -488,12 +490,12 @@ impl App {
                 (
                     "II",
                     "Copy the PoB2 export code",
-                    "Use the export option on the character page. A profile link only saves a shortcut.",
+                    "Use Export. A link only saves a shortcut.",
                 ),
                 (
                     "III",
                     "Select Import PoB2 below",
-                    "Wayglass reads the code from your clipboard. Reopen this panel from the tray menu.",
+                    "Wayglass reads the code from your clipboard.",
                 ),
             ]
             .iter()
@@ -503,7 +505,7 @@ impl App {
                 forge::row(c, (20, y, 448, 63), i);
                 c.text(step, (20, y, 52, 63), 18, GOLD, 5);
                 c.fill((72, y + 9, 1, 45), LINE);
-                let lift = if c.fits(body, (86, y, 369, 20), 13, 0) {
+                let lift = if c.fits(body, (86, y, 369, 20), 14, 0) {
                     8
                 } else {
                     0
@@ -512,7 +514,7 @@ impl App {
                 let size = fitted(c, title, heading, 15, 4);
                 c.text(title, heading, size, GOLD, 4);
                 let desc = (86, y + 25 + lift, 369, 36 - lift);
-                let size = fitted(c, body, desc, 13, 16);
+                let size = fitted(c, body, desc, 14, 16);
                 c.text(body, desc, size, FG, 16);
             }
             forge::band(c, 382, "SHOW MARKERS", "In Path of Exile 2");
@@ -521,9 +523,9 @@ impl App {
                 (
                     host::tree_shortcut(),
                     if host::tree_unavailable() {
-                        "Passive shortcut unavailable. Open Passive tree report from the tray."
+                        "Shortcut unavailable. Open the tree from the tray."
                     } else {
-                        "Open the passive tree and choose Notables or Spare stats to see more markers."
+                        "Choose Notables or Spare stats on the tree."
                     },
                 ),
             ]
@@ -550,7 +552,7 @@ impl App {
             c.image("spare", (264, 507, 23, 23));
             c.text("Worth reviewing", (294, 506, 158, 25), 13, BRONZE, 4);
             c.text(
-                "You can enter values in Defences without importing a build.",
+                "You can enter values manually in Defences.",
                 (22, 535, 444, 24),
                 13,
                 DUST,
@@ -570,13 +572,7 @@ impl App {
             .count();
         forge::bar(c, (19, 148, 450, 26));
         if gear.is_empty() {
-            c.text(
-                "No equipment found in the selected item set.",
-                (52, 148, 398, 26),
-                13,
-                FG,
-                1,
-            );
+            c.text("No gear in this item set", (56, 148, 376, 26), 13, FG, 1);
         } else {
             c.text(
                 format!("{} EQUIPPED", gear.len()),
@@ -708,8 +704,8 @@ impl App {
             } else {
                 ((24, 513, 440, 24), 5)
             };
-            let size = fitted(c, &item.name, area, 15, style);
-            c.text(&item.name, area, size, GOLD, style);
+            let (name, size) = fitted_name(c, &item.name, area, 15, style);
+            c.text(name, area, size, GOLD, style);
             let flags = item.conflicts.len() + item.notes.len();
             let requirement = item
                 .notes
@@ -729,7 +725,20 @@ impl App {
             let size = fitted(c, &prompt, area, 13, 1);
             c.text(prompt, area, size, if flags > 0 { BRONZE } else { DUST }, 1);
         } else if gear.is_empty() {
-            c.text("Choose the equipped item set in Path of Building 2, copy a new export code, then select Import PoB2.",(24,521,440,43),12,FG,16);
+            c.text(
+                "Select your equipped item set in PoB2.",
+                (24, 512, 440, 24),
+                14,
+                FG,
+                5,
+            );
+            c.text(
+                "Copy a fresh export code and select Import PoB2.",
+                (24, 536, 440, 23),
+                13,
+                DUST,
+                1,
+            );
         } else {
             let label = if strong > 0 {
                 format!(
@@ -923,42 +932,77 @@ impl App {
 
     fn passive_review(&mut self, c: &mut Canvas) {
         let Some(review) = self.profile.review.as_ref() else {
-            c.text("Review your passive tree", (24, 112, 440, 32), 18, FG, 5);
+            let linked = !self.profile.link.is_empty();
             c.text(
-                "Start with a Path of Building 2 export.",
-                (24, 145, 440, 27),
+                if linked {
+                    "Import your saved build"
+                } else {
+                    "Import a build"
+                },
+                (24, 111, 440, 31),
+                18,
+                FG,
+                5,
+            );
+            c.text(
+                "Check your passive choices against your skills and weapons.",
+                (24, 145, 440, 25),
+                13,
+                0xe4ded1,
+                1,
+            );
+            c.text(
+                if linked {
+                    "Your saved link opens on poe.ninja."
+                } else {
+                    "Use an export from Path of Building 2 or poe.ninja."
+                },
+                (24, 173, 440, 24),
                 13,
                 DUST,
                 1,
             );
+            // The chain in atlas-tree ends at y=230. Keep it clear of the sockets.
             for (i, (title, body)) in [
                 (
-                    "Copy your build",
-                    "Copy the export code from PoB2 or poe.ninja.",
-                ),
-                ("Import PoB2", "Choose Import PoB2 below to read the code."),
-                (
-                    "Review allocations",
-                    "Check your keystones, notables and weapon set.",
+                    "Copy the export code",
+                    "Use PoB2's export option or copy the code on poe.ninja.",
                 ),
                 (
-                    "Check conflicts",
-                    "Review skills and weapons before changing nodes.",
+                    "Choose Import PoB2",
+                    "Wayglass reads the code from your clipboard.",
                 ),
                 (
-                    "Refresh after changes",
-                    "Import a new code whenever your build changes.",
+                    "Review the active weapon set",
+                    "Check flagged points, keystones and notables.",
                 ),
             ]
-            .iter()
+            .into_iter()
             .enumerate()
             {
-                let y = 237 + 56 * i as i32;
+                let y = 245 + 64 * i as i32;
                 c.image("slate", (20, y, 448, 55));
                 c.image("socket", (29, y + 10, 36, 36));
-                c.text(title, (74, y + 6, 379, 22), 14, FG, 4);
-                c.text(body, (74, y + 27, 379, 22), 12, 0xd4d0c7, 0);
+                c.text(title, (74, y + 5, 379, 22), 15, FG, 4);
+                let detail = (74, y + 27, 379, 22);
+                let size = fitted(c, body, detail, 13, 0);
+                c.text(body, detail, size, 0xd4d0c7, 0);
             }
+            c.text("Before refunding points", (24, 463, 440, 27), 15, FG, 5);
+            c.text(
+                "Check that your path stays connected and your gear",
+                (24, 492, 440, 23),
+                13,
+                DUST,
+                1,
+            );
+            c.text(
+                "still meets its attribute requirements.",
+                (24, 514, 440, 23),
+                13,
+                DUST,
+                1,
+            );
             return;
         };
         let count = review.findings.len();
@@ -970,7 +1014,9 @@ impl App {
             .iter()
             .filter(|s| s.starts_with(UNUSED))
             .count();
-        let title = if unused > 0 && count > unused {
+        let title = if review.matched == 0 && count == 0 {
+            "Tree unavailable".into()
+        } else if unused > 0 && count > unused {
             format!("{unused} unused   ·   {} to review", count - unused)
         } else if unused > 0 {
             format!("{} likely unused", count_label(unused, "point"))
@@ -987,32 +1033,32 @@ impl App {
         } else {
             format!("{} to review", count_label(count, "finding"))
         };
-        // Keep the sketch of the active tree clear below the two title strips.
-        let identity = format!("{}    |    {}", review.title, review.summary);
-        let bounds = (28, 108, 432, 28);
-        let size = fitted(c, &identity, bounds, 14, 1);
-        if c.fits(&identity, bounds, size, 1) {
-            c.text(identity, bounds, size, 0xe4ded1, 1);
-        } else {
-            let area = (28, 108, 432, 28);
-            let size = fitted(c, &identity, area, 12, 17);
-            c.text(identity, area, size, FG, 17);
-        }
-        c.fill((32, 136, 424, 1), 0x6d604f);
-        c.fill((32, 137, 424, 1), 0x0c0b09);
+        // Keep character identity separate from the longer tree and weapon text.
+        let name = (26, 101, 436, 26);
+        let size = fitted(c, &review.title, name, 16, 5);
+        c.text(&review.title, name, size, FG, 5);
+        let info = (26, 127, 436, 25);
+        let size = fitted(c, &review.summary, info, 13, 1);
+        c.text(&review.summary, info, size, 0xd4d0c7, 1);
         let summary = format!(
             "{}  ·  {}  ·  {}",
             title,
             count_label(review.keystones.len(), "keystone"),
             count_label(review.notables.len(), "notable")
         );
-        let bounds = (26, 145, 436, 24);
+        let bounds = (26, 153, 436, 25);
         let size = fitted(c, &summary, bounds, 14, 5);
         c.text(
             summary,
             bounds,
             size,
-            if count == 0 { GREEN } else { 0xeee0c0 },
+            if review.matched == 0 {
+                AMBER
+            } else if count == 0 {
+                GREEN
+            } else {
+                0xeee0c0
+            },
             5,
         );
         let spare_visible = rows
@@ -1025,20 +1071,43 @@ impl App {
             .iter()
             .any(|n| n.starts_with("Small passives · "));
         c.text(
-            if spare_visible && fresh {
-                "Spare stats are shared. Check paths and scaling before changes."
+            if review.matched == 0 {
+                "No passive nodes matched this export."
+            } else if spare_visible && fresh {
+                "Spare attributes are shared. Check paths and scaling."
             } else if fresh {
-                "Based on the active tree and weapon set in your export."
+                "Active weapon set and shared passives"
             } else {
                 "Import a fresh PoB2 code to update small passive checks."
             },
-            (23, 177, 442, 23),
+            (23, 179, 442, 23),
             12,
             0xc7c3b9,
             1,
         );
+        if rows.is_empty() {
+            c.image("socket", (226, 305, 36, 36));
+            let (heading, detail) = if review.matched == 0 {
+                (
+                    "No allocations to show",
+                    "Check the selected tree in PoB2 and import it again.",
+                )
+            } else {
+                (
+                    "No review entries",
+                    "This tree has no listed keystones, notables or notes.",
+                )
+            };
+            c.text(heading, (24, 353, 440, 30), 17, FG, 5);
+            c.text(detail, (24, 388, 440, 26), 13, DUST, 1);
+            return;
+        }
+        // Centre short lists without moving five-row pages or scroll controls.
+        let pitch = if total < TREE_ROWS { 64 } else { 56 };
+        let count = total.min(TREE_ROWS) as i32;
+        let start = 237 + (279 - (55 + (count - 1) * pitch)) / 2;
         for (i, (kind, line)) in rows.iter().skip(offset).take(TREE_ROWS).enumerate() {
-            let y = 237 + 56 * i as i32;
+            let y = start + pitch * i as i32;
             c.image("slate", (20, y, 448, 55));
             let accent = match *kind {
                 "Unused" => RED,
@@ -1047,19 +1116,9 @@ impl App {
                 "Notables" => 0xcac6bc,
                 _ => 0xeee1c9,
             };
-            // Recessed bronze label, pointed at the reading column. The blue
-            // stone is a common insignia. Stat names also carry their own hue.
-            c.image("field", (39, y + 15, 84, 26));
-            for dy in -12i32..=12 {
-                let w = (12 - dy.abs()) / 2 + 1;
-                c.fill((121, y + 28 + dy, w, 1), 0x161412);
-                c.fill(
-                    (120 + w, y + 28 + dy, 1, 1),
-                    if dy < 0 { 0xac9270 } else { 0x5f5140 },
-                );
-            }
-            c.image("socket", (25, y + 10, 36, 36));
-            let tag = (62, y + 14, 57, 27);
+            // Give long labels (especially Keystones) the full width beside the socket.
+            c.image("socket", (24, y + 12, 32, 32));
+            let tag = (55, y + 14, 75, 27);
             let headline = (137, y + 6, 316, 22);
             let second = (137, y + 27, 316, 22);
             if *kind == "Spare" {
@@ -1147,22 +1206,49 @@ impl App {
             .as_ref()
             .ok()
             .and_then(|s| s.get(self.swap_slot))
-            .map_or(0, |v| v.notes.len().saturating_sub(1))
+            .map_or(0, |v| {
+                if self.swap_resists {
+                    v.notes.len().saturating_sub(1)
+                } else {
+                    v.rolls.len().saturating_sub(7)
+                }
+            })
     }
     pub(super) fn swap_panel(&mut self, c: &mut Canvas) {
         self.btn(c, (18, 573, 111, 35), "‹  Prices", false, Act::ReturnPrice);
+        if self.weapon_candidate {
+            self.btn(
+                c,
+                (132, 573, 102, 35),
+                if self.using_reference() {
+                    "Clear ref."
+                } else {
+                    "Set reference"
+                },
+                self.using_reference(),
+                Act::WeaponRef,
+            );
+        } else {
+            self.btn(
+                c,
+                (132, 573, 102, 35),
+                "Defences",
+                false,
+                Act::Page(Page::Defence),
+            );
+        }
         self.btn(
             c,
-            (132, 573, 102, 35),
-            "Defences",
-            false,
-            Act::Page(Page::Defence),
+            (237, 573, 111, 35),
+            "Import PoB2",
+            self.profile.review.is_none(),
+            Act::Import,
         );
-        self.btn(c, (237, 573, 111, 35), "Import PoB2", false, Act::Import);
         if self
             .comparisons
             .as_ref()
-            .is_ok_and(|s| s.get(self.swap_slot).is_some())
+            .is_ok_and(|s| s.get(self.swap_slot).is_some_and(|r| !r.preview_only))
+            && !self.using_reference()
         {
             self.btn(c, (351, 573, 119, 35), "Plan swap", true, Act::PlanSlot);
         } else {
@@ -1180,35 +1266,51 @@ impl App {
             .ok()
             .and_then(|s| s.get(self.swap_slot))
         else {
-            forge::band(c, 122, "RESISTANCE CHANGE", "From your last import");
-            forge::plate(c, (19, 175, 450, 66), 1);
-            c.text(
-                if self.profile.review.is_none() {
-                    "Import your build"
+            let needs_build = self.profile.review.is_none();
+            let needs_item = self.candidate.is_none();
+            let (heading, status) = if needs_item {
+                ("Choose an item", "No item selected")
+            } else if needs_build {
+                ("Import your build", "Item selected")
+            } else {
+                ("No comparable slot", "Build imported")
+            };
+            forge::band(
+                c,
+                122,
+                if self.weapon_candidate {
+                    "WEAPON COMPARISON"
                 } else {
-                    "No comparable slot"
+                    "ITEM COMPARISON"
                 },
-                (30, 182, 428, 48),
-                19,
-                GOLD,
-                5,
+                status,
             );
-            let why = self
-                .comparisons
-                .as_ref()
-                .err()
-                .copied()
-                .unwrap_or("No matching equipped item in this build.");
-            c.text(why, (49, 263, 390, 122), 15, FG, 17);
-            c.text(
-                "Your item stays here while you import.",
-                (20, 427, 448, 32),
-                13,
-                DUST,
-                1,
-            );
-            if self.profile.review.is_none() {
-                self.btn(c, (148, 472, 192, 37), "Open poe.ninja", true, Act::Open);
+            forge::plate(c, (19, 173, 450, 66), 1);
+            c.text(heading, (30, 174, 428, 64), 19, GOLD, 5);
+            let why = if self.weapon_candidate && needs_build {
+                "Import your PoB2 code to compare equipped rolls.\nOr select Set reference, then check another weapon\nwith Ctrl+F and choose Compare."
+            } else if needs_item {
+                "Hover over equipment and press Ctrl+F."
+            } else if needs_build {
+                "Copy your build code from poe.ninja or Path of Building 2.\nSelect Import PoB2 to compare your equipped item."
+            } else {
+                self.comparisons
+                    .as_ref()
+                    .err()
+                    .copied()
+                    .unwrap_or("No matching equipped item in this build.")
+            };
+            let area = (36, 258, 416, 86);
+            let size = fitted(c, why, area, 15, 17);
+            c.text(why, area, size, FG, 17);
+            if needs_build {
+                self.btn(c, (148, 388, 192, 37), "Open poe.ninja", true, Act::Open);
+                let hint = if needs_item {
+                    "You can import a build before selecting an item."
+                } else {
+                    "Your selected item stays here while you import."
+                };
+                c.text(hint, (26, 436, 436, 30), 13, DUST, 1);
             }
             return;
         };
@@ -1217,7 +1319,14 @@ impl App {
         // Match the reading order of the comparison columns. Long names can
         // use two lines without moving either the slot tabs or the table.
         for (i, (tag, title)) in [
-            ("POB2 EQUIPPED", &v.equipped),
+            (
+                if self.using_reference() {
+                    "REFERENCE"
+                } else {
+                    "POB2 EQUIPPED"
+                },
+                &v.equipped,
+            ),
             ("LAST CHECKED", &v.candidate),
         ]
         .into_iter()
@@ -1231,7 +1340,7 @@ impl App {
             let mut area = (x + 8, 132, 208, 40);
             let single = c.fits(title, area, 15, 5);
             let style = if single { 5 } else { 21 };
-            let size = fitted(c, title, area, 18, style);
+            let (title, size) = fitted_name(c, title, area, 18, style);
             if single {
                 area.1 -= 3;
             }
@@ -1244,8 +1353,19 @@ impl App {
             .iter()
             .map(|s| s.slot.clone())
             .collect();
+        self.btn(
+            c,
+            (337, 186, 132, 32),
+            if self.swap_resists {
+                "Item stats"
+            } else {
+                "Resistances"
+            },
+            false,
+            Act::SwapMode,
+        );
         if count > 1 {
-            let step = 454 / count as i32;
+            let step = 318 / count as i32;
             for (i, slot) in slots.iter().enumerate() {
                 let action = Act::SwapSlot(i);
                 let bounds = (19 + step * i as i32, 186, step - 4, 32);
@@ -1253,9 +1373,21 @@ impl App {
                 self.actions.push((bounds, action));
             }
         } else {
-            c.text(&v.slot, (20, 185, 448, 31), 15, GOLD, 5);
-            c.image("rule", (22, 197, 132, 6));
-            c.image("rule", (334, 197, 132, 6));
+            let title = roll_order::title(v.category);
+            let text = if self.using_reference() {
+                format!("{title}   ·   Saved reference")
+            } else if v.slot.starts_with("Ring ") {
+                v.slot.clone()
+            } else if title != v.slot {
+                format!("{title}   ·   {}", v.slot)
+            } else {
+                v.slot.clone()
+            };
+            c.text(text, (22, 185, 310, 31), 15, GOLD, 5);
+        }
+        if !self.swap_resists {
+            self.roll_panel(c, &v);
+            return;
         }
         forge::bar(c, (19, 224, 450, 25));
         for (label, x, w) in [
@@ -1332,6 +1464,7 @@ impl App {
             .profile
             .review
             .as_ref()
+            .filter(|_| !self.using_reference())
             .map(|r| swap::losses(r, [&v]))
             .unwrap_or([None; 4]);
         let estimated = impact.iter().any(Option::is_some);
@@ -1460,7 +1593,7 @@ impl App {
         let ci = stats[9] == 1;
         let valid = stats[0] > 0 || ci;
         forge::plate(c, (19, 146, 450, 106), 1);
-        for x in [133, 244, 355] {
+        for x in [134, 244, 354] {
             c.fill((x - 1, 152, 1, 94), 0x0b0e12);
             c.fill((x, 152, 1, 94), 0x484b50);
         }
@@ -1477,19 +1610,19 @@ impl App {
         .iter()
         .enumerate()
         {
-            let x = 26 + 111 * (idx % 4) as i32;
+            let x = 28 + 110 * (idx % 4) as i32;
             let y = 148 + 50 * (idx / 4) as i32;
             if idx < 4 {
-                let area = (x - 2, y, if idx == 3 { 98 } else { 107 }, 21);
+                let area = (x - 2, y, 106, 21);
                 let size = fitted(c, label, area, 13, 5);
                 c.text(label, (x - 2, y + 1, area.2, 21), size, DARK, 5);
                 c.text(label, area, size, GOLD, 5);
             } else {
-                let area = (x, y, 103, 22);
+                let area = (x, y, 102, 21);
                 let size = fitted(c, label, area, 13, 5);
                 c.text(label, area, size, FG, 5);
             }
-            let slot = (x, y + 21, 103, 28);
+            let slot = (x, y + 21, 102, 28);
             if idx == 3 {
                 self.btn(c, slot, if ci { "CI on" } else { "CI off" }, ci, Act::CI);
             } else if ci && (idx == 0 || idx == 7) {
@@ -1637,9 +1770,13 @@ impl App {
         } else if hits.ehp.is_some() {
             "Max hits are local estimates. Red means lethal.\nLocal hits exclude penetration, conversion, avoidance, mana and DoT."
         } else {
-            "Chaos drains double ES. Extra DR excludes armour and defaults to 0.\nSingle hits only. No penetration, conversion, avoidance, mana or DoT."
+            if ci {
+                "CI blocks chaos. Extra DR excludes armour.\nNo penetration, conversion, avoidance, mana or DoT."
+            } else {
+                "Chaos drains double ES. Extra DR excludes armour.\nNo penetration, conversion, avoidance, mana or DoT."
+            }
         };
-        let area = (22, 516, 442, 46);
+        let area = (28, 516, 432, 46);
         let size = fitted(c, hint, area, 12, 16);
         c.text(hint, area, size, DUST, 16);
     }

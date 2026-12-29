@@ -95,7 +95,7 @@ pub(super) fn line(s: &str) -> Line {
             // Some clients put the minus sign only before the displayed value.
             if a >= 0.0
                 && b >= 0.0
-                && (captures.get(2).is_some_and(|s| s.as_str() == "-")
+                && ((actual.is_none() && captures.get(2).is_some_and(|s| s.as_str() == "-"))
                     || actual.is_some_and(|x| x < 0.0))
             {
                 a = -a;
@@ -289,15 +289,29 @@ fn canonical(s: &str) -> String {
         .join(" ")
 }
 
+// Unusable equipment can have a warning and its own divider before the
+// actual name. Do not search the body for names or base types.
+fn item_header(text: &str) -> impl Iterator<Item = &str> + Clone {
+    let mut warning = false;
+    text.lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .take(9)
+        .filter(move |s| {
+            if s.trim_end_matches('.') == "You cannot use this item. Its stats will be ignored" {
+                warning = true;
+                return false;
+            }
+            !(std::mem::take(&mut warning) && *s == "--------")
+        })
+        .take_while(|s| *s != "--------")
+}
+
 // Only use a named unique to narrow a pool when the item itself is known.
 // Ordinary base tag restrictions, catalysts, quality and special crafts can
 // change an apparent match. Plain lines always remain explicitly provisional.
 fn item_scope(text: &str) -> Option<&'static str> {
-    let mut header = text
-        .lines()
-        .take(7)
-        .map(str::trim)
-        .take_while(|s| *s != "--------");
+    let mut header = item_header(text);
     UNIQUE
         .iter()
         .copied()
@@ -315,11 +329,7 @@ fn item_scope(text: &str) -> Option<&'static str> {
 // equipment class excludes unrelated references, but does not prove a
 // particular base tag or change the literal bounds from an advanced copy.
 fn item_families(text: &str) -> Option<&'static [&'static str]> {
-    let mut header = text
-        .lines()
-        .take(7)
-        .map(str::trim)
-        .take_while(|s| *s != "--------");
+    let mut header = item_header(text);
     let kind = header.find_map(|s| {
         s.split_once(':')
             .filter(|(k, _)| k.eq_ignore_ascii_case("Item Class"))
@@ -509,15 +519,24 @@ fn copied(text: &str) -> Vec<Row> {
                 .collect::<Vec<_>>();
             for (_, j, r) in &candidates {
                 let l = &r.lines[*j];
-                for (stat, t) in parsed.slots.iter().zip(&l.slots) {
-                    if let Some((n, span)) = stat.actual.zip(t.span) {
-                        let tag = if candidates.len() > 1 {
-                            "Ambiguous"
-                        } else {
-                            "Possible"
-                        };
-                        rows.push(Row::roll(r.title(), tag, &s, n, span));
-                    }
+                let pairs: Vec<_> = parsed
+                    .slots
+                    .iter()
+                    .zip(&l.slots)
+                    .filter_map(|(stat, t)| stat.actual.zip(t.span))
+                    .collect();
+                for (idx, &(n, span)) in pairs.iter().enumerate() {
+                    let tag = if candidates.len() > 1 {
+                        "Ambiguous"
+                    } else {
+                        "Possible"
+                    };
+                    let title = if pairs.len() > 1 {
+                        format!("{}  ·  {} of {}", r.title(), idx + 1, pairs.len())
+                    } else {
+                        r.title()
+                    };
+                    rows.push(Row::roll(title, tag, &s, n, span));
                 }
             }
         }
@@ -554,11 +573,18 @@ fn results(text: &str, q: &str, scroll: usize) -> (usize, usize, Vec<Row>, bool)
             );
         }
     }
+    let raw_words = simple(q);
+    let raw_words: Vec<_> = raw_words.split_whitespace().collect();
     let words = query.split_whitespace().collect::<Vec<_>>();
     let found = CATALOG
         .records
         .iter()
-        .filter(|r| words.iter().all(|w| r.search.contains(*w)))
+        .filter(|r| {
+            words
+                .iter()
+                .zip(raw_words.iter())
+                .all(|(w, raw)| r.search.contains(*w) || r.search.contains(*raw))
+        })
         .collect::<Vec<_>>();
     let n = found.len();
     let offset = scroll.min(n.saturating_sub(PAGE_ROWS));
@@ -606,7 +632,7 @@ fn row_value(row: &Row) -> &str {
     let value = detail
         .rsplit_once('·')
         .map_or(detail, |(part, _)| part.trim());
-    if row.tag == "Tooltip range"
+    if (row.tag == "Tooltip range" || row.title.contains(" of "))
         && NUMBERS
             .captures_iter(&row.body)
             .filter(|m| m.get(1).is_some() && m.get(3).is_some())
@@ -637,7 +663,7 @@ fn draw_row(c: &mut Canvas, row: &Row, i: usize) {
     if single {
         if let Some(span) = NUMBERS.captures(&text).filter(|m| m.get(3).is_some()) {
             let range = span.get(0).unwrap();
-            if range.start() == 0 {
+            if range.start() == 0 && !range.as_str().starts_with('-') {
                 let tail = text[range.end()..].trim_start_matches(['%', ' ']);
                 let stat = tail
                     .strip_prefix("to ")
@@ -736,7 +762,21 @@ impl App {
         if edit.is_some_and(|e| e.initial) {
             c.fill((61, 142, 311, 25), 0x3f4526);
         }
-        let query = edit.map_or_else(|| self.abyss_search.clone(), |e| format!("{}│", e.text));
+        let query = edit.map_or_else(
+            || self.abyss_search.clone(),
+            |e| {
+                let full = format!("{}│", e.text);
+                let area = (63, 136, 310, 36);
+                if c.fits(&full, area, 15, 0) {
+                    return full;
+                }
+                // Keep the caret and newest characters visible at native DPI.
+                let starts: Vec<_> = full.char_indices().map(|(i, _)| i).collect();
+                let first =
+                    starts.partition_point(|&i| !c.fits(&format!("…{}", &full[i..]), area, 15, 0));
+                format!("…{}", &full[starts[first.min(starts.len() - 1)]..])
+            },
+        );
         c.text(
             if query.is_empty() {
                 "Search by item or modifier"
@@ -900,6 +940,18 @@ mod tests {
         assert_eq!(unknown[1].tag, "Ambiguous");
         let scaled = copied("21(10-18)% increased Cooldown Recovery Rate (desecrated)");
         assert!(scaled[0].warning && scaled[0].pos.is_none());
+    }
+
+    #[test]
+    fn unusable_item_warning_does_not_hide_the_unique_pool() {
+        let warning = "You cannot use this item. Its stats will be ignored.\n--------\n";
+        let header = HEART.replace("Heart of the Well", &format!("{warning}Heart of the Well"));
+        let rows = copied(&format!("{header}11% increased Cooldown Recovery Rate (desecrated)"));
+        assert_eq!(rows[0].tag, "Possible");
+        assert_eq!(rows[0].pos, Some(0.125));
+        assert!(rows.iter().all(|row| row.title.contains("Heart")));
+        let other = header.replace("Heart of the Well", "Other Jewel");
+        assert_eq!(item_scope(&format!("{other}Heart of the Well")), Some("Unknown unique"));
     }
 
     #[test]

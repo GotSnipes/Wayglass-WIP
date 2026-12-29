@@ -20,11 +20,13 @@ const ATTACKS: [&str; 11] = [
 ];
 
 fn clean(text: &str) -> String {
-    text.trim()
+    let clean = text
+        .trim()
         .trim_start_matches('\u{feff}')
         .replace('\u{200b}', "")
         .replace(['\u{a0}', '\u{202f}'], " ")
-        .replace(['–', '−'], "-")
+        .replace(['–', '−'], "-");
+    crate::trade::tooltip_body(&clean)
 }
 
 fn number(raw: &str) -> Option<f64> {
@@ -160,7 +162,10 @@ fn category(text: &str) -> Option<&'static str> {
         .iter()
         .any(|s| s.starts_with("--------") || s.contains(':'))
         || lines.any(|line| {
-            line == "Unidentified" || line.starts_with("Item Class:") || line.starts_with("Rarity:")
+            line == "Unidentified"
+                || line.starts_with("Unidentified (Tier ")
+                || line.starts_with("Item Class:")
+                || line.starts_with("Rarity:")
         })
     {
         return None;
@@ -236,8 +241,10 @@ pub(super) fn segment(text: &str) -> Option<String> {
 
 #[derive(Default)]
 struct Adjustments {
-    defence: f64,
-    defence_rune: f64,
+    // Armour, Evasion and Energy Shield can have different local modifiers.
+    defence: [f64; 3],
+    defence_rune: [f64; 3],
+    physical_local: f64,
     physical_rune: f64,
     flat_runes: [f64; 5],
     sockets: usize,
@@ -256,7 +263,8 @@ fn adjustments(text: &str) -> Adjustments {
             continue;
         }
         if raw.starts_with('{') {
-            rune_group = raw.to_ascii_lowercase().contains("rune modifier");
+            let low_hdr = raw.to_ascii_lowercase();
+            rune_group = low_hdr.contains("rune modifier") || low_hdr.contains("soul core");
             continue;
         }
         if let Some(raw) = raw.strip_prefix("Sockets:") {
@@ -298,29 +306,52 @@ fn adjustments(text: &str) -> Adjustments {
             }
             continue;
         }
-        let rune = rune_group || line.ends_with(" (rune)");
-        let line = line
-            .trim_end_matches(" (rune)")
-            .trim_end_matches(" (fractured)")
-            .trim_end_matches(" (desecrated)");
+        let rune = rune_group || line.ends_with(" (rune)") || line.ends_with(" (soul core)");
+        let mut line: &str = &line;
+        loop {
+            let stripped = line
+                .trim_end_matches(" (rune)")
+                .trim_end_matches(" (soul core)")
+                .trim_end_matches(" (fractured)")
+                .trim_end_matches(" (desecrated)")
+                .trim_end_matches(" (implicit)")
+                .trim_end_matches(" (enchant)")
+                .trim_end_matches(" (crafted)")
+                .trim_end_matches(" (mutated)")
+                .trim_end_matches(" (corrupted)")
+                .trim_end_matches(" (augmented)");
+            if stripped.len() == line.len() {
+                break;
+            }
+            line = stripped;
+        }
         if let Some((value, stat)) = line.split_once("% increased ") {
             if let Some(n) = number(value) {
-                match stat {
-                    "physical damage" if rune => a.physical_rune += n,
-                    "armour, evasion and energy shield" if rune => a.defence_rune += n,
-                    "armour"
-                    | "evasion rating"
-                    | "energy shield"
-                    | "armour and evasion"
-                    | "armour and evasion rating"
-                    | "armour and energy shield"
-                    | "evasion and energy shield"
-                    | "armour, evasion and energy shield"
-                        if !rune =>
-                    {
-                        a.defence = a.defence.max(n)
+                let affected: &[usize] = match stat {
+                    "physical damage" => {
+                        if rune {
+                            a.physical_rune += n
+                        } else {
+                            a.physical_local += n
+                        }
+                        continue;
                     }
-                    _ => (),
+                    "armour" => &[0],
+                    "evasion rating" => &[1],
+                    "energy shield" => &[2],
+                    "armour and evasion" | "armour and evasion rating" => &[0, 1],
+                    "armour and energy shield" => &[0, 2],
+                    "evasion and energy shield" => &[1, 2],
+                    "armour, evasion and energy shield" => &[0, 1, 2],
+                    _ => continue,
+                };
+                let target = if rune {
+                    &mut a.defence_rune
+                } else {
+                    &mut a.defence
+                };
+                for &i in affected {
+                    target[i] += n;
                 }
             }
         }
@@ -340,7 +371,7 @@ fn adjustments(text: &str) -> Adjustments {
     a
 }
 
-// Model-only feature normalization. The displayed DPS panel remains intact.
+// Model-only normalization. Never apply it to the trade site's item properties.
 pub(super) fn derived(text: &str, names: &[String], values: &mut [Option<f64>]) {
     if text.len() > 128 * 1024 || text.contains('\0') {
         return;
@@ -349,9 +380,11 @@ pub(super) fn derived(text: &str, names: &[String], values: &mut [Option<f64>]) 
     let Some(group) = category(&text) else { return };
     let a = adjustments(&text);
     let quality = 1. + property(&text, "Quality:").unwrap_or_default() / 100.;
-    let scale = (100. + a.defence) / (100. + a.defence + a.defence_rune) / quality;
     let Some(stats) = defences(&text) else { return };
-    let [ar, ev, es] = stats.map(|v| v * scale);
+    let [ar, ev, es]: [f64; 3] = std::array::from_fn(|i| {
+        let local = 100. + a.defence[i];
+        stats[i] * (local / (local + a.defence_rune[i])) / quality
+    });
     let block = property(&text, "Block Chance:")
         .or_else(|| property(&text, "Chance to Block:"))
         .or_else(|| property(&text, "Block:"));
@@ -362,8 +395,11 @@ pub(super) fn derived(text: &str, names: &[String], values: &mut [Option<f64>]) 
         .filter(|w| w.split_known);
     let dps = weapon.as_ref().map(|w| {
         let mut by_type = [w.physical, w.fire, w.cold, w.lightning, w.chaos];
-        by_type[0] /= quality * (1. + a.physical_rune / 100.);
-        for (v, flat) in by_type.iter_mut().zip(a.flat_runes) {
+        // Flat physical runes are scaled by quality and total local % increased physical.
+        let phys_total = 1. + (a.physical_local + a.physical_rune) / 100.;
+        let phys_base = (by_type[0] / quality / phys_total - a.flat_runes[0] * w.aps).max(0.);
+        by_type[0] = phys_base * (1. + a.physical_local / 100.);
+        for (v, flat) in by_type[1..].iter_mut().zip(&a.flat_runes[1..]) {
             *v = (*v - flat * w.aps).max(0.);
         }
         by_type
@@ -488,6 +524,37 @@ mod tests {
         }
         assert!(segment("Item Class: Rings\nRarity: Unique\nEmberwake\nRuby Ring").is_none());
     }
+    #[test]
+    fn note_text_cannot_change_routing_or_normalized_inputs() {
+        let base = item(
+            "Body Armours",
+            "Iron Cuirass",
+            "Armour: 1440\nQuality: +20%",
+        );
+        for note in [
+            "Note: ~price 120 exalted",
+            "~price 120 exalted",
+            "~b/o 120 exalted",
+        ] {
+            let raw = format!("{base}\n--------\n{note}\nEnergy Shield: 45\nSockets: S S S\nGrants Skill: Level 19 Blink\n50% increased Armour (rune)");
+            assert_eq!(segment(&raw).as_deref(), Some("body_armour_ar_only"));
+            assert_eq!(
+                read(&raw, &["ar_norm", "extra_sockets", "skill_value"]),
+                [Some(1200.), Some(0.), None]
+            );
+        }
+        assert!(segment(&format!("{base}\nUnidentified (Tier 3)")).is_none());
+    }
+
+    #[test]
+    fn hybrid_defence_does_not_apply_armour_scaling_to_energy_shield() {
+        let chest = item("Body Armours", "Test Base",
+            "Armour: 210\nEnergy Shield: 110\n--------\n100% increased Armour\n10% increased Armour, Evasion and Energy Shield (rune)");
+        let values = read(&chest, &["ar_norm", "es_norm"]);
+        assert!((values[0].unwrap() - 200.).abs() < 1e-8);
+        assert!((values[1].unwrap() - 100.).abs() < 1e-8);
+    }
+
     #[test]
     fn defence_removes_quality_and_only_the_rune_share() {
         let chest=item("Body Armours","Paragon Cuirass",

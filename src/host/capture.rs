@@ -1,9 +1,9 @@
-//! Each explicit price or DPS shortcut owns at most one game clipboard read.
+//! Each explicit price shortcut owns at most one game clipboard read.
 use std::time::{Duration, Instant};
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(super) enum Route {
-    Price(bool),
-    Weapon,
+    Price,
+    LockedPrice,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -33,7 +33,7 @@ impl ReleaseGate {
         if alt == 0 {
             return Some(route);
         }
-        if route != Route::Price(false) {
+        if route == Route::LockedPrice {
             self.0 = Some(Waiting {
                 target,
                 held_alt: alt,
@@ -118,45 +118,42 @@ mod tests {
         };
         let mut gate = ReleaseGate::default();
         let now = Instant::now();
-        assert_eq!(
-            gate.begin(Route::Price(false), t, 0, now),
-            Some(Route::Price(false))
-        );
+        assert_eq!(gate.begin(Route::Price, t, 0, now), Some(Route::Price));
+        assert_eq!(gate.begin(Route::Price, t, 1, now), None);
         assert!(!gate.pending());
-        for route in [Route::Price(true), Route::Weapon] {
-            for held in [1, 2, 3] {
-                assert_eq!(gate.begin(route, t, held, now), None);
-                assert!(gate.pending());
-                assert_eq!(gate.observe(t, held, now), None);
-                if held == 3 {
-                    assert_eq!(gate.observe(t, 2, now), None);
-                }
-                assert_eq!(gate.observe(t, 0, now), Some(route));
-                assert_eq!(gate.observe(t, 0, now), None);
-                assert_eq!(gate.begin(route, t, 0, now), Some(route));
+        let route = Route::LockedPrice;
+        for held in [1, 2, 3] {
+            assert_eq!(gate.begin(route, t, held, now), None);
+            assert!(gate.pending());
+            assert_eq!(gate.observe(t, held, now), None);
+            if held == 3 {
+                assert_eq!(gate.observe(t, 2, now), None);
             }
-            for (sample, alt, ms) in [
-                (Target { game: 17, ..t }, 0, 10),
-                (
-                    Target {
-                        cursor: (-100, 300),
-                        ..t
-                    },
-                    1,
-                    10,
-                ),
-                (Target { sequence: 42, ..t }, 0, 20),
-                (t, 2, 20),
-                (t, 0, 1200),
-            ] {
-                gate.begin(route, t, 1, now);
-                assert_eq!(
-                    gate.observe(sample, alt, now + Duration::from_millis(ms)),
-                    None
-                );
-                assert!(!gate.pending());
-                assert_eq!(gate.observe(t, 0, now), None);
-            }
+            assert_eq!(gate.observe(t, 0, now), Some(route));
+            assert_eq!(gate.observe(t, 0, now), None);
+            assert_eq!(gate.begin(route, t, 0, now), Some(route));
+        }
+        for (sample, alt, ms) in [
+            (Target { game: 17, ..t }, 0, 10),
+            (
+                Target {
+                    cursor: (-100, 300),
+                    ..t
+                },
+                1,
+                10,
+            ),
+            (Target { sequence: 42, ..t }, 0, 20),
+            (t, 2, 20),
+            (t, 0, 1200),
+        ] {
+            gate.begin(route, t, 1, now);
+            assert_eq!(
+                gate.observe(sample, alt, now + Duration::from_millis(ms)),
+                None
+            );
+            assert!(!gate.pending());
+            assert_eq!(gate.observe(t, 0, now), None);
         }
     }
     #[test]
@@ -170,7 +167,7 @@ mod tests {
     #[test]
     fn one_result_per_press_after_busy_clipboard() {
         let now = Instant::now();
-        for route in [Route::Price(false), Route::Price(true), Route::Weapon] {
+        for route in [Route::Price, Route::LockedPrice] {
             let mut c = Capture::default();
             c.request(17, u32::MAX, route, Some("previous".into()), now);
             assert!(!c.ready(17, u32::MAX, now));
@@ -188,7 +185,7 @@ mod tests {
         let now = Instant::now();
         for (origin, ms) in [(0, 0), (4, 0), (1, 700)] {
             let mut c = Capture::default();
-            c.request(1, 10, Route::Price(false), None, now);
+            c.request(1, 10, Route::Price, None, now);
             assert!(!c.ready(origin, 11, now + Duration::from_millis(ms)));
             assert!(!c.busy());
             assert!(c.finish(STONE).is_none());
@@ -198,7 +195,7 @@ mod tests {
     fn non_item_text_consumes_the_request() {
         let mut c = Capture::default();
         let now = Instant::now();
-        c.request(1, 1, Route::Weapon, None, now);
+        c.request(1, 1, Route::LockedPrice, None, now);
         assert!(c.ready(1, 2, now));
         assert!(c.finish("chat").is_none());
         assert!(!c.ready(1, 3, now));

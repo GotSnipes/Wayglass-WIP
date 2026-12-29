@@ -122,6 +122,34 @@ mod tests {
     use super::*;
     const BASE: [i32; 10] = [1000, 0, 0, 75, 50, 0, -20, 0, 0, 0];
     #[test]
+    fn imported_available_pools_drive_local_survival_without_reusing_pob_outputs() {
+        let xml = r#"<PathOfBuilding2>
+        <Build className="Ranger" level="70">
+           <PlayerStat stat="Life" value="3000"/>
+           <PlayerStat stat="LifeUnreserved" value="1000"/>
+           <PlayerStat stat="EnergyShield" value="900"/>
+           <PlayerStat stat="EnergyShieldRecoveryCap" value="400"/>
+           <PlayerStat stat="Armour" value="0"/>
+           <PlayerStat stat="FireResist" value="75"/>
+           <PlayerStat stat="ColdResist" value="50"/>
+           <PlayerStat stat="LightningResist" value="0"/>
+           <PlayerStat stat="ChaosResist" value="0"/>
+           <PlayerStat stat="PhysicalDamageReduction" value="80"/>
+           <PlayerStat stat="TotalEHP" value="8000"/>
+           <PlayerStat stat="PhysicalMaximumHitTaken" value="7200"/>
+        </Build>
+        <Tree><Spec treeVersion="1_0" nodes="36478"/></Tree>
+        </PathOfBuilding2>"#;
+        let r = crate::passives::import(xml).unwrap();
+        let stats = r.defence.unwrap();
+        assert_eq!(r.pob.max_hits[0], Some(7200.));
+        assert_eq!(r.pob.ehp, Some(8000.));
+        assert_eq!(max_hit(&stats, 0), 1399);
+        assert_eq!(max_hit(&stats, 1), 5599);
+        assert_eq!(max_hit(&stats, 4), 1199);
+    }
+
+    #[test]
     fn strict_lethal_boundary_and_resistance_limits() {
         assert_eq!(
             [0, 1, 2, 3, 4].map(|k| max_hit(&BASE, k)),

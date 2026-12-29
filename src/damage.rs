@@ -1,4 +1,4 @@
-//! Character damage as exported. Weapon-only tooltip arithmetic lives in weapon.rs.
+//! Character damage as reported by the saved PoB2 export.
 use super::*;
 use character::{fitted_name, forge};
 use pob::Snapshot;
@@ -240,39 +240,6 @@ mod tests {
         assert_eq!(value(1234567.8), "1,234,568");
         assert_eq!(value(0.017), "<0.1");
     }
-    #[test]
-    fn build_damage_returns_to_the_same_weapon_only() {
-        let mut a = App::new(true);
-        a.profile.review = Some(passives::Review::default());
-        a.check_item("Item Class: Bows\nRarity: Rare\nBright Arc\nShortbow\n--------\nPhysical Damage: 22-40\nAttacks per Second: 1.20\n--------\nItem Level: 45");
-        a.change(Page::Weapon);
-        let mut c = Canvas::new(488, 658, 1.).unwrap();
-        a.render(&mut c);
-        assert!(a
-            .actions
-            .iter()
-            .any(|(_, act)| *act == Act::Page(Page::Damage)));
-        a.act(Act::Page(Page::Damage));
-        assert!(a.locked);
-        for page in [Page::Damage, Page::Defence, Page::Gear] {
-            a.act(Act::Page(page));
-            a.render(&mut c);
-            assert!(a
-                .actions
-                .iter()
-                .any(|(_, act)| *act == Act::Page(Page::Weapon)));
-        }
-        a.act(Act::Page(Page::Weapon));
-        assert_eq!(a.page, Page::Weapon);
-        a.act(Act::Page(Page::Damage));
-        a.set_candidate("");
-        a.render(&mut c);
-        assert!(!a
-            .actions
-            .iter()
-            .any(|(_, act)| *act == Act::Page(Page::Weapon)));
-    }
-
     #[test]
     fn damage_actions_long_skills_and_empty_reports_at_multiple_scales() {
         let mut app = App::new(true);

@@ -1,6 +1,24 @@
-# Wayglass 2.0.6 player guide
+# Wayglass 2.0.12 player guide
 
 Extract the Windows ZIP and run **Wayglass.exe**. Right-click the icon in the Windows notification area, choose **Settings and league**, enter the exact league name and press **Enter**. Left-click the tray icon to open **Stash regex**. Choose **Exit Wayglass** from the right-click menu to quit.
+
+## What changed
+
+Press **Ctrl+F → Value** on an exchange item to compare three currencies. Try **Ctrl+F → Compare** on equipment to see which rolls would change. Use **←** in the header to return one view. Each shortcut starts a fresh history. [Read the changelog](CHANGELOG.md) for shortcut changes since 2.0.6.
+
+## Choose an edition
+
+**Standard** includes local rare-item estimates, **View matches** in your browser and hourly currency returns. **Live Listings** adds current asking prices inside Price Check. Choose Standard if you prefer to avoid direct requests to the trade website’s undocumented search and fetch endpoints. Both editions use the same local profile. Exit Wayglass before switching editions.
+
+In Live Listings, press **Ctrl+F** on identified rare equipment or a supported magic or unique item. Choose **Live prices**. The panel shows up to ten asks, three at a time. Use the arrows or wheel to browse the same results. **Refresh** runs one search with your current filters. Nothing polls in the background.
+
+The first two accepted refreshes have no extra delay beyond the normal two-second spacing and any server limits. Wait 15 seconds for the third, 30 for the fourth and 60 for each further refresh. The sequence resets after two minutes without an accepted refresh. Longer server waits take priority.
+
+[Exiled Exchange 2](https://kvan7.github.io/Exiled-Exchange-2/faq) and [Windhover](https://github.com/Hawkeye2303/Windhover) also offer in-app price checks. We found no public confirmation of written permission for those checks. Private agreements may exist. We found [reports of rate limiting](https://github.com/Kvan7/Exiled-Exchange-2/issues/1001) and no verified account ban solely for a routine manual Exiled Exchange 2 lookup in the reports reviewed. That evidence is too limited to estimate account risk.
+
+[GGG’s developer policy](https://www.pathofexile.com/developer/docs#available-resources) prohibits reverse engineering undocumented endpoints. Its [Terms of Use, section 7](https://www.pathofexile.com/legal/terms-of-use-and-privacy-policy) restrict website data extraction and reverse engineering without prior written approval. Wayglass has no such approval. Manual requests and cooldowns reduce traffic. They cannot guarantee account safety.
+
+See the [listing example](docs/Listings.png) and [trade guide](TRADE.md#live-listings) for details.
 
 ## Optional currency artwork
 
@@ -10,41 +28,53 @@ Gold is an item symbol only. The exchange calculator accepts Exalted, Chaos and 
 
 ## Your first check
 
-1. With Path of Exile 2 in front, hover an item with English text and press **Ctrl+D**. The check uses a single tooltip copy and can replace the clipboard contents.
+1. With Path of Exile 2 in front, hover an item with English text and press **Ctrl+F**. The check uses a single tooltip copy and can replace the clipboard contents.
 2. Select the modifiers that matter. Click a minimum or maximum to edit it and press **Enter** or **Tab** to save. Scroll to see more filters.
-3. **Estimated price** uses the median of ten similar items in the bundled Conquerors of Wraeclast sample. The range covers the middle half. Other leagues or weak matches show an unavailable message. For supported exchange items, **Ctrl+D** requests the last complete hour of aggregate trading data.
+3. **Estimated price** uses the median of ten similar items in the bundled Conquerors of Wraeclast sample. The range covers the middle half. Other leagues or weak matches show an unavailable message. For supported exchange items, **Ctrl+F** requests the last complete hour of aggregate trading data.
 4. Choose **View matches** to open the official trade site with your league, category or base, and selected filters. Review current listings there. Editing trade filters leaves the estimate based on the original tooltip.
 
 **Last price check** restores the last successful item and its filters after an unreadable item or a Waystone check. Check the item name before opening trade.
 
-**Ctrl+D → Compare** keeps your chosen pin state, including when switching rings. Read for as long as you like. An unpinned panel closes only after the pointer stays outside its 96-pixel margin for 2.5 seconds. The margin scales with your display. Moving back resets the countdown. A switch to another app hides the panel and returning to the game restores it. After switching back, move near the panel to re-enable pointer dismissal. Click a field to resume editing.
+**Ctrl+F → Compare** keeps your chosen pin state, including when switching rings. Read for as long as you like. An unpinned price or comparison panel waits for you to enter it first. It closes only after the pointer stays outside its 96-pixel margin for 2.5 seconds. The margin scales with your display. Moving back resets the countdown. A switch to another app hides the panel and returning to the game restores it. After switching back, move into the panel to re-enable pointer dismissal. Click a field to resume editing.
 
-Use **Ctrl+Alt+D** or click the pin to keep a check open wherever the pointer goes. Some actions such as editing a filter or saving a snapshot pin the panel automatically. Click the pin again to allow automatic dismissal. Drag the title bar to move a panel. **Esc** cancels an edit or closes the panel. Hover a tray panel first.
+Use **Ctrl+Alt+F** or click the pin to keep a check open wherever the pointer goes. Some actions such as editing a filter or saving a snapshot pin the panel automatically. Click the pin again to allow automatic dismissal. Drag the title bar to move a panel. **Esc** backs out of a picker, cancels an edit or closes the panel. Hover a tray panel first.
 
 | Shortcut | Action |
 | --- | --- |
-| **Ctrl+D** | Inspect the hovered item. An identified Waystone opens a compact card. |
-| **Ctrl+Alt+D** | Pin the item check. |
+| **Ctrl+F** | Inspect the hovered item. An identified Waystone opens a compact card. |
+| **Ctrl+Alt+F** | Pin the item check. |
 | **F6** | Open pinned Waystone details from the card. Press again to close. |
 | **F7** | Open similar Waystones on the official trade site from a card or its details. |
-| **Ctrl+Alt+W** | Show weapon DPS before character and skill effects. |
 | **Ctrl+Alt+G** | With inventory open, review gear, damage and defences. |
 | **Ctrl+Alt+T** | With the passive tree open, review passives or plan a route. |
-| **Ctrl+Alt+A** | Scan the revealed Well of Souls choices once. |
+| **Ctrl+Alt+E** | Scan the revealed Well of Souls choices once. |
 | **Ctrl+Alt+Space** | Open **Settings and league**. |
 
-For **Ctrl+Alt+D** and **Ctrl+Alt+W**, keep the pointer still over the item and release **Alt** within 1.2 seconds. Moving first cancels the check. Use **Ctrl+Alt+F8** for passives only when Wayglass offers it after a shortcut conflict. If Windows blocks both passive shortcuts, right-click the tray icon and choose **Passive tree report** to read the saved build without placing markers. Normal **Ctrl+C** and **Shift+Space** stay free.
+With the game in focus and a Waystone card or its details visible, tap **F6** or **F7** without modifiers. Release the key before pressing it again. These shortcuts are active only in that Waystone view.
+
+For **Ctrl+Alt+F**, keep the pointer still over the item and release **Alt** within 1.2 seconds. Moving first cancels the check. Use **Ctrl+Alt+F8** for passives only when Wayglass offers it after a shortcut conflict. If Windows blocks both passive shortcuts, right-click the tray icon and choose **Passive tree report** to read the saved build without placing markers. Normal **Ctrl+C** and **Shift+Space** stay free.
+
+## Compare a stack or check an order
+
+[Example with 20 Orbs of Augmentation](docs/Exchange.png)
+
+1. Hover a supported exchange item, press **Ctrl+F** and choose **Value**. Currency Exchange starts with the checked item and stack size. A pasted order opens **Calculator** instead. Choose **Exchange** to see stack returns.
+2. Enter a full English name under **Item to exchange** and press **Enter**. Set **Quantity** to 1–1,000,000 whole items. Clear the name and press **Enter** to restore the original item and quantity. A fresh **Ctrl+F** also resets the exchange fields, even on the same item.
+3. Compare **Per item** and **Est. return** in Exalted, Chaos and Divine. **Direct** uses trades in that pair. **Converted** estimates through another currency. **Already held** means you started with that currency. **Best direct** highlights the strongest comparable return in Exalted during the last complete UTC hour. Check current offers before trading.
+4. The status shows elapsed seconds. You can use **Calculator** while waiting. The panel stops waiting after 30 seconds. Use **Calculator** for manual rates or retry with **Hourly rates** after the cooldown. Temporary network errors can be cached for a minute.
+
+**Calculator** keeps the original order separate from your exchange preview. Enter the total for the whole lot and choose its currency. Choose **Exchange** to return to stack returns or **‹ Price check** to return to the inspected item.
 
 ## Items and Waystones
 
-- **Value** divides the whole order price by the number of items. Enter your own rates in Exalted per Chaos and Exalted per Divine or choose **Hourly rates** for the previous complete UTC hour. Once all prices convert to Exalted, the pasted list sorts by cost per item. See [price formats and examples](TRADE.md#paste-prices).
+- **Calculator** divides the whole order price by the number of items. Enter your own rates in Exalted per Chaos and Exalted per Divine or choose **Hourly rates** for the previous complete UTC hour. Once all prices convert to Exalted, the pasted list sorts by cost per item. See [price formats and examples](TRADE.md#paste-prices).
 - **Waystone details** show rewards and risk. Right-click the tray icon and choose **Waystone searches** to return to the last Waystone. **Similar**, **All mods** and **Same tier** open different searches on the official trade site. Review dangerous modifiers before running a map.
-- **Stash regex** builds a search string. Choose **Use latest** or enter your own thresholds. Select **Copy regex** and paste the result into the stash search box.
-- **Corruption** starts with the small camera at the top left of Price Check. Click it once before corrupting the identified item. Press **Esc**, corrupt the item yourself, then hover it and press **Ctrl+D**. A matching item with a new corruption opens the comparison once. **Saved** reopens the comparison and **Clear snapshot** returns to prices. If its name or rarity changed, choose **Saved** and verify both items yourself. One snapshot stays in memory until cleared or Wayglass exits.
+- **Stash regex** builds a search string. Choose **Use latest** or enter your own thresholds. The preview and character count update as you type. Keep the draft within 250 characters. Press **Enter**, then select **Copy regex** and paste the result into the stash search box.
+- **Corruption** starts with the small camera at the top left of Price Check. Click it once before corrupting the identified item. Press **Esc**, corrupt the item yourself, then hover it and press **Ctrl+F**. A matching item with a new corruption opens the comparison once. **Saved** reopens the comparison and **Clear snapshot** returns to prices. If its name or rarity changed, choose **Saved** and verify both items yourself. One snapshot stays in memory until cleared or Wayglass exits.
 
 ## Check the Well of Souls
 
-Reveal the choices, move the pointer off the text and press **Ctrl+Alt+A**. English Windows OCR reads one local image of the visible game area. Verify the wording and numbers. Clicks pass through to the game. A click, **Esc**, switching away or another shortcut dismisses the badges. Rescan after a reroll.
+Reveal the choices, move the pointer off the text and press **Ctrl+Alt+E**. English Windows OCR reads one local image of the visible game area. Verify the wording and numbers. Clicks pass through to the game. A click, **Esc**, switching away or another shortcut dismisses the badges. Rescan after a reroll.
 
 A brass marker shows a single clear roll’s position in its range. A **?** marks an uncertain reading or several possible ranges. Fixed, ambiguous and multi-roll choices have no position marker. A higher number can be worse.
 
@@ -58,19 +88,23 @@ Without English OCR, use **Ctrl+Alt+Space → Abyss**. Search by item and effect
 
 Wayglass keeps the last imported build review across restarts. A new import replaces it, resets manual defence edits and clears the gear plan.
 
-### Skill damage and weapon DPS
+### Saved skill damage
 
-After importing, open **Settings and league → Character → Damage** or choose **Build damage** in **Weapon DPS** (**Ctrl+Alt+W**). The damage tab shows the skill figures saved by PoB2 for that build and its combat settings. **Full DPS** already includes the contributions PoB2 counted. If you see **No damage values saved**, select your main skill in PoB2, include the desired groups in Full DPS, then export and import again.
+After importing, open **Settings and league → Character → Damage**. The damage tab shows the skill figures saved by PoB2 for that build and its combat settings. **Full DPS** already includes the contributions PoB2 counted. If you see **No damage values saved**, select your main skill in PoB2, include the desired groups in Full DPS, then export and import again.
 
-**Weapon DPS** uses the hovered weapon’s attack speed and average hit. Hovering a replacement or planning a swap leaves the imported skill numbers unchanged. Equip the item in PoB2 to test its effect on your build.
+Hovering a replacement or planning a swap leaves the imported skill numbers unchanged. Equip the item in PoB2 to test its effect on your build.
 
 ### Compare and plan swaps
 
-After importing your build, hover the replacement in game, press **Ctrl+D** and choose **Compare**. If the tooltip says **Unidentified**, identify the item in game first. You don’t need a price estimate or a trade search.
+After importing your build, hover the replacement in game, press **Ctrl+F** and choose **Compare**. If the tooltip says **Unidentified**, identify the item in game first. You don’t need a price estimate or a trade search.
 
-**Last checked** is the item under your pointer when you pressed **Ctrl+D**. **PoB2 equipped** is the matching item from your last PoB2 import. For a ring, select the ring slot you’d replace. **Change** shows the difference in direct resistance bonuses in percentage points. Open **Defences** to review your build, then choose **‹ Result** to return to the comparison.
+**Last checked** is the item you inspected with **Ctrl+F**. **PoB2 equipped** is from the active set in your last import. Select the ring slot or weapon hand you want to replace when several match. **Item stat** shows rolls specific to the item, such as physical damage ranges and attack speed on a bow, charm slots on a belt or Spirit on an amulet. Scroll to see more. **Change** is the new value minus the old value. **New** and **Lost** identify modifiers on just one item. A dash can mean a property was unavailable. Reimport older builds if properties are missing.
 
-Choose **Plan swap** for each replacement. Reusing a slot replaces its planned item. Open **Settings and league → Character → Plan** (or **Gear plan**) to review the combined changes. **Last item** reopens the comparison for the last item checked with **Ctrl+D**. **Last price** returns to Price Check.
+Choose **Resistances** for direct resistance changes and estimated losses after spare resistance. Use **Item stats** to return. Open **Defences** to review the build, then choose **‹ Result** to return to the comparison.
+
+To compare two weapons without an import, check the first weapon with **Ctrl+F → Compare → Set reference**. Check the second with **Ctrl+F → Compare**. **Clear ref.** restores the equipped comparison. A successful import or exit also clears the saved reference. A different weapon type can appear as **Preview only**. Check both hands in PoB2 before switching types. Item comparisons show weapon properties and modifiers. They do not calculate skill DPS.
+
+Choose **Plan swap** for each replacement. Reusing a slot replaces its planned item. Open **Settings and league → Character → Plan** (or **Gear plan**) to review the combined changes. **Compare** reopens the comparison for the last item checked with **Ctrl+F**. **Last price** returns to Price Check.
 
 When available, **Over cap now** shows the spare resistance in your PoB2 import. **Effective loss** shows the estimated drop for one swap. The plan’s **Loss** uses that spare once per resistance across all swaps. For example, losing 12 points of fire resistance with 8 above cap costs 4 points. This assumes unchanged caps and scaling. **Check** or **Check PoB2** flags an uncertain effect.
 
@@ -94,7 +128,7 @@ Open the passive tree in PoE2. If you need to locate a passive, use the game’s
 
 Each rescan shows a numbered result at the top of the panel. If Wayglass can’t match the view, zoom out until several allocated branches are visible and move any large tooltip away. Click **Map** under **Rings paused**, or **Open planning map** under **Tree not recognised**, to start immediately using your imported tree. **Use saved tree** opens the review.
 
-- **Notables** toggles teal rings on allocated landmarks. Red suggests an unused bonus, amber invites review and **Spare stats** shows optional attribute choices. Check both weapon sets and shared requirements before refunding points.
+- **Notables** toggles teal rings on allocated landmarks. Red suggests an unused bonus, amber invites review and **Spare stats** shows optional attribute choices. At most 90 rings appear on screen at once; the panel notes when some are omitted. Check both weapon sets and shared requirements before refunding points.
 - In **Report**, scroll past the findings for the small-passive count. If the report requests fresh checks, import a new PoB2 export once. **Path only** means a point with a potentially unused bonus may connect other allocations. Keep the link while checking any proposed detour.
 
 ### Measure or plan a route
@@ -103,13 +137,13 @@ Each rescan shows a numbered result at the top of the panel. If Wayglass can’t
 2. Click **Plan +** to keep that route as the first leg. Move onto the tree and wait for the **crosshair**. **Only click on the game tree while the crosshair is visible.** Click the next node, then another. Each stop updates the counter. Scrolling or switching windows ends picking. If the crosshair disappears, choose **Pick nodes** again or use **Map**. Right-click or press **Done** or **Esc** once to finish picking and keep the plan.
 3. **Chain** continues from the last stop. **Branch** starts from the closest point on your imported build or planned path. Use **Pick nodes** to resume. To choose a different starting point, select **Clear** then **Pick start**, or use **Plan route** before hovering anything. **My build** starts from your allocated passives.
 4. To move the game view, finish picking first. Pan or zoom, press **Ctrl+Alt+T**, then choose **Pick nodes**. The plan survives a missed scan while this panel stays open.
-5. Use the arrows by the destination to review each leg. **Steps** lists its path. **Undo last** removes the newest stop. Closing the overlay, resizing the game window or importing a build clears the temporary plan. Wayglass treats **P** in the game as closing the tree, even in a game text field.
+5. Use the arrows by the destination to review each leg. **Steps** lists its path; on legs with reused steps, **already allocated** / **owned** counts only imported nodes on that path, excluding its start, any chosen detached start and earlier planned legs. **Undo last** removes the newest stop. Closing the overlay, resizing the game window or importing a build clears the temporary plan. Wayglass treats **P** in the game as closing the tree, even in a game text field.
 
 ### Plan without a screen match
 
-Choose **Map** in the route panel or **Open planning map** if detection fails. Drag to pan, scroll or use **−** and **+** to zoom, and select **Centre** to return to your build. Click a starting node or choose **My build**, then click as many destinations as you need, up to 64. The map uses your imported build and shares the route with the compact panel. **‹ Route** returns to that panel.
+With a supported imported tree, you can plan on the saved map without a scan. A screen match is needed to place rings or pick nodes on the game screen. Choose **Map** in the route panel or **Open planning map** if detection fails. Drag to pan, scroll or use **−** and **+** to zoom, and choose **Focus** to centre the selected route leg, start or measured target at your current zoom. Without a target, **Centre** returns to your build. Click a starting node or choose **My build**, then click as many destinations as you need, up to 64. The map uses your imported build and shares the route with the compact panel. **‹ Route** returns to that panel.
 
-**Steps** and **travel** describe the selected segment. **Plan +N** is the whole route’s cost in distinct new points. A manually chosen start is assumed available. Pick **My build** for a plan connected to your character. A branch can reuse earlier points at no extra cost.
+Use **‹** and **›** on the map to focus the previous or next leg without changing zoom. The selected-leg counter and **travel** describe the same leg on the map and in the compact panel. Reopening a plan or rescanning the same build keeps the selected leg and zoom. **Plan +N** is the whole route’s cost in distinct new points. A manually chosen start is assumed available. Pick **My build** for a plan connected to your character. A branch can reuse earlier points at no extra cost.
 
 Wayglass draws a preview and never allocates points for you. Use click planning only while the Wayglass crosshair is visible. Outside picking mode, clicks on the tree go to PoE2. Ascendancies, jewel jumps and special allocation rules can change what’s reachable.
 

@@ -1,4 +1,4 @@
-# Wayglass 2.0.6 calculations
+# Wayglass 2.0.12 calculations
 
 ## Reading an English Waystone
 
@@ -28,7 +28,17 @@ Wayglass reads visible English properties and modifiers and finds similar items 
 
 ## Value calculations
 
-**Value** is an order calculator. It divides the total price by the number of items. For example, 12 Chaos for eight items costs 1.5 Chaos each. A valid copied stack supplies the starting count. An item without a stack line starts at one. A pasted price such as `~price 10/4 exalted` supplies a total of 10 and a lot size of 4. A plain price starts at one item. If the stack text is unclear, enter a quantity from 1 to 1,000,000.
+### Currency Exchange
+
+For each **Direct** market, Wayglass divides the currency traded by the number of input items traded in that pair. If 200 items traded for 50 Chaos, the hourly average is 0.25 Chaos each. A stack of 20 returns an estimated 5 Chaos. The row shows 200 items traded regardless of your quantity. This count measures completed trades and says nothing about current stock.
+
+**Converted** fills a missing pair using an available reference price and same-hour rates. **Already held** values the input currency at one of itself. A dash means no usable price. Only direct markets compete for **Best direct**. Wayglass needs at least two and an Exalted equivalent for every direct stack return. The leader must beat the runner-up by more than 0.1% and display a different amount. A rate of 0.25 Chaos each can also appear as 4 items for 1 Chaos.
+
+The preview accepts 1–1,000,000 whole items. Changing its name or quantity leaves the original order intact. Returning to **Calculator** can fill blank rates from the checked item’s hourly data while preserving rates you typed. Elapsed time includes the wait for the lookup to start. After 30 seconds without a reply, retry manually or use the calculator.
+
+### Calculator
+
+**Calculator** checks the original order. It divides the total price by the number of items. For example, 12 Chaos for eight items costs 1.5 Chaos each. A valid copied stack supplies the starting count. An item without a stack line starts at one. A pasted price such as `~price 10/4 exalted` supplies a total of 10 and a lot size of 4. A plain price starts at one item. If the stack text is unclear, enter a quantity from 1 to 1,000,000.
 
 Both optional exchange rates use Exalted as the common unit. Multiply a price in Chaos or Divine by the Exalted value of one unit of that currency. Divide the result by the Exalted value of one unit of the target currency. Exalted itself has a factor of 1. For example, at 150 Exalted per Divine and 10 Exalted per Chaos, 0.4 Divine equals 60 Exalted or 6 Chaos.
 
@@ -36,12 +46,12 @@ Enter your own rates or choose **Hourly rates** to load [GGG’s hourly Currency
 
 Wayglass converts the whole order before dividing by the count. **≈** marks rounding for display. Pasted prices sort by unit cost when every row converts to Exalted. Otherwise the rows keep their original order. See the [trade guide](TRADE.md) for examples.
 
-### Interpreting the optional hourly comparison
+### Hourly comparison in Calculator
 
 - For supported [exchange items](data/trade/exchange.tsv), Wayglass uses the direct Exalted, Chaos or Divine pair with the most units of that item traded. It divides the currency amount by the item count. Each reference currency has a value of one in its own units.
 - **Volume** counts units of that item traded across all pairs for the selected league and hour. This can include trades outside the three reference currencies. Activity alone cannot establish a comparable price. A missing comparison does not imply zero trades.
 - **Within 1%** means the entered unit price differs from the hourly reference by less than 1%. Differences of 1% or more appear as percentages above or below the reference. These numbers describe historical exchange trades. A seller can ask a different price.
-- The timestamp marks the start of the last complete UTC hour. Wayglass reuses that hour’s data in memory. A successful **Hourly rates** lookup replaces both rates. Editing a rate clears the hourly item comparison. Downloaded rates expire at the next UTC hour. Choose **Hourly rates** again to refresh. Manual values survive the hour change.
+- The timestamp marks the start of the last complete UTC hour. Wayglass reuses that hour’s data in memory. In **Calculator**, a successful **Hourly rates** lookup replaces both rates. Editing a rate clears the hourly item comparison. Downloaded rates expire at the next UTC hour. Choose **Hourly rates** again to refresh. Manual values survive the hour change.
 
 ## Imported PoB2 damage
 
@@ -56,10 +66,6 @@ After **Import PoB2**, open **Damage** (or **DPS** in the compact layout) to see
 | Minion DPS | The selected minion’s combined DPS, or its hit DPS when the combined field is absent. |
 
 Wayglass keeps up to 12 of the largest exported contributions, including separate skill parts. PoB2 already multiplied each value by the displayed count. For example, a row labelled **3x** already covers all three. Adding these rows, the minion figure or the selected skill to Full DPS can count damage twice. Missing, conflicting or non-finite numbers stay unavailable. Older saved reviews may need a fresh import.
-
-## Weapon DPS
-
-**Ctrl+Alt+W** reads the weapon tooltip independently of the saved build. For each displayed damage range, Wayglass averages the minimum and maximum, then multiplies by attacks per second. Local bonuses reflected in these figures count once. An unlabelled elemental range contributes to the total without assigning it to a specific element. The estimate excludes critical strikes, reloads, enemy defences and bonuses from your character and skills.
 
 ## Maximum hit
 
@@ -98,7 +104,7 @@ Red marks identify likely unused bonuses. Amber marks invite review. Green means
 
 ## Resistance changes
 
-Hover the candidate item, press **Ctrl+D** and choose **Compare**. Import a fresh PoB2 code after changing gear or weapon sets. **Equipped** uses the last imported active set. **New item** uses the current tooltip. An in-game change alone cannot update the saved set. Choose the ring to replace when several are equipped. Weapons and off-hand items require a matching recognized base category. Missing slots have no comparison.
+Hover the candidate item, press **Ctrl+F** and choose **Compare**. Import a fresh PoB2 code after changing gear or weapon sets. **Equipped** uses the last imported active set. **New item** uses the current tooltip. An in-game change alone cannot update the saved set. Choose the ring to replace when several are equipped. Wayglass checks each category against equipped gear in the active set, including individual ring slots and matching hands. A different weapon type can be previewed without planning a swap or projecting a build loss. Off-hand equipment requires a matching category. Missing slots have no equipped comparison. For two weapon tooltips, use **Set reference** on the first weapon and check the second. **Clear ref.** restores the imported baseline. A successful reimport also clears the reference. Comparison does not support flasks, charms or jewels.
 
 **Change** is the new item's direct modifier total minus the equipped item's total, in percentage points. Wayglass counts each supported implicit, rune and explicit roll once. Dual bonuses count for both listed types. All elemental resistance applies to Fire, Cold and Lightning. Chaos stays separate. Negative rolls reduce the total.
 
@@ -128,7 +134,7 @@ The camera button keeps the displayed fields of one identified item in memory. U
 
 ## Abyss ranges
 
-At the Well of Souls, **Ctrl+Alt+A** runs one local Windows text recognition scan on the visible game area. It requires English recognition and clear, revealed text. The badges use the wording and numbers read from that single view. Overlapping tooltips, wrapping and display scale can cause missed or misread choices. Check each value before selecting. The display does not track changes continuously. Press the shortcut again after a reroll or use **Ctrl+Alt+Space → Abyss** to search manually.
+At the Well of Souls, **Ctrl+Alt+E** runs one local Windows text recognition scan on the visible game area. It requires English recognition and clear, revealed text. The badges use the wording and numbers read from that single view. Overlapping tooltips, wrapping and display scale can cause missed or misread choices. Check each value before selecting. The display does not track changes continuously. Press the shortcut again after a reroll or use **Ctrl+Alt+Space → Abyss** to search manually.
 
 The Well scan compares visible text and numbers with supported Abyss modifiers and [1,397 ordinary equipment and jewel tier variants](data/trade/well.tsv) grouped into 420 stat lines. Matching text alone cannot confirm the item base, item level or exact tier. A **?** marks a corrected or uncertain reading or multiple matching ranges. A position marker requires a single clear range with one variable roll. Fixed effects and choices with more than one variable roll have no single position.
 
@@ -138,13 +144,13 @@ The manual [Abyss catalogue](data/trade/abyss.tsv) contains 466 desecrated modif
 
 For a roll of 14 in a range of 10–18, the position is (14 − 10) ÷ (18 − 10), or 50% from the low end. This measures distance between the bounds. It gives no probability or judgement of the effect’s value. An **Outside range** warning calls for checking the original text and scaling.
 
-**Inputs and privacy.** The plan, corruption comparison and Abyss search run locally. They use the saved PoB2 review where needed, English item text from a manual check and the words you type. The Well shortcut also reads visible choice text on demand. These tools never read game files, equip gear or spend currency. Exiting clears the plan, remembered item and current search. **Ctrl+D** prepares local filters. **View matches** opens the [trade search](TRADE.md) in your browser.
+**Inputs and privacy.** The plan, corruption comparison and Abyss search run locally. They use the saved PoB2 review where needed, English item text from a manual check and the words you type. The Well shortcut also reads visible choice text on demand. These tools never read game files, equip gear or spend currency. Exiting clears the plan, remembered item and current search. **Ctrl+F** prepares local filters. **View matches** opens the [trade search](TRADE.md) in your browser.
 
 ## Passive markers and surplus
 
 Open the passive tree and press **Ctrl+Alt+T**. Use **Ctrl+Alt+F8** only if Wayglass reports that alternate binding. Each **Rescan** waits for the mouse button to come up and the original game window to be active, then samples one visible frame. The numbered heading reports the outcome. Wayglass matches bright node patterns against the imported main-tree positions. If it finds no geometric fit, a second pass looks for nodes surrounded by bright links in that same frame. Ambiguous matches leave the rings off. It discards the pixels and keeps only coordinates. No game files or game memory are read.
 
-A reliable match requires at least nine well-separated matches across the tree. Tooltips, high zoom, missing allocated branches and outdated imports can prevent a fit. After moving the tree, zoom out enough to see several allocated branches and rescan. An uncertain view leaves the rings off and the saved report available. Rescanning in the same open window keeps your route and resets picking. Up to 90 visible rings are drawn with the selected segment first.
+A reliable match requires at least nine well-separated matches across the tree. Tooltips, high zoom, missing allocated branches and outdated imports can prevent a fit. After moving the tree, zoom out enough to see several allocated branches and rescan. An uncertain view leaves the rings off and the saved report available. Rescanning in the same open window keeps your route and resets picking. Up to 90 visible rings are drawn (warnings before landmarks, or the selected route segment first); when more qualify, the overlay reports the omission.
 
 Red rings identify likely unused bonuses. Amber rings invite review. Teal rings identify allocated notables and keystones that can help check placement. **Notables** toggles these landmarks. They start enabled when there are no flagged nodes or the only flags are spare attribute choices. **Spare stats** separately toggles the optional amber travel choices. A warning takes precedence if a landmark shares its position.
 
@@ -172,7 +178,7 @@ For example, three travel nodes, two small passives and the target notable cost 
 
 **My build** begins at the closest owned node and defaults to **Branch**. **Pick start** treats your first click as a free origin and defaults to **Chain**. Each chain segment takes a shortest ordinary route from the previous stop. Branches may begin at any point already owned or planned. On ties, routes favour fewer attribute choices. Order matters. The result minimises each segment when added and does not optimise all stops together.
 
-The selected segment shows every link traversed, including reused steps. **Plan +N** counts each distinct new node once across the full plan, excluding the chosen start and imported allocations. A route beginning at an unowned node omits the cost to connect your build to that start. **Undo last** removes the last stop even when you’re reviewing an earlier segment.
+Both the compact panel and **Map** report step and **travel** counts for the selected segment, which shows every link traversed including reused steps. **Steps** also notes how many steps on that path are already allocated in your imported build, excluding the leg’s start, any detached start and nodes added only by earlier legs. **Plan +N** counts each distinct new node once across the full plan, excluding the chosen start and imported allocations. A route beginning at an unowned node omits the cost to connect your build to that start. **Undo last** removes the last stop even when you’re reviewing an earlier segment.
 
 The [bundled trees](data/passives/README.md) cover PoB2 versions 1.0 and 0.5. Routes follow ordinary main-tree connections. They exclude class starts, mastery artwork, ascendancy paths and isolated nodes. Class-dependent passives may show their default names. Special allocation rules from jewels or anointments can change a route. Check your remaining points and assess the bonuses on the way. Wayglass leaves the actual allocations to you.
 

@@ -1,9 +1,18 @@
 use super::*;
 use std::ptr::null;
+use windows_sys::Win32::Graphics::Dwm::{
+    DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_DONOTROUND,
+};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::SystemServices::MK_LBUTTON;
 fn key(v: u16) -> bool {
     unsafe { GetAsyncKeyState(v as i32) < 0 }
+}
+fn waystone_modifier() -> bool {
+    [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN]
+        .into_iter()
+        .any(key)
 }
 fn cursor() -> POINT {
     unsafe {
@@ -34,7 +43,7 @@ fn should_dismiss(locked: bool, card: bool, entered: bool, away: Duration) -> bo
             entered && away >= Duration::from_millis(2500)
         }
 }
-// Ctrl+D places a check just off the item. The tooltip, the gap and
+// Ctrl+F places a check just off the item. The tooltip, the gap and
 // the target panel form one reading area, including on scaled monitors.
 fn in_reading_margin(p: POINT, b: &RECT, scale: f64) -> bool {
     let px = (96. * scale).round() as i32;
@@ -77,13 +86,35 @@ impl App {
             );
             if self.hwnd.is_null() {
                 host::quit();
+                return;
+            }
+            // The frame is painted to all four client edges. Windows 11 otherwise
+            // masks its corners and adds a second one-pixel system outline.
+            // Older Windows versions ignore these two optional preferences.
+            for (attribute, value) in [
+                (DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND as u32),
+                (DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE),
+            ] {
+                let _hr = DwmSetWindowAttribute(
+                    self.hwnd,
+                    attribute as u32,
+                    std::ptr::from_ref(&value).cast(),
+                    size_of_val(&value) as u32,
+                );
+                #[cfg(test)]
+                if self.test {
+                    eprintln!("Overlay frame set {attribute}: result={_hr}");
+                }
             }
         }
     }
     pub fn show(&mut self, page: Page, lock: bool, game: bool) {
+        if !self.test && page == Page::Card {
+            host::waystone_keys(false);
+        }
+        self.history.clear();
         self.well.clear();
         self.return_to_swap = false;
-        self.return_to_weapon = false;
         if self.hwnd.is_null() {
             return;
         }
@@ -133,7 +164,9 @@ impl App {
             if fg != self.hwnd && !switching_hud {
                 self.origin = if game && !self.test {
                     host::foreground_game()
-                        .or_else(|| (self.hud.rect.2 > 0 && self.origin == fg).then_some(fg))
+                        .or_else(|| {
+                            (self.hud.rect.2 > 0 && !self.origin.is_null()).then_some(self.origin)
+                        })
                         .unwrap_or(null_mut())
                 } else {
                     fg
@@ -160,13 +193,7 @@ impl App {
             }
             Page::Card => (px(15), px(15)),
             Page::Stone if game => (px(30 + 428 * self.pct / 125), px(280)),
-            Page::Check
-            | Page::Weapon
-            | Page::Swap
-            | Page::Value
-            | Page::Abyss
-            | Page::Craft
-            | Page::Plan => {
+            Page::Check | Page::Swap | Page::Value | Page::Abyss | Page::Craft | Page::Plan => {
                 if p.x + wid + px(14) <= r.right {
                     (-px(12), px(110))
                 } else {
@@ -178,6 +205,7 @@ impl App {
         let (x, y) = place(p, r, wid, hei, dx, dy);
         self.paint = Canvas::new(wid, hei, self.scale);
         self.visible = true;
+        self.sync_waystone_keys();
         self.draw();
         unsafe {
             let mut style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
@@ -217,6 +245,10 @@ impl App {
         }
     }
     pub fn hide(&mut self) {
+        if !self.test {
+            host::waystone_keys(false);
+        }
+        self.history.clear();
         self.well.clear();
         if !self.test {
             zoom::watch(self.hwnd, false);
@@ -247,6 +279,18 @@ impl App {
         }
         self.paint = None;
     }
+    // The foreground game and a focused overlay deliver Escape differently.
+    // Both paths consume just the innermost layer for each key press.
+    fn escape_panel(&mut self) {
+        if self.end_pick() {
+            self.draw();
+        } else if self.editor.take().is_some() {
+            self.restore_game_focus();
+            self.draw();
+        } else {
+            self.hide();
+        }
+    }
     fn reading_item(&self) -> bool {
         self.attached
             && self.hud.rect.2 == 0
@@ -257,7 +301,6 @@ impl App {
                     | Page::Value
                     | Page::Craft
                     | Page::Plan
-                    | Page::Weapon
                     | Page::Damage
                     | Page::Gear
                     | Page::Defence
@@ -278,7 +321,8 @@ impl App {
             self.origin = fg;
         }
         let away = fg.is_null() || (fg != self.hwnd && fg != self.origin);
-        let returning = std::mem::replace(&mut self.lost_focus, away) && !away;
+        let prev_lost = std::mem::replace(&mut self.lost_focus, away);
+        let returning = prev_lost && !away;
         if away {
             self.outside = None;
             if !fg.is_null() && !self.paused {
@@ -320,7 +364,8 @@ impl App {
                     if self.editor.is_some() {
                         self.note = "Click the field to resume editing.".into();
                     }
-                    self.draw();
+                    // poll_frame_prices repaints after polling this frame,
+                    // including replies consumed while the panel was hidden.
                     zoom::watch(
                         self.hwnd,
                         self.hud.tree && matches!(self.page, Page::Tree | Page::Inspect),
@@ -339,7 +384,9 @@ impl App {
         let card = self.page == Page::Card;
         let inside = p.x >= b.left && p.x < b.right && p.y >= b.top && p.y < b.bottom;
         if inside || (!card && in_reading_margin(p, b, self.scale)) {
-            self.entered = true;
+            // Ctrl+F opens beside the pointer, inside the margin. Only a visit
+            // to the panel itself should arm dismissal after the pointer leaves.
+            self.entered |= inside;
             self.outside = None;
             return false;
         }
@@ -356,16 +403,50 @@ impl App {
         now: Instant,
         poll: impl FnOnce(&mut Self) -> bool,
     ) -> Option<bool> {
-        // Polling consumes the only notification. Keep a completed result
-        // queued during a focus bounce until we can draw it in this frame.
-        if self.pause_for_focus(fg, now) {
+        // Focus gates input and visibility, not exchange deadlines or worker
+        // replies. A NULL foreground can persist with the panel still visible.
+        let suspended = self.paused;
+        let away = self.pause_for_focus(fg, now);
+        let changed = poll(self);
+        if away {
+            if changed && self.visible && !self.paused {
+                self.draw();
+            }
             return None;
         }
-        let changed = poll(self);
         if changed && self.page == Page::Check && !self.entered {
             self.outside = None;
         }
-        Some(changed)
+        // A reply may have been consumed on any previous suspended tick.
+        // Always present current state on the first frame after restoring.
+        Some(changed || suspended)
+    }
+    fn accepts_waystone_key(&self) -> bool {
+        self.visible
+            && !self.paused
+            && !self.preview
+            && self.attached
+            && self.last.is_some()
+            && matches!(self.page, Page::Card | Page::Stone)
+    }
+    pub(super) fn sync_waystone_keys(&self) -> [bool; 2] {
+        if self.test {
+            [false; 2]
+        } else {
+            host::waystone_keys(self.accepts_waystone_key())
+        }
+    }
+    pub(super) fn waystone_key(&mut self, index: usize) {
+        if !self.accepts_waystone_key() || index > 1 {
+            return;
+        }
+        self.held[index] = true;
+        match (index, self.page) {
+            (0, Page::Card) => self.show(Page::Stone, true, true),
+            (0, Page::Stone) => self.hide(),
+            (1, _) => self.act(Act::Trade(0)),
+            _ => {}
+        }
     }
     pub fn tick(&mut self) {
         self.well.tick(self.hwnd);
@@ -418,32 +499,16 @@ impl App {
         let down = [0, 1, 2].map(|i| keys[i] && !self.held[i]);
         self.held = keys;
         if down[2] && (self.attached || inside || fg == self.hwnd) {
-            if self.end_pick() {
-                self.draw()
-            } else if self.editor.take().is_some() {
-                self.restore_game_focus();
-                self.draw()
-            } else {
-                self.hide()
-            }
+            self.escape_panel();
             return;
         }
         let card = self.page == Page::Card;
-        if !self.preview
-            && self.attached
-            && self.last.is_some()
-            && (card || self.page == Page::Stone)
-        {
-            if down[0] {
-                if card {
-                    self.show(Page::Stone, true, true)
-                } else {
-                    self.hide()
-                }
-                return;
-            }
-            if down[1] {
-                self.act(Act::Trade(0));
+        let registered = self.sync_waystone_keys();
+        if self.accepts_waystone_key() && fg == self.origin && !waystone_modifier() {
+            // Poll only when registration failed. Consuming both paths
+            // would immediately close the panel after a single tap.
+            if let Some(i) = (0..2).find(|&i| down[i] && !registered[i]) {
+                self.waystone_key(i);
                 return;
             }
         }
@@ -474,9 +539,44 @@ impl App {
             }
         }
     }
+    fn client_point(&self, x: i32, y: i32) -> (i32, i32) {
+        // Canvas::rect rounds both edges. Find the last logical edge already
+        // painted at this pixel, including coincident edges below 100% DPI.
+        let scale = self.scale.max(0.4);
+        let logical = |pixel: i32| {
+            let mut n = (f64::from(pixel) / scale).floor() as i32;
+            while let Some(next) = n.checked_add(1) {
+                if (f64::from(next) * scale).round() > f64::from(pixel) {
+                    break;
+                }
+                n = next;
+            }
+            n
+        };
+        (logical(x), logical(y))
+    }
     fn point(&self, l: LPARAM) -> (i32, i32) {
-        let val = |n: i16| (n as f64 / self.scale).floor() as i32;
-        (val(l as i16), val((l >> 16) as i16))
+        self.client_point(l as i16 as i32, (l >> 16) as i16 as i32)
+    }
+    fn wheel_at(&mut self, p: (i32, i32), delta: i32) {
+        // A focused edit can receive wheel messages intended for the game.
+        // Never use a previous hover location for an out-of-panel event.
+        let (w, h) = self.size();
+        if delta == 0 || !hit((0, 0, w, h), p) {
+            return;
+        }
+        self.hover = p;
+        if !matches!(self.page, Page::Check | Page::Swap) {
+            self.locked = true;
+        }
+        self.lost_focus = false;
+        self.outside = None;
+        if self.map_open() {
+            self.map_zoom(Some(p), delta.signum());
+        } else {
+            self.scroll(-delta.signum());
+        }
+        self.draw();
     }
     fn target(&self, p: (i32, i32)) -> Act {
         self.actions
@@ -510,14 +610,15 @@ impl App {
     pub(crate) fn pressed(&mut self, p: (i32, i32)) -> bool {
         let initial_page = self.page;
         let now = Instant::now();
-        if matches!(self.page, Page::Swap | Page::Inspect)
+        if matches!(self.page, Page::Check | Page::Swap | Page::Inspect)
             && self.transition_press.take().is_some_and(|(at, t)| {
                 now.saturating_duration_since(t) < Duration::from_millis(350)
                     && p.0.abs_diff(at.0) <= 5
                     && p.1.abs_diff(at.1) <= 5
             })
         {
-            // The next screen can put Clear directly under Plan +, or a slot under Compare.
+            // A second press can hit Clear under Plan +, a slot under
+            // Compare, or Defaults under the return-to-prices button.
             return false;
         }
         self.hover = p;
@@ -559,7 +660,12 @@ impl App {
             (Page::Check, Act::Page(Page::Swap))
                 | (
                     Page::Swap,
-                    Act::SwapSlot(_) | Act::ReturnPrice | Act::Scroll(_)
+                    Act::SwapSlot(_)
+                        | Act::SwapMode
+                        | Act::WeaponRef
+                        | Act::ReturnPrice
+                        | Act::Previous
+                        | Act::Scroll(_)
                 )
         );
         if !compare_nav && !matches!(a, Act::Pin | Act::Close | Act::Noop) {
@@ -592,6 +698,8 @@ impl App {
         }
         if self.visible {
             if (self.page == Page::Swap && initial_page == Page::Check)
+                || (a == Act::WeaponRef && self.using_reference())
+                || (self.page == Page::Check && a == Act::ReturnPrice)
                 || (self.page == Page::Inspect
                     && matches!(
                         a,
@@ -611,6 +719,38 @@ impl App {
             self.draw()
         }
         self.visible && !matches!(a, Act::Noop | Act::Drag | Act::Scale)
+    }
+    // Item-stat rows show details on hover without being clickable. Match
+    // roll_panel's row pitch so motion within one row needs no extra paints.
+    fn roll_at(&self, p: (i32, i32)) -> Option<i32> {
+        if self.page != Page::Swap || self.swap_resists {
+            return None;
+        }
+        let count = self
+            .comparisons
+            .as_ref()
+            .ok()?
+            .get(self.swap_slot)?
+            .rolls
+            .len();
+        let pitch = match count {
+            0..=4 => 50,
+            5 => 46,
+            6 => 39,
+            _ => 34,
+        };
+        hit((19, 251, 450, pitch * count.min(7) as i32), p).then(|| (p.1 - 251) / pitch)
+    }
+    fn pointer_leave(&mut self) {
+        let unhighlight = self.map_leave() || self.roll_at(self.hover).is_some();
+        if self.sliding || self.moving.is_some() {
+            return;
+        }
+        self.hover = (-1, -1);
+        if self.hot != Act::Noop || unhighlight {
+            self.hot = Act::Noop;
+            self.draw();
+        }
     }
     fn motion(&mut self, p: (i32, i32)) {
         if let Some((dx, dy)) = self.moving {
@@ -632,9 +772,13 @@ impl App {
             return;
         }
         let hot = self.target(p);
-        let refresh = self.map_motion(p) || hot != self.hot || self.sliding;
+        let roll = self.roll_at(p);
+        let refresh = self.map_motion(p)
+            || hot != self.hot
+            || self.sliding
+            || roll != self.roll_at(self.hover);
         if self.hot == Act::Noop
-            && (hot != Act::Noop || (self.map_open() && refresh))
+            && (hot != Act::Noop || (refresh && (self.map_open() || roll.is_some())))
             && !self.hwnd.is_null()
         {
             unsafe {
@@ -679,6 +823,9 @@ impl App {
             } else if let Some(c) = char::from_u32(ch).filter(|c| !c.is_control()) {
                 let ok = match e.field {
                     Field::Abyss => c.is_alphanumeric() || " '%+-,./’".contains(c),
+                    // Exchange names can contain parentheses and colons.
+                    // Keep typed names and counts intact until Enter/Tab.
+                    Field::ExchangeItem | Field::ExchangeCount => true,
                     // Commit validates the whole entry. Dropping a character here
                     // could change a price, a stat or the destination league.
                     _ => true,
@@ -861,10 +1008,7 @@ unsafe extern "system" fn procedure(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> 
                     if ScreenToClient(h, &mut p) == 0 {
                         return false;
                     }
-                    let hit = a.target((
-                        (p.x as f64 / a.scale).floor() as i32,
-                        (p.y as f64 / a.scale).floor() as i32,
-                    ));
+                    let hit = a.target(a.client_point(p.x, p.y));
                     matches!(
                         hit,
                         Act::Path(
@@ -920,23 +1064,9 @@ unsafe extern "system" fn procedure(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> 
                             y: (l >> 16) as i16 as i32,
                         };
                         if ScreenToClient(h, &mut point) != 0 {
-                            a.hover = (
-                                (point.x as f64 / a.scale).floor() as i32,
-                                (point.y as f64 / a.scale).floor() as i32,
-                            );
+                            let p = a.client_point(point.x, point.y);
+                            a.wheel_at(p, (w >> 16) as i16 as i32);
                         }
-                        if !matches!(a.page, Page::Check | Page::Swap) {
-                            a.locked = true;
-                        }
-                        a.lost_focus = false;
-                        a.outside = None;
-                        let amount = ((w >> 16) as i16 as i32).signum();
-                        if a.map_open() {
-                            a.map_zoom(Some(a.hover), amount);
-                        } else {
-                            a.scroll(-amount);
-                        }
-                        a.draw()
                     }
                     WM_MOUSEMOVE => {
                         if w & MK_LBUTTON as usize == 0 && a.map_open() {
@@ -944,14 +1074,7 @@ unsafe extern "system" fn procedure(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> 
                         }
                         a.motion(a.point(l))
                     }
-                    LEAVE => {
-                        let unhighlight = a.map_leave();
-                        if !a.sliding && a.moving.is_none() && (a.hot != Act::Noop || unhighlight) {
-                            a.hot = Act::Noop;
-                            a.hover = (-1, -1);
-                            a.draw()
-                        }
-                    }
+                    LEAVE => a.pointer_leave(),
                     WM_LBUTTONDOWN => present = a.pressed(a.point(l)),
                     WM_LBUTTONUP => {
                         a.map_release(a.point(l));
@@ -964,16 +1087,17 @@ unsafe extern "system" fn procedure(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> 
                     }
                     WM_CAPTURECHANGED => a.release(),
                     WM_CHAR => a.typed(w as u32),
+                    WM_KEYDOWN
+                        if (w == VK_F6 as usize || w == VK_F7 as usize)
+                            && (l & (1 << 30)) == 0
+                            && GetForegroundWindow() == h
+                            && !waystone_modifier() =>
+                    {
+                        a.waystone_key(usize::from(w == VK_F7 as usize));
+                    }
                     WM_KEYDOWN if w == VK_ESCAPE as usize && (l & (1 << 30)) == 0 && !a.held[2] => {
                         a.held[2] = true;
-                        if a.end_pick() {
-                            a.draw()
-                        } else if a.editor.take().is_some() {
-                            a.restore_game_focus();
-                            a.draw()
-                        } else {
-                            a.hide()
-                        }
+                        a.escape_panel();
                     }
                     _ => (),
                 }
@@ -1005,6 +1129,24 @@ Sacrificial Regalia
         event(Event::Ready);
         let hwnd = STATE.with_borrow(|s| s.as_ref().unwrap().hwnd);
         assert!(!hwnd.is_null());
+        // Only the corner preference supports readback on the target build.
+        // A successful set of BORDER_COLOR may still return E_INVALIDARG on Get.
+        {
+            let attribute = DWMWA_WINDOW_CORNER_PREFERENCE;
+            let mut value = 0u32;
+            let result = unsafe {
+                windows_sys::Win32::Graphics::Dwm::DwmGetWindowAttribute(
+                    hwnd,
+                    attribute as u32,
+                    std::ptr::from_mut(&mut value).cast(),
+                    size_of::<u32>() as u32,
+                )
+            };
+            eprintln!("Overlay frame attribute {attribute}: result={result}, value={value}");
+            if result >= 0 {
+                assert_eq!(value, DWMWCP_DONOTROUND as u32);
+            }
+        }
         let raw = "Item Class: Body Armours\nRarity: Rare\nCorpse Cloak\nSacrificial Regalia\n--------\nItem Level: 82\n--------\n+88 to maximum Life\n+28% to Fire Resistance";
         let click = |action, expected| {
             let point = STATE.with_borrow_mut(|s| {
@@ -1089,7 +1231,8 @@ Sacrificial Regalia
         click(Act::Page(Page::Defence), Page::Defence);
         let bow = "Item Class: Bows\nRarity: Rare\nOblivion Strike\nRider Bow\n--------\nPhysical Damage: 36-61\nAttacks per Second: 1.20\n--------\nItem Level: 80";
         event(Event::Price(bow.into(), false));
-        click(Act::Page(Page::Weapon), Page::Weapon);
+        click(Act::Page(Page::Value), Page::Value);
+        click(Act::ReturnPrice, Page::Check);
         for page in [Page::Abyss, Page::Stone, Page::Regex, Page::Gear] {
             STATE.with_borrow_mut(|s| s.as_mut().unwrap().show(Page::Setup, true, true));
             click(Act::Page(page), page);
@@ -1171,6 +1314,35 @@ Sacrificial Regalia
         assert_eq!(app.profile.league.len(), 100);
     }
     #[test]
+    fn manual_unpin_rearms_after_margin_at_each_scale() {
+        for scale in [1., 1.25, 1.5, 2.] {
+            let mut app = App::new(true);
+            app.scale = scale;
+            app.page = Page::Check;
+            app.visible = true;
+            app.locked = false;
+            let rect = RECT {
+                left: 0,
+                top: 0,
+                right: 400,
+                bottom: 600,
+            };
+            let near = POINT { x: 420, y: 60 };
+            let far = POINT { x: 700, y: 60 };
+            let t = Instant::now();
+            app.act(Act::Pin);
+            assert!(app.locked);
+            assert!(!app.pointer_left(far, &rect, t));
+            app.act(Act::Pin);
+            assert!(!app.locked && app.entered);
+            assert!(!app.pointer_left(far, &rect, t));
+            assert!(!app.pointer_left(near, &rect, t + Duration::from_secs(2)));
+            assert!(!app.pointer_left(far, &rect, t + Duration::from_secs(3)));
+            assert!(!app.pointer_left(far, &rect, t + Duration::from_millis(5499)));
+            assert!(app.pointer_left(far, &rect, t + Duration::from_millis(5500)));
+        }
+    }
+    #[test]
     fn million_mixed_pointer_and_focus_steps() {
         // Simulate delayed timer ticks, repeated passes over a window edge,
         // focus bounces, real app switches, and very long reading pauses.
@@ -1225,6 +1397,82 @@ Sacrificial Regalia
     }
 
     #[test]
+    fn value_results_repaint_on_null_foreground_and_after_suspension() {
+        let mut a = App::new(true);
+        a.visible = true;
+        a.attached = true;
+        a.origin = HWND_MESSAGE;
+        a.page = Page::Value;
+        a.scale = 1.;
+        a.paint = Canvas::new(488, 658, 1.);
+        a.draw();
+        let pixels = |app: &App| app.paint.as_ref().unwrap().fixture_pixels();
+        let start = pixels(&a);
+        let now = Instant::now();
+        // Inject a completed rate update without opening a network session.
+        let result = a.poll_frame_prices(null_mut(), now, |app| {
+            assert!(app.deal.set_rate(false, "12.5"));
+            true
+        });
+        assert_eq!(result, None); // No pointer or key handling during the bounce.
+        assert!(a.visible && !a.paused);
+        let visible = pixels(&a);
+        assert!(visible != start);
+        assert_eq!(
+            a.poll_frame_prices(HWND_BOTTOM, now, |app| {
+                assert!(app.deal.set_rate(true, "259"));
+                true
+            }),
+            None
+        );
+        assert!(a.paused);
+        assert_eq!(a.deal.rates(), [Some(12.5), Some(259.)]);
+        assert_eq!(a.poll_frame_prices(null_mut(), now, |_| false), None);
+        assert!(a.paused && pixels(&a) == visible);
+        // The worker has no second notification to send on return.
+        assert_eq!(
+            a.poll_frame_prices(HWND_MESSAGE, now, |_| false),
+            Some(true)
+        );
+        assert!(!a.paused);
+        a.draw();
+        assert!(pixels(&a) != visible);
+        assert_eq!(
+            a.poll_frame_prices(HWND_MESSAGE, now, |_| false),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn exchange_edits_keep_full_text_without_live_filtering() {
+        let mut a = App::new(true);
+        a.page = Page::Value;
+        for (field, text) in [
+            (Field::ExchangeItem, "Thaumaturgic Flux (Level 20)"),
+            (Field::ExchangeItem, "Zarokh's Reliquary Key: Temporalis"),
+            (Field::ExchangeItem, "Refined Uul-Netol's Catalyst"),
+            (Field::ExchangeCount, "1.5"),
+        ] {
+            a.scroll = 4;
+            a.editor = Some(Editor {
+                field,
+                text: "old entry".into(),
+                initial: true,
+            });
+            for ch in text.chars() {
+                a.typed(ch as u32);
+            }
+            let editor = a.editor.as_ref().unwrap();
+            assert_eq!(editor.text, text);
+            assert!(!editor.initial);
+            assert_eq!(a.scroll, 4);
+            assert_eq!(a.page, Page::Value);
+            a.escape_panel();
+            assert!(a.editor.is_none());
+        }
+    }
+
+    #[test]
     fn stationary_rare_result_waits_for_a_drawable_frame() {
         let mut app = App::new(true);
         app.attached = true;
@@ -1248,7 +1496,9 @@ Sacrificial Regalia
         // Synthetic handles only. No focus changes, mouse movement or timers.
         assert_eq!(poll(&mut app, HWND_BOTTOM, 0, &mut price), None);
         assert_eq!(poll(&mut app, HWND_BOTTOM, 550, &mut price), None);
-        assert!(matches!(price, estimate::State::Working(_)));
+        // Consume once even while suspended. Resume owes a repaint regardless
+        // of whether any further notifications are available.
+        assert!(matches!(price, estimate::State::Ready(_)));
         assert_eq!(poll(&mut app, HWND_MESSAGE, 575, &mut price), Some(true));
         assert!(matches!(price, estimate::State::Ready(_)));
         assert!(app.visible && app.outside.is_none());

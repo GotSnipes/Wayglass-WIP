@@ -47,8 +47,8 @@ fn private_overlay() {
         check(Page::Regex);
         event(Event::Price(JADE.into(), true));
         check(Page::Check);
-        event(Event::Weapon(SWORD.into()));
-        check(Page::Weapon);
+        event(Event::Price(SWORD.into(), true));
+        check(Page::Check);
         event(Event::Gear);
         check(Page::Gear);
         event(Event::PassiveReport);
@@ -553,6 +553,7 @@ Sapphire Ring
         event(Event::Price("Item Class: Socketable Items\nRarity: Currency\nGreater Body Rune\n--------\nStack Size: 4/20".into(),false));
         press(Page::Check, Act::Page(Page::Value));
         STATE.with_borrow(|s| assert_eq!(s.as_ref().unwrap().deal.input(true), "4"));
+        press(Page::Value, Act::ExchangeMode(false));
         for (qty, txt) in [
             (true, "1.5"),
             (true, "−2"),
@@ -857,20 +858,46 @@ fn stone_text() -> String {
 fn routed_items_clear_previous_details() {
     let mut a = example();
     a.event(Event::Price(SWORD.into(), false));
-    assert!(a.weapon.is_some());
+    assert_eq!(a.item.as_ref().unwrap().base, "Rider Bow");
     assert!(a.item.is_some());
 
     a.event(Event::Price(stone_text(), false));
     assert!(a.last.is_some());
-    assert!(a.item.is_none() && a.weapon.is_none());
+    assert!(a.item.is_none());
 
     a.event(Event::Price(JADE.into(), false));
     assert_eq!(a.item.as_ref().unwrap().base, "Jade Amulet");
 
-    a.event(Event::Weapon(SWORD.into()));
-    assert!(a.weapon.is_some());
+    a.event(Event::Price(SWORD.into(), true));
+    assert_eq!(a.item.as_ref().unwrap().base, "Rider Bow");
     a.event(Event::Price("not an item".to_string(), false));
-    assert!(a.item.is_none() && a.weapon.is_none());
+    assert!(a.item.is_none());
+}
+#[test]
+fn backing_out_of_price_check_commits_the_filter_and_returns_to_setup() {
+    let mut a = example();
+    a.check_item(JADE);
+    a.change(Page::Check);
+    assert_eq!(a.history.len(), 1);
+    let i = a
+        .item
+        .as_ref()
+        .unwrap()
+        .rows
+        .iter()
+        .position(|row| row.numeric)
+        .unwrap();
+    a.act(Act::Edit(Field::Roll(i, false)));
+    let edit = a.editor.as_mut().unwrap();
+    edit.initial = false;
+    edit.text = "8".into();
+    a.act(Act::Previous);
+    assert_eq!(a.page, Page::Setup);
+    assert!(a.history.is_empty() && a.editor.is_none());
+    assert_eq!(
+        a.item.as_ref().unwrap().rows[i].effective(a.strict).0,
+        Some(8.)
+    );
 }
 #[test]
 fn manual_edit_and_reset() {
@@ -922,7 +949,12 @@ fn waystone_preview_height_is_independent_of_last_check() {
         a.rating = false;
         assert_eq!(a.size(), (234, 208));
         a.rating = true;
+        // Opening the current page is intentionally idempotent.
         a.change(Page::Card);
+        assert!(a.preview);
+        a.change(Page::Stone);
+        a.change(Page::Card);
+        assert!(!a.preview);
         assert_eq!(a.size(), (234, height));
     }
 }
@@ -937,7 +969,6 @@ fn panel_actions_are_inside_and_do_not_overlap() {
         Page::Card,
         Page::Stone,
         Page::Check,
-        Page::Weapon,
         Page::Tree,
         Page::Gear,
         Page::Defence,
@@ -1045,7 +1076,7 @@ fn offer_review_failed_price_retains_editable_last_check() {
     let candidate = a.candidate.clone();
 
     a.event(Event::Price("not an item".into(), false));
-    assert!(a.item.is_none() && a.weapon.is_none() && !a.status.is_empty());
+    assert!(a.item.is_none() && !a.status.is_empty());
     a.event(Event::LastCheck);
     assert_eq!(
         a.item.as_ref().map(|v| v.base.as_str()),
@@ -1071,17 +1102,17 @@ fn offer_review_waystone_and_repeated_failures_do_not_displace_last_item() {
     let before = a.search_query();
     for s in [stone_text(), String::new(), stone_text()] {
         a.event(Event::Price(s, false));
-        assert!(a.item.is_none() && a.weapon.is_none());
+        assert!(a.item.is_none());
     }
     assert!(a.last.is_some());
     a.event(Event::LastCheck);
     assert_eq!(a.inspect_text, SWORD);
     assert_eq!(a.search_query(), before);
-    assert!(a.weapon.is_some() && a.last.is_some());
+    assert!(a.item.is_some() && a.last.is_some());
     a.event(Event::Price(JADE.into(), false));
     a.event(Event::LastCheck);
     assert_eq!(a.item.as_ref().unwrap().base, "Jade Amulet");
-    assert!(a.weapon.is_none());
+    assert_eq!(a.inspect_text, JADE);
 }
 
 #[test]
@@ -1231,7 +1262,7 @@ fn private_snapshot_review() {
                 assert_eq!(at((415, 28)), Some(Act::Pin));
                 assert_eq!(at((454, 28)), Some(Act::Close));
                 assert!(a.actions.iter().any(|v| v.1 == Act::Official));
-                assert!(!a.actions.iter().any(|v| v.1 == Act::PastePrices));
+                assert!(a.actions.iter().any(|v| v.1 == Act::PastePrices));
             }
             for &(rect, action) in &a.actions {
                 let (x, y, w, h) = rect;
@@ -1274,3 +1305,5 @@ fn private_snapshot_review() {
     a.preview_estimate();
     draw(&mut a, "Cleared", Act::Remember);
 }
+
+include!("navigation_tests.rs");

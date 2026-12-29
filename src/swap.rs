@@ -12,6 +12,11 @@ pub const ELEMENTS: [&str; 4] = ["Fire", "Cold", "Lightning", "Chaos"];
 #[derive(Clone, Debug)]
 pub struct Comparison {
     pub slot: String,
+    /// Validated category, including class-only armour and jewellery.
+    pub category: &'static str,
+    /// A different weapon type can change which other items remain equipped.
+    pub preview_only: bool,
+    pub rolls: Vec<crate::rolls::Row>,
     pub equipped: String,
     pub candidate: String,
     pub before: [i32; 4],
@@ -41,7 +46,7 @@ pub(super) fn losses<'a>(
 ) -> [Option<Loss>; 4] {
     let mut net = [Some(0i32); 4];
     for item in changes {
-        if !item.stable {
+        if item.preview_only || !item.stable {
             return [None; 4];
         }
         for (i, sum) in net.iter_mut().enumerate() {
@@ -103,6 +108,13 @@ fn hand(category: &str) -> bool {
         )
 }
 
+fn active_hand(g: &Gear) -> Option<&'static str> {
+    match g.slot.as_str() {
+        "Weapon 1" | "Weapon 2" => HANDS.get(g.base.as_str()).copied(),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Slot {
     Single(&'static str),
@@ -115,21 +127,39 @@ impl Slot {
         match self {
             Self::Single(slot) => g.slot == slot,
             Self::Ring => matches!(g.slot.as_str(), "Ring 1" | "Ring 2" | "Ring 3"),
-            Self::Hand(category) => {
-                matches!(g.slot.as_str(), "Weapon 1" | "Weapon 2")
-                    && HANDS.get(g.base.as_str()) == Some(&category)
-            }
+            Self::Hand(category) => active_hand(g) == Some(category),
         }
     }
 }
 
 struct Candidate<'a> {
     slot: Slot,
+    pub category: &'static str,
     name: String,
     body: Vec<&'a str>,
     unusable: bool,
 }
 
+// Price, Compare and Plan must agree about where an item ends, even with
+// a multi-line stash note. Preserve line breaks for paired condition checks.
+pub(crate) fn clean_tooltip(text: &str) -> String {
+    text.trim()
+        .trim_start_matches('\u{feff}')
+        .replace('\u{200b}', "")
+        .replace(['−', '–'], "-")
+        .replace(['\u{a0}', '\u{202f}'], " ")
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .take_while(|line| {
+            let lower = line.to_ascii_lowercase();
+            !lower.starts_with("note:")
+                && !lower.starts_with("~price")
+                && !lower.starts_with("~b/o")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
 fn candidate(copied: &str) -> Result<Candidate<'_>, &'static str> {
     let invalid = "Copy one complete English equipment item.";
     let item = trade::parse(copied).map_err(|_| invalid)?;
@@ -145,6 +175,9 @@ fn candidate(copied: &str) -> Result<Candidate<'_>, &'static str> {
         .lines()
         .map(str::trim)
         .filter(|s| !s.is_empty())
+        .take_while(|line| {
+            !starts_with_any(&line.to_ascii_lowercase(), &["note:", "~price", "~b/o"])
+        })
         .peekable();
     let class = lines.peek().and_then(|s| s.strip_prefix("Item Class: "));
     if class.is_some() {
@@ -169,7 +202,9 @@ fn candidate(copied: &str) -> Result<Candidate<'_>, &'static str> {
             !s.starts_with(['{', '('])
                 && !s.starts_with("Requires ")
                 && (!s.contains(':') || s.starts_with("Bonded:"))
-                && (s.bytes().any(|c| c.is_ascii_digit()) || s.contains("Resistance"))
+                && (s.bytes().any(|c| c.is_ascii_digit())
+                    || s.contains("Resistance")
+                    || *s == "Bow Attacks fire an additional Arrow")
         })
     {
         return Err(invalid);
@@ -202,14 +237,47 @@ fn candidate(copied: &str) -> Result<Candidate<'_>, &'static str> {
     };
     Ok(Candidate {
         slot,
+        category,
         name: trade::display_text(&item.name),
         body,
         unusable,
     })
 }
 
-pub fn supported(copied: &str) -> bool {
-    candidate(copied).is_ok()
+#[cfg(test)]
+fn supported(copied: &str) -> bool {
+    kind(copied).is_some()
+}
+pub fn kind(copied: &str) -> Option<&'static str> {
+    if copied.len() > 128 * 1024 {
+        return None;
+    }
+    candidate(&normalize_clip(copied)).ok().map(|c| c.category)
+}
+fn normalize_clip(text: &str) -> String {
+    text.replace('\u{200b}', "")
+        .replace(['−', '–'], "-")
+        .replace(['\u{a0}', '\u{202f}'], " ")
+}
+pub fn weapon_reference(copied: &str) -> Option<Review> {
+    let parsed = trade::parse(copied).ok()?;
+    let clean = normalize_clip(copied);
+    let item = candidate(&clean).ok()?;
+    if !item.category.starts_with("weapon.")
+        || HANDS.get(parsed.base.as_str()) != Some(&item.category)
+    {
+        return None;
+    }
+    Some(Review {
+        gear: vec![Gear {
+            slot: "Weapon 1".into(),
+            name: item.name,
+            base: parsed.base,
+            lines: item.body.iter().take(100).map(|s| s.to_string()).collect(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    })
 }
 
 const ELEMENTAL: u8 = 0b0111;
@@ -260,24 +328,38 @@ fn direct(line: &str) -> Option<(i32, u8)> {
 }
 
 fn affected(line: &str) -> u8 {
-    // A qualifier can reference another element without modifying it.
-    let line = line
-        .split_once(" resistance")
-        .map_or(line, |(before, _)| before);
-    let mut mask = if line.contains("elemental") {
-        ELEMENTAL
-    } else {
-        0
+    let scan = |s: &str| {
+        let mut mask = if s.contains("elemental") {
+            ELEMENTAL
+        } else {
+            0
+        };
+        for (i, name) in TYPES.iter().enumerate() {
+            if s.contains(name) {
+                mask |= 1 << i;
+            }
+        }
+        if s.contains("all resistance") || s.ends_with(" all") {
+            ALL
+        } else {
+            mask
+        }
     };
-    for (i, name) in TYPES.iter().enumerate() {
-        if line.contains(name) {
-            mask |= 1 << i;
+    let mut head = line;
+    for marker in [" per ", " with a ", " with an ", " for each ", " against "] {
+        if let Some((before, _)) = head.split_once(marker) {
+            head = before;
         }
     }
-    if mask == 0 || line.ends_with(" all") {
+    let mask = scan(head);
+    if mask != 0 {
+        return mask;
+    }
+    let fallback = scan(line);
+    if fallback == 0 {
         ALL
     } else {
-        mask
+        fallback
     }
 }
 
@@ -389,11 +471,13 @@ impl Totals {
                 continue;
             }
             if let Some((amount, mask)) = direct(&line) {
-                if conditional_prefix
-                    || lines
-                        .peek()
-                        .is_some_and(|next| conditional(next) && !next.contains("resistance"))
-                {
+                // A suffix can name a different resistance as the condition.
+                // Consume it here so it does not become a second modifier.
+                // A comma or colon introduces the following roll instead.
+                let suffix = lines
+                    .next_if(|next| conditional(next) && !next.contains([',', ':']))
+                    .is_some();
+                if conditional_prefix || suffix {
                     result.unknown |= mask;
                     continue;
                 }
@@ -426,17 +510,35 @@ fn external_scaling(review: &Review, slot: Slot) -> bool {
 }
 
 pub fn compare(review: &Review, copied: &str) -> Result<Vec<Comparison>, &'static str> {
-    let item = candidate(copied)?;
+    if copied.len() > 128 * 1024 {
+        return Err("Item too long.");
+    }
+    let clean = normalize_clip(copied);
+    let item = candidate(&clean)?;
     let after = Totals::read(item.body.iter().copied());
     let scaled = after.scaling || external_scaling(review, item.slot);
     let mut options = Vec::new();
-    for gear in review.gear.iter().filter(|g| item.slot.matches(g)) {
+    // Prefer exact categories across both hands before considering previews.
+    // A different weapon type is useful for inspecting the two items, but
+    // the resulting off-hand and passive requirements are not known.
+    let preview_only =
+        item.category.starts_with("weapon.") && !review.gear.iter().any(|g| item.slot.matches(g));
+    for gear in review.gear.iter().filter(|g| {
+        if preview_only {
+            active_hand(g).is_some_and(|category| category.starts_with("weapon."))
+        } else {
+            item.slot.matches(g)
+        }
+    }) {
         let before = Totals::read(gear.lines.iter().map(String::as_str));
         let mut notes = Vec::new();
+        if preview_only {
+            notes.push("Different weapon type. Preview only. Check both hands in PoB2.".into());
+        }
         let mut unknown = before.unknown | after.unknown;
         // The import keeps at most 24 lines per item. At that boundary we
         // cannot prove the exported item has no extra lines.
-        if gear.lines.is_empty()
+        if crate::passives::properties_only(&gear.lines)
             || gear.lines.len() >= 24
             || gear.lines.iter().any(|s| s.starts_with("Unidentified"))
         {
@@ -457,6 +559,9 @@ pub fn compare(review: &Review, copied: &str) -> Result<Vec<Comparison>, &'stati
         }
         options.push(Comparison {
             slot: gear.slot.clone(),
+            category: item.category,
+            preview_only,
+            rolls: crate::rolls::compare(item.category, &gear.lines, &item.body),
             equipped: trade::display_text(&gear.name),
             candidate: item.name.clone(),
             before: before.values,
@@ -557,6 +662,9 @@ mod tests {
         let copied = ring("+11% to Cold and Lightning Resistances\n+15% to Fire Resistance");
         let options = compare(&review, &copied).unwrap();
         assert_eq!(options.len(), 3);
+        assert!(options
+            .iter()
+            .all(|s| !s.preview_only && s.category == "accessory.ring"));
         assert_eq!(options[0].slot, "Ring 1");
         assert_eq!(options[0].candidate, "Vortex Star");
         assert_eq!(options[0].equipped, "Old Ruby Ring");
@@ -675,6 +783,28 @@ mod tests {
     }
 
     #[test]
+    fn wrapped_resistance_condition_only_marks_the_affected_types() {
+        let r = Totals::read("+12% to Cold and Lightning Resistances\nper equipped item with a Fire Resistance Modifier\n+9% to Fire Resistance".lines());
+        assert_eq!(r.values, [9, 0, 0, 0]);
+        assert_eq!(r.unknown, 0b0110);
+        let r = Totals::read(
+            "+9% to Fire Resistance\nWhile on Low Life,\n+8% to Cold Resistance".lines(),
+        );
+        assert_eq!(r.values, [9, 0, 0, 0]);
+        assert_eq!(r.unknown, 0b0010);
+    }
+
+    #[test]
+    fn granted_skill_alone_cannot_validate_a_clipped_wand() {
+        let clipped = "Item Class: Wands\nRarity: Rare\nDoom Bite\nWithered Wand\n--------\nGrants Skill: Level 20 Chaos Bolt\n--------\nItem Level: 82";
+        assert_eq!(kind(clipped), None);
+        assert!(weapon_reference(clipped).is_none());
+        let full = format!("{clipped}\n--------\n25% increased Spell Damage");
+        assert_eq!(kind(&full), Some("weapon.wand"));
+        assert!(weapon_reference(&full).is_some());
+    }
+
+    #[test]
     fn clipped_rare_tooltips_do_not_claim_a_zero_roll() {
         let r = snapshot(vec![gear("Ring 1", "Ruby Ring", "+30% to Fire Resistance")]);
         for tail in [
@@ -763,6 +893,8 @@ mod tests {
         let copied = "Item Class: Boots\nRarity: Rare\nYou cannot use this item. Its stats will be ignored\n--------\nMark of Resistance\nNew Type of Boots\n--------\n+8% to Cold Resistance (rune)";
         let row = &compare(&r, copied).unwrap()[0];
         assert_eq!(row.slot, "Boots");
+        assert_eq!(row.category, "armour.boots");
+        assert!(!row.preview_only);
         assert_eq!(row.delta, [0, -12, 0, 0]);
         assert_eq!(row.partial, [false; 4]);
         assert!(row.notes.iter().any(|n| n.contains("unusable")));
@@ -779,12 +911,88 @@ mod tests {
         let rows = compare(&r, copied).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].slot, "Weapon 2");
+        assert_eq!(rows[0].category, "armour.quiver");
+        assert!(!rows[0].preview_only);
         assert_eq!(rows[0].delta, [32, 0, 0, -15]);
         assert!(compare(
             &r,
             "Rarity: Normal\nAegis Buckler\n--------\nItem Level: 70"
         )
         .is_err());
+    }
+
+    #[test]
+    fn exact_weapon_category_takes_priority_in_either_hand() {
+        let mut r = snapshot(vec![
+            gear("Weapon 1", "Acrid Wand", "+8% to Cold Resistance"),
+            gear("Weapon 2", "Chronal Sceptre", "+20% to Fire Resistance"),
+        ]);
+        r.pob.overcap[0] = Some(5.);
+        let copied =
+            "Rarity: Magic\nWrath Sceptre of the Volcano\n--------\n+8% to Fire Resistance";
+        let rows = compare(&r, copied).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].slot, "Weapon 2");
+        assert_eq!(rows[0].category, "weapon.sceptre");
+        assert!(!rows[0].preview_only);
+        assert_eq!(losses(&r, &rows)[0].unwrap().effective, 7);
+
+        r.gear[1] = gear("Weapon 2", "Dueling Wand", "+4% to Cold Resistance");
+        let rows = compare(
+            &r,
+            "Rarity: Normal\nWithered Wand\n--------\nItem Level: 70",
+        )
+        .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows
+            .iter()
+            .all(|s| s.category == "weapon.wand" && !s.preview_only));
+    }
+
+    #[test]
+    fn different_weapon_types_show_raw_rolls_without_character_projection() {
+        let mut r = snapshot(vec![
+            gear("Weapon 2", "Chronal Sceptre", "+9% to Chaos Resistance"),
+            gear("Weapon 1", "Acrid Wand", "+20% to Fire Resistance"),
+            gear("Weapon 1 Swap", "Rider Bow", "+30% to Fire Resistance"),
+        ]);
+        r.pob.overcap = [Some(0.); 4];
+        let copied = "Item Class: Bows\nRarity: Rare\nStorm Song\nRider Bow\n--------\n+8% to Fire Resistance";
+        let rows = compare(&r, copied).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].slot, "Weapon 1");
+        assert_eq!(rows[1].slot, "Weapon 2");
+        assert_eq!(rows[0].delta, [-12, 0, 0, 0]);
+        assert_eq!(rows[1].delta, [8, 0, 0, -9]);
+        for row in &rows {
+            assert_eq!(row.category, "weapon.bow");
+            assert!(row.preview_only);
+            assert!(row.notes.iter().any(|n| n.contains("Preview only")));
+            assert_eq!(losses(&r, [row]), [None; 4]);
+        }
+    }
+
+    #[test]
+    fn weapon_previews_never_substitute_defensive_offhands_quivers_or_unknown_bases() {
+        let copied = "Rarity: Normal\nAlloy Crossbow\n--------\nItem Level: 70";
+        for base in [
+            "Aged Tower Shield",
+            "Aureate Targe",
+            "Aegis Buckler",
+            "Antler Focus",
+            "Blunt Quiver",
+            "Unknown Weapon",
+        ] {
+            let mut r = snapshot(vec![gear("Weapon 2", base, "+8% to Fire Resistance")]);
+            assert!(compare(&r, copied).is_err(), "{base}");
+            r.gear
+                .push(gear("Weapon 1", "Rider Bow", "+5% to Cold Resistance"));
+            let rows = compare(&r, copied).unwrap();
+            assert_eq!(rows.len(), 1, "{base}");
+            assert_eq!(rows[0].slot, "Weapon 1");
+            assert!(rows[0].preview_only);
+            assert_eq!(rows[0].category, "weapon.crossbow");
+        }
     }
 
     #[test]

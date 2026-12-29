@@ -60,12 +60,18 @@ fn number(node: Node<'_, '_>, limit: f64, zero: bool) -> Option<f64> {
 }
 
 fn skill_label(node: Node<'_, '_>) -> Option<String> {
-    let label = node.attribute("stat")?.trim();
-    let part = node.attribute("skillPart").unwrap_or("").trim();
+    // Invisible labels can otherwise occupy every top contribution slot and
+    // displace real skills. Strip clipboard padding before testing emptiness.
+    let padding = |c: char| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{feff}' | '\u{2060}');
+    let label = node.attribute("stat")?.trim_matches(padding);
+    let part = node
+        .attribute("skillPart")
+        .unwrap_or("")
+        .trim_matches(padding);
     let safe = |s: &str| {
         s.len() <= 256
             && !s.chars().any(|c| {
-                c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                c.is_control() || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
             })
     };
     if label.is_empty() || !safe(label) || !safe(part) {
@@ -254,6 +260,15 @@ mod tests {
             <MinionStat stat="CombinedDPS" value="13"/><MinionStat stat="TotalDPS" value="11"/>"#,
         );
         assert_eq!(conflicting.minion_dps, None);
+    }
+
+    #[test]
+    fn invisible_contributions_never_displace_real_skills() {
+        let mut rows = r#"<FullDPSSkill stat="&#x200B;&#xFEFF;" value="999"/>"#.repeat(MAX_SKILLS);
+        rows.push_str(
+            r#"<FullDPSSkill stat="&#x200B;Spark" skillPart="Spark&#x2060;" value="70"/>"#,
+        );
+        assert_eq!(read(&rows).skills, [("Spark".to_string(), 70.)]);
     }
 
     #[test]

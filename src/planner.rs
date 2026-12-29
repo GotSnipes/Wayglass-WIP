@@ -91,10 +91,10 @@ impl Stats {
                 continue;
             }
             let mut line = line.trim_end_matches(" — unscalable value");
-            if let Some((
+            while let Some((
                 raw,
                 "implicit)" | "rune)" | "fractured)" | "desecrated)" | "crafted)" | "enchant)"
-                | "augmented)" | "explicit)",
+                | "augmented)" | "explicit)" | "mutated)" | "soul core)",
             )) = line.rsplit_once(" (")
             {
                 line = raw;
@@ -147,7 +147,10 @@ impl Plan {
         let item = swap::compare(review, raw)?
             .into_iter()
             .find(|fresh| {
-                fresh.slot == selected.slot
+                !fresh.preview_only
+                    && !selected.preview_only
+                    && fresh.category == selected.category
+                    && fresh.slot == selected.slot
                     && fresh.candidate == selected.candidate
                     && fresh.equipped == selected.equipped
                     && fresh.before == selected.before
@@ -155,24 +158,32 @@ impl Plan {
                     && fresh.partial == selected.partial
             })
             .ok_or(stale)?;
+        let cleaned = swap::clean_tooltip(raw);
+        let raw = cleaned.as_str();
         let gear = review
             .gear
             .iter()
             .find(|g| g.slot == item.slot)
             .ok_or(stale)?;
         let mut old = Stats::read(gear.lines.iter().map(String::as_str));
-        if gear.lines.is_empty()
+        if crate::passives::properties_only(&gear.lines)
             || gear.lines.len() >= 24
             || gear.lines.iter().any(|s| s.starts_with("Unidentified"))
         {
             old.flat = [None; 3];
         }
-        let new = Stats::read(
-            raw.lines()
-                .map(str::trim)
-                .skip_while(|s| *s != "--------")
-                .skip(1),
-        );
+        // The warning can share the name block or precede its own divider.
+        // Only skip the item heading, never the first requirements section.
+        let mut lines = raw.lines().peekable();
+        lines.next_if(|s| s.starts_with("Item Class:"));
+        lines.next_if(|s| s.starts_with("Rarity:"));
+        if lines
+            .next_if(|s| s.starts_with("You cannot use this item"))
+            .is_some()
+        {
+            lines.next_if_eq(&"--------");
+        }
+        let new = Stats::read(lines.skip_while(|s| *s != "--------").skip(1));
         let stats = std::array::from_fn(|i| new.flat[i].zip(old.flat[i]).map(|(a, b)| a - b));
         // Replacing the same slot always compares with the imported item.
         self.changes.retain(|change| change.item.slot != item.slot);
@@ -281,6 +292,10 @@ fn delta(value: Option<i32>, units: &str) -> (String, u32) {
 
 impl App {
     pub(super) fn plan_add(&mut self) {
+        if self.using_reference() {
+            self.note = "Clear the weapon reference before planning a swap.".into();
+            return;
+        }
         let current = self
             .comparisons
             .as_ref()
@@ -307,7 +322,7 @@ impl App {
 
     fn plan_hint(&self) -> String {
         let Some(raw) = self.candidate.as_deref() else {
-            return "Hover equipment in game and press Ctrl+D to compare it.".into();
+            return "Hover equipment in game and press Ctrl+F to compare it.".into();
         };
         // The active tooltip can differ from every planned swap. Never label
         // the button with the first plan row or the parked price check.
@@ -325,7 +340,7 @@ impl App {
             });
         match name.filter(|s| !s.is_empty()) {
             Some(name) => format!("Last item  ·  {name}"),
-            None => "Last item compares the equipment you checked with Ctrl+D.".into(),
+            None => "Compare uses the last equipment item checked with Ctrl+F.".into(),
         }
     }
 
@@ -345,7 +360,7 @@ impl App {
             );
             fitted(
                 c,
-                "Import a PoB2 build with equipped items.\n\nHover over a replacement and press Ctrl+D.\nChoose Compare, then Plan swap.",
+                "Import a PoB2 build with equipped items.\n\nHover over a replacement and press Ctrl+F.\nChoose Compare, then Plan swap.",
                 (43, 300, 402, 114),
                 16,
                 FG,
@@ -488,20 +503,20 @@ impl App {
             }
         }
         if offset > 0 {
-            self.btn(c, (19, 499, 44, 27), "‹", false, Act::Scroll(-1));
+            self.btn(c, (19, 499, 72, 27), "‹ Prev", false, Act::Scroll(-1));
         }
         if end < total {
-            self.btn(c, (425, 499, 44, 27), "›", false, Act::Scroll(1));
+            self.btn(c, (397, 499, 72, 27), "Next ›", false, Act::Scroll(1));
         }
         if estimated || self.plan_limit() > 0 {
             fitted(
                 c,
                 if estimated {
-                    "Losses share your PoB2 overcap across all swaps."
+                    "All swaps share your PoB2 overcap."
                 } else {
                     "Scroll to review all slots"
                 },
-                (68, 499, 352, 27),
+                (95, 499, 298, 27),
                 13,
                 DUST,
                 1,
@@ -524,7 +539,7 @@ impl App {
 
         let mut actions = Vec::new();
         if self.candidate.is_some() {
-            actions.push(("Last item", Act::Page(Page::Swap)));
+            actions.push(("Compare", Act::Page(Page::Swap)));
         }
         if (self.item.is_some() && !self.inspect_text.is_empty()) || self.saved_check.is_some() {
             actions.push(("Last price", Act::ReturnPrice));
@@ -745,6 +760,35 @@ mod tests {
     }
 
     #[test]
+    fn blank_lines_do_not_make_conditional_attributes_permanent() {
+        let r = fixture();
+        for mods in [
+            "While on Low Life,\n \n+20 to Strength",
+            "+20 to Strength\n\nwhile on Low Life",
+        ] {
+            let mut p = Plan::default();
+            add(&mut p, &r, &ring("Cinder", mods), 0);
+            assert_eq!(p.net().stats, [None, Some(-6), Some(0)]);
+        }
+    }
+
+    #[test]
+    fn unusable_item_warning_preserves_requirements_with_or_without_separator() {
+        let r = fixture();
+        for separator in ["", "--------\n"] {
+            let mut p = Plan::default();
+            let raw = format!("Item Class: Belts\nRarity: Rare\nYou cannot use this item. Its stats will be ignored\n{separator}Weighted Chain\nHeavy Belt\n--------\nRequirements:\nLevel: 48\nDex: 119\nStr: 90\n--------\n+10 to all Attributes");
+            add(&mut p, &r, &raw, 0);
+            assert_eq!(p.changes[0].needs, [90, 119, 0]);
+            assert_eq!(p.net().stats, [Some(6); 3]);
+            assert_eq!(
+                p.threshold(1, p.net().stats[1], r.attributes[1]).0,
+                "Check 119 to equip"
+            );
+        }
+    }
+
+    #[test]
     fn new_item_cannot_use_its_own_bonus_to_meet_its_requirement() {
         let r = fixture();
         let mut p = Plan::default();
@@ -787,7 +831,7 @@ mod tests {
         app.change(Page::Plan);
         let mut c = Canvas::new(488, 658, 1.).unwrap();
         app.render(&mut c);
-        assert!(app.plan_hint().contains("Ctrl+D"));
+        assert!(app.plan_hint().contains("Ctrl+F"));
         assert!(app.actions.iter().any(|(_, a)| *a == Act::ReturnPrice));
         assert!(!app.actions.iter().any(|(_, a)| *a == Act::Page(Page::Swap)));
         app.act(Act::ReturnPrice);
@@ -807,7 +851,7 @@ mod tests {
         let original = app.profile.encoded().unwrap();
         let mut canvas = Canvas::new(488, 658, 1.0).unwrap();
         app.render(&mut canvas);
-        assert!(app.plan_hint().contains("Ctrl+D"));
+        assert!(app.plan_hint().contains("Ctrl+F"));
         assert!(!app.actions.iter().any(|(_, a)| *a == Act::ReturnPrice));
         assert!(!app.actions.iter().any(|(_, a)| *a == Act::Page(Page::Swap)));
         app.check_item(&ring("Flux", "+20% to Fire Resistance"));

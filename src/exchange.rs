@@ -14,7 +14,7 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard, TryLockError},
     time::{Duration, Instant},
 };
 
@@ -33,6 +33,11 @@ pub struct Quote {
     pub exalted: Option<f64>,
     pub chaos: Option<f64>,
     pub divine: Option<f64>,
+    /// Actual hourly trades (item units, currency units) in Exalted, Chaos,
+    /// Divine order. Identity and untraded pairs never produce a direct row.
+    pub direct: [Option<(u64, u64)>; 3],
+    /// Exalted per unit of each currency in the same hour, when convertible.
+    pub basis: [Option<f64>; 3],
     /// Total units of this item exchanged in all its pairs in the hour.
     pub volume: Option<f64>,
     pub period: String,
@@ -56,6 +61,41 @@ fn lookup(name: &str) -> Option<&'static str> {
 
 pub fn supports(name: &str) -> bool {
     lookup(name).is_some()
+}
+
+/// For typed searches only. Keep pasted item and feed lookups exact.
+pub(super) fn resolve_name(text: &str) -> Option<&'static str> {
+    let query = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    if query.is_empty() {
+        return None;
+    }
+    let names = || {
+        NAMES
+            .lines()
+            .filter_map(|line| line.split_once('\t').map(|(name, _)| name))
+    };
+    if let Some(exact) = names().find(|name| name.eq_ignore_ascii_case(&query)) {
+        return Some(exact);
+    }
+    let singular = query
+        .split_whitespace()
+        .map(|word| match word {
+            "orbs" | "runes" | "omens" | "catalysts" | "shards" | "splinters" | "essences"
+            | "keys" | "idols" | "cores" | "alloys" => &word[..word.len() - 1],
+            _ => word,
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    if let Some(exact) = names().find(|name| name.eq_ignore_ascii_case(&singular)) {
+        return Some(exact);
+    }
+    let mut matches = names().filter(|name| name.to_ascii_lowercase().contains(&singular));
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
 }
 
 #[derive(Deserialize)]
@@ -145,6 +185,8 @@ impl League {
             exalted: price(0),
             chaos: price(1),
             divine: price(2),
+            direct: item.pairs,
+            basis: [Some(1.0), self.convert(1, 0), self.convert(2, 0)],
             volume: Some(item.total as f64),
             period: period.into(),
             source: "GGG exchange".into(),
@@ -263,6 +305,29 @@ impl Entry {
 }
 
 static CACHE: Mutex<Option<Entry>> = Mutex::new(None);
+const CACHE_WAIT: Duration = Duration::from_secs(25);
+const BUSY: &str = "Network error (hourly request busy).";
+
+// Workers only. A stalled HTTP request must not strand other workers.
+fn wait_for_cache(
+    cache: &Mutex<Option<Entry>>,
+    timeout: Duration,
+) -> Result<MutexGuard<'_, Option<Entry>>, String> {
+    let start = Instant::now();
+    loop {
+        match cache.try_lock() {
+            Ok(guard) => return Ok(guard),
+            Err(TryLockError::Poisoned(_)) => return Err(BAD_DATA.into()),
+            Err(TryLockError::WouldBlock) => {
+                let remaining = timeout.saturating_sub(start.elapsed());
+                if remaining.is_zero() {
+                    return Err(BUSY.into());
+                }
+                std::thread::sleep(remaining.min(Duration::from_millis(25)));
+            }
+        }
+    }
+}
 
 /// Only the explicit Check rates button may release a failed request early.
 /// Never wait for an in-flight worker from the UI thread.
@@ -283,17 +348,35 @@ fn load(league: &str) -> Cached {
     if !valid_league(league) {
         return Err("Choose a trade league first.".into());
     }
-    let mut cache = CACHE.lock().map_err(|_| BAD_DATA)?;
-    let hour = last_hour(Utc::now().timestamp());
-    if let Some(entry) = cache.as_ref() {
-        if hour == entry.hour {
-            return entry.result.clone();
-        }
+    load_cached(
+        &CACHE,
+        || last_hour(Utc::now().timestamp()),
+        |hour| {
+            http::get(hour)
+                .and_then(|body| Snapshot::parse(hour, &body))
+                .map(Arc::new)
+        },
+    )
+}
+
+// Only workers call this. Keep the lock through the fetch so an overlapping
+// Price Check and Value request share the result, including a cached 429.
+// The UI's explicit retry uses try_lock and never waits on this worker.
+fn load_cached(
+    cache: &Mutex<Option<Entry>>,
+    current: impl Fn() -> i64,
+    fetch: impl FnOnce(i64) -> Cached,
+) -> Cached {
+    let hour = current();
+    let mut cache = wait_for_cache(cache, CACHE_WAIT)?;
+    if current() != hour {
+        return Err(STALE.into());
     }
-    let result = http::get(hour)
-        .and_then(|body| Snapshot::parse(hour, &body))
-        .map(Arc::new);
-    if hour != last_hour(Utc::now().timestamp()) {
+    if let Some(entry) = cache.as_ref().filter(|e| e.hour == hour) {
+        return entry.result.clone();
+    }
+    let result = fetch(hour);
+    if current() != hour {
         return Err(STALE.into());
     }
     *cache = Some(Entry::new(hour, result.clone(), Instant::now()));
@@ -310,7 +393,7 @@ pub fn quote(league: &str, name: &str) -> Result<Quote, String> {
 /// cached item statistics. Never initiate another request from this path.
 pub(super) fn cached_item(league: &str, name: &str, request_hour: i64) -> Result<Quote, String> {
     let id = lookup(name).ok_or("Item is outside the exchange catalogue.")?;
-    let cache = CACHE.lock().map_err(|_| BAD_DATA)?;
+    let cache = wait_for_cache(&CACHE, CACHE_WAIT)?;
     let entry = cache
         .as_ref()
         .filter(|e| e.hour.div_euclid(HOUR) + 1 == request_hour)
@@ -319,9 +402,18 @@ pub(super) fn cached_item(league: &str, name: &str, request_hour: i64) -> Result
     snapshot.league(league)?.quote(id, &snapshot.period)
 }
 
-pub fn rates(league: &str) -> Result<Rates, String> {
+// A manual order can need both a reference price and cross rates. Pin the
+// same snapshot for both, even if the hour turns while the UI is waiting.
+pub fn order(
+    league: &str,
+    name: Option<&str>,
+) -> Result<(Result<Rates, String>, Option<Result<Quote, String>>), String> {
     let snapshot = load(league)?;
-    snapshot.league(league)?.rates(&snapshot.period)
+    let book = snapshot.league(league)?;
+    let quote = name
+        .and_then(lookup)
+        .map(|id| book.quote(id, &snapshot.period));
+    Ok((book.rates(&snapshot.period), quote))
 }
 
 #[cfg(test)]
@@ -343,6 +435,49 @@ mod tests {
     fn sample(rows: Vec<Value>) -> Snapshot {
         let doc = json!({"next_change_id": START + HOUR, "markets":rows}).to_string();
         Snapshot::parse(START, &doc).unwrap()
+    }
+
+    #[test]
+    fn busy_worker_times_out_without_mutating_the_cache() {
+        let cache = Mutex::new(None);
+        let held = cache.lock().unwrap();
+        assert_eq!(
+            wait_for_cache(&cache, Duration::ZERO).err().as_deref(),
+            Some(BUSY)
+        );
+        drop(held);
+        assert!(wait_for_cache(&cache, Duration::ZERO).unwrap().is_none());
+    }
+
+    #[test]
+    fn overlapping_workers_share_one_failure_and_do_not_retry_next_hour_implicitly() {
+        let cache = Mutex::new(None);
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let start = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    start.wait();
+                    let result = load_cached(
+                        &cache,
+                        || START,
+                        |_| {
+                            calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            Err("HTTP 429".into())
+                        },
+                    );
+                    assert_eq!(result.err().as_deref(), Some("HTTP 429"));
+                });
+            }
+        });
+        assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
+        let current = std::cell::Cell::new(START);
+        let stale = load_cached(
+            &cache,
+            || current.replace(START + HOUR),
+            |_| panic!("stale fetch"),
+        );
+        assert_eq!(stale.err().as_deref(), Some(STALE));
     }
 
     #[test]
@@ -395,7 +530,45 @@ mod tests {
         assert!(!supports("Exalted Orb (Stack Size 4)"));
         // These must fail before any HTTP request.
         assert!(quote("Trade", "Nonexistent Rune").is_err());
-        assert!(rates("").is_err());
+        assert!(order("", None).is_err());
+    }
+
+    #[test]
+    fn typed_names_prefer_exact_then_require_unique_partial() {
+        assert_eq!(resolve_name("  CHAOS  orbS "), Some("Chaos Orb"));
+        assert_eq!(
+            resolve_name("Orbs of Augmentation"),
+            Some("Orb of Augmentation")
+        );
+        assert_eq!(resolve_name("alchem"), Some("Orb of Alchemy"));
+        assert_eq!(resolve_name("orb of augmen"), None);
+        assert_eq!(
+            resolve_name("perfect orbs of augment"),
+            Some("Perfect Orb of Augmentation")
+        );
+        assert_eq!(resolve_name("  "), None);
+        assert_eq!(resolve_name("augment"), None);
+        assert_eq!(resolve_name("unknown currency"), None);
+        assert!(!supports("Chaos Orbs"));
+    }
+
+    #[test]
+    fn direct_ratios_are_oriented_by_held_currency_even_with_partial_rates() {
+        let book = sample(vec![
+            row("Trade", EX, 40, CHAOS, 5),
+            row("Trade", DIV, 3, RUNE, 77),
+        ]);
+        let lg = book.league("Trade").unwrap();
+        let ex = lg.quote(EX, &book.period).unwrap();
+        let chaos = lg.quote(CHAOS, &book.period).unwrap();
+        let rune = lg.quote(RUNE, &book.period).unwrap();
+        assert_eq!(ex.direct, [None, Some((40, 5)), None]);
+        assert_eq!(chaos.direct, [Some((5, 40)), None, None]);
+        assert_eq!(rune.direct, [None, None, Some((77, 3))]);
+        assert_eq!(rune.basis, [Some(1.), Some(8.), None]);
+        assert_eq!(rune.exalted, None);
+        assert_eq!(ex.exalted, Some(1.));
+        assert_eq!(chaos.chaos, Some(1.));
     }
 
     #[test]
@@ -413,6 +586,11 @@ mod tests {
         let lg = book.league("Trade").unwrap();
         let q = lg.quote(RUNE, &book.period).unwrap();
         let each = 3625.0 / 1303.0;
+        assert_eq!(
+            q.direct,
+            [Some((1303, 3625)), Some((812, 284)), Some((23, 1))]
+        );
+        assert_eq!(q.basis, [Some(1.), Some(16.), Some(360.)]);
         assert_eq!(q.volume, Some(2157.0));
         assert_eq!(q.exalted, Some(each));
         assert!((q.divine.unwrap() - each / 360.0).abs() < 1e-12);
@@ -438,6 +616,7 @@ mod tests {
         ]);
         let lg = book.league("Trade").unwrap();
         let rune = lg.quote(RUNE, &book.period).unwrap();
+        assert_eq!(rune.direct, [None; 3]);
         assert_eq!((rune.volume, rune.exalted), (Some(0.0), None));
         let other = book
             .league("Other")

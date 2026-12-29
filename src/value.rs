@@ -2,6 +2,9 @@
 use super::*;
 use crate::character::forge;
 
+#[path = "exchange_view.rs"]
+mod exchange_view;
+
 const UNITS: [&str; 3] = ["Exalted", "Chaos", "Divine"];
 const MAX_ITEMS: u32 = 1_000_000;
 
@@ -61,6 +64,10 @@ fn decimal(txt: &str) -> Option<f64> {
 }
 
 impl Deal {
+    #[cfg(test)]
+    pub(super) fn rates(&self) -> [Option<f64>; 2] {
+        self.rates
+    }
     pub(super) fn new(count: u32) -> Self {
         Self {
             unit: 0,
@@ -146,7 +153,7 @@ impl Deal {
 
 // Preserve small positive values. Round for display only, with a visible
 // approximation mark when decimal digits have been dropped.
-fn number(v: f64) -> String {
+pub(super) fn number(v: f64) -> String {
     let text = if !(0.00001..1e9).contains(&v) {
         format!("{v:.4e}")
     } else {
@@ -303,6 +310,12 @@ impl App {
     }
 
     pub(super) fn value_panel(&mut self, c: &mut Canvas) {
+        // A navigation redraw may precede the next price timer tick.
+        self.market.expire(&mut self.deal, hour());
+        if self.exchange_open() {
+            self.exchange_view(c);
+            return;
+        }
         let name = self
             .item
             .as_ref()
@@ -367,8 +380,9 @@ impl App {
             self.actions.push((area, action));
         }
 
+        let progress = self.market.timer.label();
         let source = if self.market.pending.is_some() {
-            "Checking…"
+            &progress
         } else if self.market.status.is_empty() {
             "Manual rates"
         } else {
@@ -472,16 +486,12 @@ impl App {
             false,
             Act::ReturnPrice,
         );
-        fitted(
+        self.btn(
             c,
-            self.market
-                .quote
-                .as_ref()
-                .map_or("GGG exchange", |q| q.source.as_str()),
-            (180, 572, 124, 36),
-            13,
-            DUST,
-            1,
+            (184, 572, 116, 36),
+            "Exchange",
+            false,
+            Act::ExchangeMode(true),
         );
         self.btn(c, (305, 572, 164, 36), "Hourly rates", true, Act::Hourly);
     }
@@ -549,8 +559,37 @@ fn eligible_item(item: &trade::Item) -> bool {
 use std::sync::atomic::{AtomicI64, Ordering};
 static REQUEST_HOUR: AtomicI64 = AtomicI64::new(-1);
 
+// WinHTTP timeouts apply to individual operations. Bound the entire UI
+// wait independently, including time waiting for a shared snapshot.
+const MAX_WAIT: u64 = 30;
+const WAIT_ERROR: &str = "Timed out after 30s. Retry or use manual rates.";
+#[derive(Default)]
+struct RequestTimer {
+    start: Option<std::time::Instant>,
+    requested: i64,
+    seconds: u64,
+}
+impl RequestTimer {
+    fn begin(&mut self, now: i64) {
+        *self = Self {
+            start: Some(std::time::Instant::now()),
+            requested: now,
+            seconds: 0,
+        };
+    }
+    fn tick(&mut self) -> bool {
+        let s = self.start.map_or(0, |t| t.elapsed().as_secs());
+        let changed = s != self.seconds;
+        self.seconds = s;
+        changed
+    }
+    fn label(&self) -> String {
+        format!("{}  ·  {}s", crate::http::activity(), self.seconds)
+    }
+}
 #[derive(Default)]
 struct CheckPrice {
+    timer: RequestTimer,
     prepared: bool,
     ask: Option<offers::Offer>,
     base: Option<String>,
@@ -574,6 +613,7 @@ impl CheckPrice {
             return;
         }
         let (send, recv) = std::sync::mpsc::channel();
+        self.timer.begin(now);
         self.pending = Some(recv);
         self.explicit = explicit;
         self.period = Some(now);
@@ -617,7 +657,13 @@ impl CheckPrice {
             return false;
         };
         let reply = match rx.try_recv() {
-            Err(std::sync::mpsc::TryRecvError::Empty) => return false,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                let redraw = self.timer.tick();
+                if self.timer.seconds < MAX_WAIT {
+                    return redraw;
+                }
+                Err(WAIT_ERROR.into())
+            }
             Err(_) => Err("Hourly price unavailable.".into()),
             Ok(r) => r,
         };
@@ -668,6 +714,8 @@ fn ask_label(offer: offers::Offer) -> String {
 #[derive(Default)]
 pub(super) struct Market {
     check: CheckPrice,
+    board: exchange_view::Board,
+    timer: RequestTimer,
     estimate: estimate::State,
     pending: Option<std::sync::mpsc::Receiver<Digest>>,
     hour: Option<i64>,
@@ -699,11 +747,13 @@ impl Market {
     }
     pub(super) fn change_item(&mut self) {
         self.check = CheckPrice::default();
+        self.board = exchange_view::Board::default();
         self.estimate = estimate::State::Inactive;
         self.pending = None;
         self.quote = None;
         self.clear_prices();
         if !self.auto.contains(&true) {
+            self.hour = None;
             self.status.clear();
         }
     }
@@ -773,6 +823,18 @@ impl Market {
         self.status = rates.period;
         self.start = 0;
     }
+    fn reference(&self, now: i64) -> Option<&exchange::Quote> {
+        // A user-requested Price Check supersedes a previous Value reference.
+        // Keep the calculator's rates and order intact on failure.
+        let check = &self.check;
+        if check.explicit && check.period == Some(now) {
+            return check.quote.as_ref();
+        }
+        self.quote
+            .as_ref()
+            .filter(|_| self.hour == Some(now))
+            .or_else(|| check.quote.as_ref().filter(|_| check.period == Some(now)))
+    }
     fn input_hint(&self, d: &Deal, editing: bool) -> Option<(&'static str, u32)> {
         if editing {
             Some(("Press Enter to apply your change.", DUST))
@@ -823,6 +885,10 @@ impl Market {
 }
 impl App {
     pub(super) fn load_rates(&mut self) {
+        if self.page == Page::Value && self.exchange_open() {
+            self.request_exchange();
+            return;
+        }
         if self.market.pending.is_some() || self.test {
             return;
         }
@@ -851,23 +917,14 @@ impl App {
         exchange::retry();
         // Never revive a previous comparison after a failed or disconnected refresh.
         self.market.quote = None;
+        self.market.timer.begin(current);
         self.market.pending = Some(recv);
         if std::thread::Builder::new()
             .name("exchange".to_string())
             .spawn(move || {
                 REQUEST_HOUR.store(current, Ordering::Relaxed);
-                let rates = exchange::rates(&league);
-                let quote = if current == hour() {
-                    base.map(|s| {
-                        if rates.is_ok() {
-                            exchange::quote(&league, &s)
-                        } else {
-                            exchange::cached_item(&league, &s, current)
-                        }
-                    })
-                } else {
-                    None
-                };
+                let (rates, quote) =
+                    exchange::order(&league, base.as_deref()).unwrap_or_else(|e| (Err(e), None));
                 let _ = send.send(Digest {
                     hour: current,
                     rates,
@@ -881,17 +938,33 @@ impl App {
         }
     }
     pub(super) fn update_rates(&mut self) -> bool {
+        let priced = self.market.estimate.poll();
         let m = &mut self.market;
-        let priced = m.estimate.poll();
-        if m.hour.is_none() && m.pending.is_none() && m.check.period.is_none() {
+        if m.hour.is_none()
+            && m.pending.is_none()
+            && m.check.period.is_none()
+            && m.board.custom.period.is_none()
+        {
             return priced;
         }
         let now = hour();
-        let changed = priced | m.check.poll(now) | m.expire(&mut self.deal, now);
+        let changed =
+            priced | m.check.poll(now) | m.board.custom.poll(now) | m.expire(&mut self.deal, now);
+        if m.pending.is_some() && m.timer.start.is_some() && m.timer.requested != now {
+            m.pending = None;
+            m.clear_hourly(&mut self.deal);
+            return true;
+        }
         let Some(rx) = &m.pending else { return changed };
         let msg = rx.try_recv();
         if matches!(msg, Err(std::sync::mpsc::TryRecvError::Empty)) {
-            return changed;
+            let redraw = m.timer.tick();
+            if m.timer.seconds < MAX_WAIT {
+                return changed || redraw;
+            }
+            m.pending = None;
+            m.status = WAIT_ERROR.into();
+            return true;
         }
         m.pending = None;
         match msg {
@@ -935,12 +1008,13 @@ impl App {
             self.deal.unit = p.currency;
             self.deal.count = p.count;
             self.deal.total = Some(p.total);
+            self.market.board.open = false;
             self.deal.pasted_total = true;
             self.locked = true;
             self.change(Page::Value);
         }
     }
-    // Only explicit Ctrl+D checks of exchange commodities may request the
+    // Only explicit Ctrl+F checks of exchange commodities may request the
     // public hourly digest. Network requests are never initiated by drawing.
     pub(super) fn auto_exchange(&mut self) {
         if self.test
@@ -1063,16 +1137,11 @@ impl App {
         }
         let check = &self.market.check;
         let now = hour();
-        let quote = self
-            .market
-            .quote
-            .as_ref()
-            .filter(|_| self.market.hour == Some(now))
-            .or_else(|| check.quote.as_ref().filter(|_| check.period == Some(now)));
+        let quote = self.market.reference(now);
         let mut hint = "View matches for current offers, or paste prices to compare.";
         let mut warning = false;
         if let (Some(name), Some(q)) = (&check.base, quote) {
-            let period = format!("GGG exchange   ·   {}", q.period);
+            let period = format!("{}   ·   {}", q.source, q.period);
             fitted(c, &period, (33, 445, 243, 24), 13, FG, 4);
             let units = q.volume.map_or_else(
                 || "Volume unknown".into(),
@@ -1096,7 +1165,11 @@ impl App {
             } else {
                 fitted(
                     c,
-                    "Units traded, but no price in Exalted, Chaos or Divine.",
+                    if q.volume == Some(0.) {
+                        "No units traded in this hour."
+                    } else {
+                        "No price in Exalted, Chaos or Divine for this hour."
+                    },
                     (33, 470, 422, 30),
                     14,
                     AMBER,
@@ -1115,9 +1188,14 @@ impl App {
             let area = (85, 450, 370, 25);
             let summary = caption(c, &summary, area, 4);
             fitted(c, &summary, area, 16, GOLD, 4);
+            let progress = if self.market.pending.is_some() {
+                self.market.timer.label()
+            } else {
+                check.timer.label()
+            };
             let info = if check.base.is_some() {
                 if self.market.pending.is_some() || check.explicit && check.pending.is_some() {
-                    "Checking the last complete UTC hour…"
+                    &progress
                 } else if !check.notice.is_empty() {
                     warning = true;
                     &check.notice
@@ -1157,6 +1235,7 @@ impl App {
     }
 
     pub(super) fn price_panel(&mut self, c: &mut Canvas, base: &str) {
+        self.market.expire(&mut self.deal, hour());
         self.prepare_check_price();
         let list = !self.market.prices.is_empty();
         c.image("frieze", (19, 408, 450, 31));
@@ -1171,21 +1250,19 @@ impl App {
             );
             self.btn(c, CLEAR_PRICES, "Clear", false, Act::ClearPrices);
         } else if !matches!(self.market.estimate, estimate::State::Inactive) {
-            c.text("RARE EQUIPMENT", (50, 408, 245, 30), 13, GOLD, 4);
+            c.text("RARE EQUIPMENT", (55, 408, 162, 30), 13, GOLD, 4);
         } else if self.market.check.base.is_some() {
             self.btn(c, (21, 409, 196, 28), "Hourly price", true, Act::Hourly);
         } else {
             c.text("TRADE SEARCH", (55, 408, 160, 30), 13, GOLD, 4);
         }
-        if list || matches!(self.market.estimate, estimate::State::Inactive) {
-            self.btn(
-                c,
-                (221, 409, 132, 28),
-                "Paste prices",
-                false,
-                Act::PastePrices,
-            );
-        }
+        self.btn(
+            c,
+            (221, 409, 132, 28),
+            "Paste prices",
+            false,
+            Act::PastePrices,
+        );
         self.btn(
             c,
             (357, 409, 111, 28),
@@ -1364,6 +1441,8 @@ mod tests {
                 period: "hour A".into(),
             }),
             quote: Some(Ok(exchange::Quote {
+                basis: [Some(1.), Some(10.), Some(250.)],
+                direct: [None; 3],
                 exalted: Some(5.),
                 chaos: Some(0.5),
                 divine: Some(0.02),
@@ -1503,6 +1582,8 @@ mod tests {
             hour: 12,
             rates: Err("Missing one reference pair".into()),
             quote: Some(Ok(exchange::Quote {
+                basis: [Some(1.), Some(10.), Some(250.)],
+                direct: [None; 3],
                 exalted: Some(3.),
                 chaos: None,
                 divine: None,
@@ -1536,6 +1617,8 @@ mod tests {
             hour: 14,
             rates: Err("Missing reference pairs".into()),
             quote: Some(Ok(exchange::Quote {
+                basis: [Some(1.), Some(10.), Some(250.)],
+                direct: [None; 3],
                 exalted: None,
                 chaos: None,
                 divine: None,
@@ -1749,6 +1832,38 @@ mod tests {
 
     const CHECK_RUNE:&str="Item Class: Socketable Items\nRarity: Currency\nGreater Body Rune\n--------\nStack Size: 5/10";
     #[test]
+    fn explicit_reference_does_not_show_previous_value_quote_while_pending_or_failed() {
+        let mut market = Market::default();
+        let mut deal = Deal::default();
+        market.receive(&mut deal, digest(42), 42);
+        assert!(market.reference(42).is_some());
+        let (tx, rx) = std::sync::mpsc::channel();
+        market.check.period = Some(42);
+        market.check.explicit = true;
+        market.check.pending = Some(rx);
+        assert!(market.reference(42).is_none());
+        tx.send(Err("Unavailable".into())).unwrap();
+        assert!(market.check.poll(42));
+        assert!(market.reference(42).is_none());
+        assert_eq!(deal.rates(), [Some(10.), Some(250.)]);
+        assert!(market.quote.is_some());
+    }
+
+    #[test]
+    fn changing_a_volume_only_item_does_not_expire_manual_rates_later() {
+        let mut market = Market::default();
+        let mut deal = Deal::default();
+        deal.set_rate(false, "8");
+        let mut partial = digest(42);
+        partial.rates = Err("Partial".into());
+        market.receive(&mut deal, partial, 42);
+        market.change_item();
+        assert!(!market.expire(&mut deal, 43));
+        assert!(market.status.is_empty());
+        assert_eq!(deal.rates(), [Some(8.), None]);
+    }
+
+    #[test]
     fn check_quote_keeps_custom_rates_and_drops_late_item_replies() {
         let mut a = App::new(true);
         a.check_item(CHECK_RUNE);
@@ -1824,7 +1939,7 @@ mod tests {
             assert_eq!(a.actions.iter().any(|&(_,v)|v==Act::Hourly),button);
             assert_eq!(a.market.check.ask.is_some(),!button);
             assert!(a.market.check.pending.is_none() && a.market.pending.is_none());
-            assert_eq!(a.actions.iter().any(|&(_,v)|v==Act::PastePrices),button);
+            assert!(a.actions.iter().any(|&(_,v)|v==Act::PastePrices));
             assert!(a.actions.iter().any(|&(_,v)|v==Act::Official));
         }
     }

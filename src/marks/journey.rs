@@ -23,6 +23,9 @@ impl Journey {
     pub(super) fn ready(&self) -> bool {
         self.build || self.origin.is_some()
     }
+    pub(super) fn has_stop(&self, id: u32) -> bool {
+        self.origin == Some(id) || self.legs.iter().any(|leg| leg.to == id)
+    }
     fn tail(&self) -> Option<u32> {
         self.legs.last().map(|v| v.to).or(self.origin)
     }
@@ -42,6 +45,11 @@ impl Journey {
             .filter(|id| !owned.contains(id))
             .collect::<HashSet<_>>()
             .len()
+    }
+    pub(super) fn revisits_origin(&self, r: &Review, route: &Route) -> bool {
+        self.origin.is_some_and(|start| {
+            route.path.contains(&start) && !r.active_nodes.iter().any(|&(owned, _)| owned == start)
+        })
     }
     fn push(&mut self, r: &Review, to: u32) -> Result<(), &'static str> {
         if !self.ready() {
@@ -67,6 +75,19 @@ impl Journey {
     pub(super) fn step_route(&self) -> Option<&Route> {
         self.legs.get(self.index).map(|l| &l.route)
     }
+    pub(super) fn edges(&self) -> Vec<(u32, u32)> {
+        let mut edges = Vec::new();
+        for leg in &self.legs {
+            let mut prev = leg.route.start;
+            for &id in &leg.route.path {
+                edges.push((prev.min(id), prev.max(id)));
+                prev = id;
+            }
+        }
+        edges.sort_unstable();
+        edges.dedup();
+        edges
+    }
     pub(super) fn spots(&self, mut mark: impl FnMut(u32, u8)) {
         let mut seen = HashSet::new();
         let mut place = |id, level| {
@@ -74,21 +95,26 @@ impl Journey {
                 mark(id, level)
             }
         };
-        if let Some(leg) = self.legs.get(self.index) {
+        let active = self.legs.get(self.index);
+        if let Some(leg) = active {
             place(leg.to, 4);
+        }
+        for leg in &self.legs {
+            place(leg.to, 4);
+        }
+        if let Some(leg) = active {
             place(leg.route.start, 0);
-            for &id in &leg.route.path {
-                place(id, 3);
-            }
         }
         if let Some(start) = self.origin {
             place(start, 0);
         }
         for leg in &self.legs {
-            place(leg.to, 4);
-        }
-        for leg in &self.legs {
             place(leg.route.start, 0);
+        }
+        if let Some(leg) = active {
+            for &id in &leg.route.path {
+                place(id, 3);
+            }
         }
         for leg in self.legs.iter().rev() {
             for &id in &leg.route.path {
@@ -107,21 +133,36 @@ impl Measure {
                 let Some((target, Ok(route))) = &self.selected else {
                     return Err("Hover a node to plan from it.");
                 };
-                self.mode = Mode::Plan;
                 if !p.ready() {
-                    p.build = true;
                     p.branch = false;
-                    p.legs.push(Leg {
-                        to: *target,
-                        route: route.clone(),
-                        branch: true,
-                    });
-                    p.index = 0;
-                } else if p.tail() != Some(*target) {
+                    if route.path.is_empty() {
+                        p.origin = Some(*target);
+                    } else {
+                        p.build = true;
+                        p.legs.push(Leg {
+                            to: *target,
+                            route: route.clone(),
+                            branch: true,
+                        });
+                        p.index = 0;
+                    }
+                } else if !p.has_stop(*target) {
+                    // The held measurement survives Back. Only an explicit
+                    // selection in the planner should add a return leg.
                     p.push(r, *target)?;
                 }
+                self.mode = Mode::Plan;
             }
             Cmd::Owned if !p.ready() => {
+                // Use the same main-tree membership as routes::extend. Without
+                // a source every later destination fails until the user resets.
+                if !r
+                    .active_nodes
+                    .iter()
+                    .any(|&(id, _)| routes::name(&r.tree, id).is_some())
+                {
+                    return Err("No allocated main-tree nodes. Pick a start instead.");
+                }
                 p.build = true;
                 p.branch = true;
             }
@@ -138,7 +179,12 @@ impl Measure {
                 }
                 p.index = p.legs.len().saturating_sub(1);
             }
-            Cmd::Reset => *p = Journey::default(),
+            Cmd::Reset => {
+                *p = Journey::default();
+                self.selected = None;
+                self.candidate = None;
+                self.last = None;
+            }
             Cmd::Leg if p.step_route().is_some_and(|path| !path.path.is_empty()) => {
                 self.mode = Mode::Leg
             }
@@ -492,19 +538,44 @@ impl App {
         c.text(label, box4, fs, GOLD, 5);
         if let Some(l) = leg {
             let caption = format!("{} / {}   ·   From {}", i + 1, n, name(l.route.start));
-            let area = (16, 66, 292, 19);
-            let cap_size = if c.fits(&caption, area, 13, 1) {
-                13
+            let owned = l.route.allocated(r);
+            if owned > 0 {
+                let area = (16, 66, 220, 19);
+                let cap_size = if c.fits(&caption, area, 13, 1) {
+                    13
+                } else {
+                    11
+                };
+                c.text(
+                    &caption,
+                    area,
+                    cap_size,
+                    if l.branch { START_INK } else { FG },
+                    1,
+                );
+                let badge = format!("{owned} owned");
+                let b_area = (238, 66, 70, 19);
+                let b_size = if c.fits(&badge, b_area, 11, 2) {
+                    11
+                } else {
+                    10
+                };
+                c.text(badge, b_area, b_size, START_INK, 2);
             } else {
-                11
-            };
-            c.text(
-                &caption,
-                area,
-                cap_size,
-                if l.branch { START_INK } else { FG },
-                1,
-            );
+                let area = (16, 66, 292, 19);
+                let cap_size = if c.fits(&caption, area, 13, 1) {
+                    13
+                } else {
+                    11
+                };
+                c.text(
+                    &caption,
+                    area,
+                    cap_size,
+                    if l.branch { START_INK } else { FG },
+                    1,
+                );
+            }
             let count = l.route.path.len();
             let travel = l.route.travel;
             let total = p.total(r);
@@ -512,23 +583,23 @@ impl App {
             for (col, number, caption, ink) in [
                 (0, count, if count == 1 { "step" } else { "steps" }, FG),
                 (1, travel, "travel", STEP_INK),
-                (2, total, "new", GOLD),
+                (2, total, "", GOLD),
             ] {
                 let x = 13 + col * 99;
                 if col > 0 {
                     c.fill((x, 91, 1, 18), LINE);
                 }
-                c.text(
-                    if col == 2 {
-                        format!("Plan +{number}")
-                    } else {
-                        format!("{number} {caption}")
-                    },
-                    (x + 1, 86, 97, 28),
-                    14,
-                    ink,
-                    5,
-                );
+                let text = if col == 2 {
+                    format!("Plan +{number}")
+                } else {
+                    format!("{number} {caption}")
+                };
+                let area = (x + 1, 86, 97, 28);
+                let sz = (11..=14)
+                    .rev()
+                    .find(|&s| c.fits(&text, area, s, 5))
+                    .unwrap_or(11);
+                c.text(text, area, sz, ink, 5);
             }
         } else {
             c.text(
@@ -556,6 +627,8 @@ impl App {
         }
         let hint = if !self.note.is_empty() {
             self.note.clone()
+        } else if self.hud.spots_truncated {
+            "First 90 rings shown  ·  Count is full".into()
         } else if picking {
             "Crosshair ready  ·  Click the next node".into()
         } else if !can_pick {
@@ -580,12 +653,7 @@ impl App {
             5,
         );
         let branch = p.branch;
-        if i > 0 {
-            self.btn(c, (12, 43, 30, 24), "‹", false, action(Cmd::Shift(-1)));
-        }
-        if i + 1 < n {
-            self.btn(c, (282, 43, 30, 24), "›", false, action(Cmd::Shift(1)));
-        }
+        self.leg_arrows(c, i, n, (12, 43, 30, 24), 282);
         self.btn(
             c,
             (13, 147, 64, 30),
@@ -635,6 +703,30 @@ impl App {
             c.text("Steps", (172, 181, 68, 31), 13, DUST, 5);
         }
         self.btn(c, (243, 181, 68, 31), "Clear", false, action(Cmd::Reset));
+    }
+
+    fn leg_arrows(
+        &mut self,
+        c: &mut Canvas,
+        index: usize,
+        count: usize,
+        (left, y, w, h): (i32, i32, i32, i32),
+        right: i32,
+    ) {
+        if count < 2 {
+            return;
+        }
+        for (x, label, delta, enabled) in [
+            (left, "‹", -1, index > 0),
+            (right, "›", 1, index + 1 < count),
+        ] {
+            if enabled {
+                self.btn(c, (x, y, w, h), label, false, Act::Path(Cmd::Shift(delta)));
+            } else {
+                crate::controls::draw(c, x, y, w, h, 0, 3);
+                c.text(label, (x, y, w, h), 13, 0x998d7c, 5);
+            }
+        }
     }
 }
 

@@ -109,6 +109,23 @@ fn held_hover_starts_a_plan_with_the_measured_points_and_two_more_stops() {
     assert_eq!(d.plan.total(&review), unique.len());
     assert_eq!(d.plan.step_route().unwrap().path, measured.path);
     assert!(restored.hud.spots.is_empty() && restored.hud.picker.is_none());
+    // The original measurement is still held. Returning to it must not
+    // append a fourth leg or lose the leg selected before the scan.
+    press_route_control(&mut restored, Act::Path(Cmd::Shift(1)));
+    press_route_control(&mut restored, Act::Path(Cmd::Back));
+    press_route_control(&mut restored, Act::Path(Cmd::Plan));
+    let stop = |a: &App| {
+        let d = a.hud.distance.as_ref().unwrap();
+        *d.plan.step_route().unwrap().path.last().unwrap()
+    };
+    assert_eq!(stop(&restored), 26885);
+    press_route_control(&mut restored, Act::Path(Cmd::Shift(1)));
+    assert_eq!(stop(&restored), 61601);
+    assert_controls(&mut restored);
+    assert!(!restored
+        .actions
+        .iter()
+        .any(|(_, act)| *act == Act::Path(Cmd::Shift(1))));
     assert_eq!(serde_json::to_vec(&app.profile).unwrap(), before);
 }
 

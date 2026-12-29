@@ -49,8 +49,15 @@ fn modifier(text: &str) -> Option<(String, f64)> {
     // Leading '+' isn't part of the model key. Preserve embedded signs
     // such as "Minions have +#% to Chaos Resistance".
     let text = text.strip_prefix('+').unwrap_or(text);
-    let text = if text.starts_with("grants skill: level ") {
-        text.strip_prefix("grants skill: ")?
+    let text = if let Some(rest) = text
+        .strip_prefix("grants skill: ")
+        .or_else(|| text.strip_prefix("grants skills: "))
+    {
+        if rest.starts_with("level ") {
+            rest
+        } else {
+            text
+        }
     } else {
         text
     };
@@ -114,7 +121,7 @@ pub(super) fn modifiers(text: &str, names: &[String]) -> Vec<Option<f64>> {
         true
     };
 
-    let clean = text.replace(['\u{feff}', '\u{200b}'], "");
+    let clean = crate::trade::tooltip_body(&text.replace(['\u{feff}', '\u{200b}'], ""));
     let mut lines = clean
         .lines()
         .map(str::trim)
@@ -249,6 +256,26 @@ mod tests {
                 None,
                 Some(1.)
             ]
+        );
+    }
+
+    #[test]
+    fn wrapped_conditions_never_price_as_unconditional_bonuses() {
+        let keys = [
+            "#% to fire resistance",
+            "#% to fire resistance while on low life",
+        ];
+        assert_eq!(
+            read("+25% to Fire Resistance\nwhile on Low Life", keys),
+            [None, Some(25.)]
+        );
+        assert_eq!(
+            read("While on Low Life,\n+25% to Fire Resistance", keys),
+            [None, None]
+        );
+        assert_eq!(
+            read("+25% to Fire Resistance\n--------\nwhile on Low Life", keys),
+            [Some(25.), None]
         );
     }
 

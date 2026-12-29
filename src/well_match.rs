@@ -296,10 +296,10 @@ static TABLE: LazyLock<HashMap<String, Vec<Rule>>> = LazyLock::new(|| {
 // Only make digit corrections inside a token with a genuine digit. Standalone
 // letter guesses and missing decimal points, signs and percent marks are unsafe.
 static TOKENS: LazyLock<Regex> = LazyLock::new(|| Regex::new("[a-zA-Z0-9]+").unwrap());
-static SIGN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"([+-])\s+([0-9])").unwrap());
-static DECIMAL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d),(\d)").unwrap());
+static SIGN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(^|[\s(])([+-])\s+([0-9])").unwrap());
+static DECIMAL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d),(\d+)").unwrap());
 
-fn normalize(s: &str) -> String {
+fn normalize(s: &str) -> (String, bool) {
     let s = s
         .replace(['—', '–', '−', '‐', '‑'], "-")
         .replace('＋', "+")
@@ -309,6 +309,7 @@ fn normalize(s: &str) -> String {
         .replace("°/0", "%")
         .replace("O/O", "%")
         .replace("o/o", "%");
+    let mut swapped = false;
     let s = TOKENS.replace_all(&s, |cap: &regex::Captures<'_>| {
         let token = &cap[0];
         if !token.bytes().any(|b| b.is_ascii_digit()) {
@@ -318,7 +319,9 @@ fn normalize(s: &str) -> String {
             .bytes()
             .all(|b| b.is_ascii_digit() || matches!(b, b'O' | b'o' | b'l' | b'I'))
         {
-            token.replace(['o', 'O'], "0").replace(['I', 'l'], "1")
+            let fixed = token.replace(['o', 'O'], "0").replace(['I', 'l'], "1");
+            swapped |= fixed != token;
+            fixed
         } else if token.bytes().filter(u8::is_ascii_alphabetic).count() >= 3 {
             // A number touching its following word is still a number.
             let mut t = token.to_owned();
@@ -329,13 +332,20 @@ fn normalize(s: &str) -> String {
                 .replace('1', "l")
                 .replace('5', "s");
             t.replace_range(first..=last, &inside);
+            swapped |= t != token;
             t
         } else {
             token.to_owned()
         }
     });
-    let s = DECIMAL.replace_all(&s, "$1.$2");
-    SIGN.replace_all(&s, "$1$2").into_owned()
+    let s = DECIMAL.replace_all(&s, |cap: &regex::Captures<'_>| {
+        if cap[2].len() <= 2 {
+            format!("{}.{}", &cap[1], &cap[2])
+        } else {
+            cap[0].to_owned()
+        }
+    });
+    (SIGN.replace_all(&s, "$1$2$3").into_owned(), swapped)
 }
 
 // At most one OCR-confusable letter in a long phrase. Keep numbers, unit marks,
@@ -550,10 +560,11 @@ pub(super) fn match_lines(lines: &[(String, i32, i32, i32, i32)]) -> Vec<Hit> {
             {
                 return None;
             }
-            let raw = normalize(s);
+            let (raw, swapped) = normalize(s);
             Some(Row {
-                corrected: s.bytes().filter(u8::is_ascii_digit).count()
-                    != raw.bytes().filter(u8::is_ascii_digit).count(),
+                corrected: swapped
+                    || s.bytes().filter(u8::is_ascii_digit).count()
+                        != raw.bytes().filter(u8::is_ascii_digit).count(),
                 key: compact(&raw),
                 raw,
                 rect: (*x, *y, *w, *h),
@@ -593,6 +604,31 @@ pub(super) fn match_lines(lines: &[(String, i32, i32, i32, i32)]) -> Vec<Hit> {
         rows[start..end].sort_by_key(|r| r.rect.0);
         start = end;
     }
+    // A sign may occupy its own OCR box. Compact keys discard punctuation,
+    // so bind the sign to the number before matching either fragment alone.
+    // Never guess whether two separate digit runs form a larger roll.
+    for i in 1..rows.len() {
+        let (left, right) = rows.split_at_mut(i);
+        let prev = &mut left[i - 1];
+        let next = &mut right[0];
+        let h = prev.rect.3.max(next.rect.3);
+        if (cy(prev.rect) - cy(next.rect)).abs() > h / 2
+            || !follows(prev.rect, next.rect, prev.rect)
+            || !next.raw.trim_start().starts_with(|c: char| c.is_ascii_digit())
+        {
+            continue;
+        }
+        let token = prev.raw.split_whitespace().next_back().unwrap_or("");
+        if matches!(token, "-" | "+") {
+            let sign = token.as_bytes()[0] as char;
+            prev.raw.truncate(prev.raw.trim_end().len() - 1);
+            next.raw = format!("{sign}{}", next.raw.trim_start());
+        } else if !token.is_empty()
+            && token.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.' | b',' | b'?'))
+        {
+            next.raw.insert(0, '?');
+        }
+    }
     let mut used = vec![false; rows.len()];
     let mut hits = Vec::new();
     for (i, row) in rows.iter().enumerate() {
@@ -631,7 +667,22 @@ pub(super) fn match_lines(lines: &[(String, i32, i32, i32, i32)]) -> Vec<Hit> {
                             .unwrap_or_default()
                             .to_ascii_lowercase()
                             .as_str(),
-                        "for" | "while" | "with" | "when" | "if" | "against" | "during"
+                        "for"
+                            | "while"
+                            | "with"
+                            | "when"
+                            | "if"
+                            | "against"
+                            | "during"
+                            | "on"
+                            | "in"
+                            | "per"
+                            | "to"
+                            | "from"
+                            | "after"
+                            | "at"
+                            | "by"
+                            | "of"
                     ))
             {
                 // The qualifier is part of this option. Never fall back to a
@@ -718,6 +769,23 @@ mod tests {
         assert_eq!(hits[1].range, "36–40%");
         assert_eq!(hits[1].rect, (140, 400, 258, 22));
         assert_eq!(one("16% increased CooIdown Recovery Rate").range, "10–18%");
+    }
+
+    #[test]
+    fn detached_signs_and_digit_fragments_cannot_create_positive_rolls() {
+        let check = |prefix: &str| match_lines(&[
+            row(prefix, 100, 200, 16),
+            row("17% increased Cooldown Recovery Rate", 119, 200, 330),
+        ]);
+        for prefix in ["−", "-", "1", "?", "."] {
+            assert!(check(prefix).is_empty(), "{prefix}");
+        }
+        assert_eq!(check("+")[0].position, Some(0.875));
+        assert_eq!(match_lines(&[
+            row("124% increased Chaos Damage Enemies you Curse have", 20, 200, 400),
+            row("−", 424, 200, 12),
+            row("6% to Chaos Resistance", 439, 200, 190),
+        ])[0].range, "100–160% · -8–-5%");
     }
 
     #[test]

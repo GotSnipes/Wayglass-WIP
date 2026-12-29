@@ -85,7 +85,7 @@ try {
         $env:APPDATA = $env:LOCALAPPDATA = $dir
         $process = Start-Process -FilePath $exe -ArgumentList @('--render', ('"' + $dir + '"')) -WindowStyle Hidden -Wait -PassThru
         if ($process.ExitCode) { throw "Preview failed with exit code $($process.ExitCode)" }
-        $pages = @('Card','Check','Stone','Regex','Weapon','Gear','Damage','Defence','Tree','Setup','Inspect','Swap','Value',
+        $pages = @('Card','Check','Stone','Regex','Gear','Damage','Defence','Tree','Setup','Inspect','Swap','Value',
                    'Plan','Abyss','Corruption','Offers','Well','Import','TreeDetection')
         foreach ($page in $pages) {
             $png = [IO.File]::ReadAllBytes((Join-Path $dir "$page.png"))

@@ -103,9 +103,8 @@ fn private_dpi_paint_and_resource_lifetime() {
         serde_json::from_str(include_str!("../data/stone/fixtures.json")).unwrap();
     app.last = stone::parse(stone[0]["text"].as_str().unwrap());
     let sword = "Item Class: One Hand Swords\nRarity: Rare\nDusk Edge\nIron Sword\n--------\nPhysical Damage: 12-34\nAttacks per Second: 1.20\n--------\nItem Level: 20";
-    app.weapon = weapon::parse(sword);
     app.item = Some(trade::parse(sword).unwrap());
-    assert!(app.last.is_some() && app.weapon.is_some());
+    assert!(app.last.is_some() && app.item.is_some());
 
     STATE.with_borrow_mut(|slot| *slot = Some(app));
     event(Event::Ready);
@@ -118,7 +117,6 @@ fn private_dpi_paint_and_resource_lifetime() {
             Page::Card,
             Page::Stone,
             Page::Check,
-            Page::Weapon,
             Page::Gear,
             Page::Defence,
             Page::Tree,

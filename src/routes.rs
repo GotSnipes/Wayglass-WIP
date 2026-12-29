@@ -143,7 +143,11 @@ impl Graph {
         }
         for (i, ids) in links.into_iter().enumerate() {
             graph.nodes[i].anchor = ids.iter().any(|id| guards.contains(id));
-            let mut edges: Vec<_> = ids.into_iter().filter_map(|id| graph.index(id)).collect();
+            let mut edges: Vec<_> = ids
+                .into_iter()
+                .filter_map(|id| graph.index(id))
+                .filter(|&j| j != i)
+                .collect();
             edges.sort_unstable();
             edges.dedup();
             graph.nodes[i].edges = edges;
@@ -446,6 +450,8 @@ mod tests {
                 }
             }
             assert_eq!(edges, edge_count);
+            let g = graph(tree).unwrap();
+            assert!(g.nodes.iter().enumerate().all(|(i, n)| !n.edges.contains(&i)));
         }
     }
 

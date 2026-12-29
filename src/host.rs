@@ -28,8 +28,8 @@ use windows_sys::Win32::{
 pub enum Event {
     Ready,
     Tick,
+    WaystoneKey(usize),
     Price(String, bool),
-    Weapon(String),
     Passives,
     PassiveReport,
     Gear,
@@ -66,18 +66,65 @@ pub fn settings() -> Settings {
 }
 
 const FOCUS: u32 = WM_APP + 20;
-const SHORTCUTS: [(u32, u16, &str); 7] = [
-    (MOD_CONTROL, VK_D, "Ctrl+D"),
-    (MOD_CONTROL | MOD_ALT, VK_D, "Ctrl+Alt+D"),
+const SHORTCUTS: [(u32, u16, &str); 6] = [
+    (MOD_CONTROL, VK_F, "Ctrl+F"),
+    (MOD_CONTROL | MOD_ALT, VK_F, "Ctrl+Alt+F"),
     (MOD_CONTROL | MOD_ALT, VK_SPACE, "Ctrl+Alt+Space"),
-    (MOD_CONTROL | MOD_ALT, VK_W, "Ctrl+Alt+W"),
     (MOD_CONTROL | MOD_ALT, VK_T, "Ctrl+Alt+T"),
     (MOD_CONTROL | MOD_ALT, VK_G, "Ctrl+Alt+G"),
-    (MOD_CONTROL | MOD_ALT, VK_A, "Ctrl+Alt+A"),
+    (MOD_CONTROL | MOD_ALT, VK_E, "Ctrl+Alt+E"),
 ];
-const TREE_ID: usize = 5;
+const TREE_ID: usize = 4;
+const GEAR_ID: usize = 5;
+const WELL_ID: usize = 6;
 const FALLBACK_ID: usize = SHORTCUTS.len() + 1;
 const BIND_ATTEMPTS: u8 = 3;
+
+// Short taps can begin and end between timer ticks. Reserve only unmodified
+// F6/F7 for the visible game-attached Waystone card and details. Use fresh
+// IDs on each opening so a queued press cannot affect a later card.
+const WAYSTONE_KEYS: [u16; 2] = [VK_F6, VK_F7];
+#[derive(Clone, Copy, Default)]
+struct WaystoneKeys {
+    first: usize,
+    armed: bool,
+    registered: [bool; 2],
+}
+impl WaystoneKeys {
+    fn update(
+        &mut self,
+        enabled: bool,
+        mut register: impl FnMut(usize, u16) -> bool,
+        mut unregister: impl FnMut(usize),
+    ) {
+        if enabled == self.armed {
+            return;
+        }
+        self.armed = enabled;
+        if enabled {
+            // Application-owned hotkey IDs end at 0xbfff.
+            self.first = if self.first == 0 || self.first + 3 > 0xbfff {
+                FALLBACK_ID + 1
+            } else {
+                self.first + 2
+            };
+            self.registered = [0, 1].map(|i| register(self.first + i, WAYSTONE_KEYS[i]));
+        } else {
+            for (i, registered) in std::mem::take(&mut self.registered).into_iter().enumerate() {
+                if registered {
+                    unregister(self.first + i);
+                }
+            }
+        }
+    }
+    fn route(self, id: usize, chord: LPARAM) -> Option<usize> {
+        let i = id.checked_sub(self.first)?;
+        let key = *WAYSTONE_KEYS.get(i)?;
+        let modifiers = (chord as u32 & 0xffff) & !MOD_NOREPEAT;
+        (self.armed && self.registered[i] && modifiers == 0 && (chord >> 16) as u16 == key)
+            .then_some(i)
+    }
+}
 
 // Keep successful registrations throughout a focus session. Another foreground
 // app can release its own shortcuts a little after we receive the focus event.
@@ -162,6 +209,7 @@ thread_local! {
     static SHOW_ITEM: Cell<bool> = const { Cell::new(false) };
     static OBSERVED: Cell<HWND> = const { Cell::new(null_mut()) };
     static BINDINGS: Cell<Bindings> = const { Cell::new(Bindings::EMPTY) };
+    static WAYSTONE: Cell<WaystoneKeys> = Cell::new(WaystoneKeys::default());
     static CONFLICT: Cell<(u8, bool)> = const { Cell::new((0, false)) };
     static TASKBAR: Cell<u32> = const { Cell::new(0) };
     static RATING: Cell<bool> = const { Cell::new(true) };
@@ -256,6 +304,20 @@ pub(super) fn foreground_game() -> Option<HWND> {
 pub fn game_active() -> bool {
     foreground_game().is_some()
 }
+/// True entries are delivered through WM_HOTKEY. Only poll unbound keys.
+pub fn waystone_keys(enabled: bool) -> [bool; 2] {
+    let hwnd = WINDOW.load(Ordering::Relaxed);
+    let mut keys = WAYSTONE.get();
+    keys.update(
+        enabled && !hwnd.is_null() && !CLOSING.load(Ordering::Acquire) && game_active(),
+        |id, key| unsafe { RegisterHotKey(hwnd, id as i32, MOD_NOREPEAT, key.into()) != 0 },
+        |id| unsafe {
+            UnregisterHotKey(hwnd, id as i32);
+        },
+    );
+    WAYSTONE.set(keys);
+    keys.registered
+}
 pub fn tree_unavailable() -> bool {
     tree_shortcut() == "Unavailable"
 }
@@ -333,6 +395,7 @@ unsafe extern "system" fn on_foreground(
     }
 }
 unsafe fn deactivate(hwnd: HWND) {
+    waystone_keys(false);
     if !ACTIVE.replace(null_mut()).is_null() {
         let keys = BINDINGS.replace(Bindings::EMPTY);
         for id in 1..=FALLBACK_ID {
@@ -366,13 +429,18 @@ unsafe fn bind_missing(hwnd: HWND) {
     }
 }
 unsafe fn update_focus(hwnd: HWND) {
-    OBSERVED.set(GetForegroundWindow());
+    let fg = GetForegroundWindow();
+    OBSERVED.set(fg);
     let game = game_window();
     if game == ACTIVE.get() {
         return;
     }
+    let was_active = !ACTIVE.get().is_null();
     deactivate(hwnd);
     if game.is_null() {
+        if was_active {
+            emit(Event::WellLostFocus);
+        }
         return;
     }
     ACTIVE.set(game);
@@ -547,8 +615,12 @@ unsafe fn poll(hwnd: HWND) {
     let reading = match clipboard::read(hwnd, Some(game)) {
         Ok(s) => s,
         Err(clipboard::ReadError::Busy) => return,
-        Err(_) => {
+        Err(err) => {
+            let notify = SHOW_ITEM.replace(false) && game_active();
             cancel();
+            if notify {
+                tray::notice(hwnd, err.message());
+            }
             return;
         }
     };
@@ -572,25 +644,22 @@ unsafe fn poll(hwnd: HWND) {
 }
 
 fn deliver(route: Route, text: String) {
-    emit(match route {
-        Route::Price(lock) => Event::Price(text, lock),
-        Route::Weapon => Event::Weapon(text),
-    });
+    emit(Event::Price(text, route == Route::LockedPrice));
 }
 fn dispatch(id: usize, mut request: impl FnMut(Route)) {
     if CLOSING.load(Ordering::Acquire) {
         return;
     }
-    if matches!(id, 3 | TREE_ID | 6 | 7) {
+    if matches!(id, 3 | TREE_ID | GEAR_ID | WELL_ID) {
         dismiss_item_result();
     }
     match id {
-        1 | 2 => request(Route::Price(id == 2)),
+        1 => request(Route::Price),
+        2 => request(Route::LockedPrice),
         3 => emit(Event::Settings),
-        4 => request(Route::Weapon),
         TREE_ID => emit(Event::Passives),
-        6 => emit(Event::Gear),
-        7 => emit(Event::Well),
+        GEAR_ID => emit(Event::Gear),
+        WELL_ID => emit(Event::Well),
         _ => {}
     }
 }
@@ -613,14 +682,17 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) 
             emit(Event::Tick);
         }
         FOCUS => {
-            // A rapid Alt+Tab away and back can leave both events queued.
-            if ACTIVE.get() != w as HWND {
-                if !ACTIVE.get().is_null() {
-                    emit(Event::WellLostFocus);
-                }
-                cancel();
-            }
+            // Re-query the actual foreground window so rapid Alt+Tab bounces
+            // neither drop WellLostFocus nor spuriously cancel an active capture.
             update_focus(hwnd)
+        }
+        WM_HOTKEY if w > FALLBACK_ID => {
+            if let Some(i) = WAYSTONE.get().route(w, l) {
+                if game_active() && game_window() == ACTIVE.get() {
+                    dismiss_item_result();
+                    emit(Event::WaystoneKey(i));
+                }
+            }
         }
         WM_HOTKEY => {
             let Some(id) = BINDINGS.get().route(w) else {
@@ -638,8 +710,16 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) 
                 emit(Event::Regex);
             }
             WM_RBUTTONUP | WM_CONTEXTMENU => {
+                thread_local! {
+                    static IN_MENU: Cell<bool> = const { Cell::new(false) };
+                }
+                if IN_MENU.replace(true) {
+                    return 0;
+                }
                 dismiss_item_result();
-                if let Some(action) = tray::menu(hwnd, RATING.get()) {
+                let picked = tray::menu(hwnd, RATING.get());
+                IN_MENU.set(false);
+                if let Some(action) = picked {
                     match action {
                         Event::Exit => quit(),
                         Event::Rating => {
@@ -769,11 +849,55 @@ pub fn run(callback: fn(Event)) -> Result<(), String> {
 mod tests {
     use super::*;
     #[test]
+    fn waystone_keys_are_scoped_and_stale_or_modified_taps_are_ignored() {
+        let mut keys = WaystoneKeys::default();
+        let chord = |key: u16| (key as LPARAM) << 16;
+        let mut registrations = Vec::new();
+        for _ in 0..3 {
+            keys.update(
+                true,
+                |id, key| {
+                    registrations.push((id, key));
+                    true
+                },
+                |_| panic!("unexpected release"),
+            );
+        }
+        let first = keys.first;
+        assert!(first > FALLBACK_ID);
+        assert_eq!(registrations, [(first, VK_F6), (first + 1, VK_F7)]);
+        assert_eq!(keys.route(first, chord(VK_F6)), Some(0));
+        assert_eq!(keys.route(first + 1, chord(VK_F7)), Some(1));
+        assert_eq!(keys.route(first, chord(VK_F7)), None);
+        for modifier in [MOD_CONTROL, MOD_ALT, MOD_SHIFT, MOD_WIN] {
+            assert_eq!(keys.route(first, chord(VK_F6) | modifier as LPARAM), None);
+        }
+        let mut released = Vec::new();
+        keys.update(false, |_, _| unreachable!(), |id| released.push(id));
+        assert_eq!(released, [first, first + 1]);
+        assert_eq!(keys.route(first, chord(VK_F6)), None);
+        keys.update(true, |_, _| true, |_| unreachable!());
+        assert_eq!(keys.route(first, chord(VK_F6)), None);
+        assert_eq!(keys.route(keys.first, chord(VK_F6)), Some(0));
+    }
+    #[test]
+    fn waystone_conflict_falls_back_only_for_the_unregistered_key() {
+        let mut keys = WaystoneKeys::default();
+        keys.update(true, |_, key| key == VK_F7, |_| unreachable!());
+        assert_eq!(keys.registered, [false, true]);
+        assert_eq!(keys.route(keys.first, (VK_F6 as LPARAM) << 16), None);
+        let mut released = Vec::new();
+        keys.update(false, |_, _| unreachable!(), |id| released.push(id));
+        assert_eq!(released, [keys.first + 1]);
+        assert_eq!(keys.registered, [false, false]);
+    }
+    #[test]
     fn inactive_host_cannot_claim_a_foreground_game() {
         // A new host thread has not identified a game window yet.
         assert!(ACTIVE.get().is_null());
         assert!(foreground_game().is_none());
         assert!(!game_active());
+        assert_eq!(waystone_keys(true), [false, false]);
     }
     #[test]
     fn newer_navigation_disarms_item_delivery_without_losing_restore() {
@@ -782,7 +906,7 @@ mod tests {
             cursor: (10, 25),
             sequence: 9,
         };
-        for id in [None, Some(3), Some(TREE_ID), Some(6)] {
+        for id in [None, Some(3), Some(TREE_ID), Some(GEAR_ID), Some(WELL_ID)] {
             let navigate = || {
                 if let Some(id) = id {
                     dispatch(id, |_| panic!("unexpected item request"));
@@ -791,11 +915,11 @@ mod tests {
                 }
             };
             RELEASE.with_borrow_mut(|g| {
-                g.begin(Route::Weapon, target, 1, Instant::now());
+                g.begin(Route::LockedPrice, target, 1, Instant::now());
             });
             navigate();
             assert!(!RELEASE.with_borrow(|g| g.pending()));
-            for route in [Route::Price(false), Route::Price(true), Route::Weapon] {
+            for route in [Route::Price, Route::LockedPrice] {
                 arm_capture(target, route, Some("original".into()));
                 navigate();
                 assert!(!SHOW_ITEM.get());
@@ -818,10 +942,10 @@ mod tests {
             cursor: (0, 0),
             sequence: 19,
         };
-        arm_capture(target, Route::Price(true), Some("previous".into()));
+        arm_capture(target, Route::LockedPrice, Some("previous".into()));
         dismiss_item_result();
         assert_eq!(finish_capture("other clipboard text"), None);
-        arm_capture(target, Route::Weapon, Some("previous".into()));
+        arm_capture(target, Route::Price, Some("previous".into()));
         dismiss_item_result();
         cancel();
         assert_eq!(finish_capture("Item Class: Test"), None);
@@ -916,7 +1040,7 @@ mod tests {
             assert!(!keys.fallback && keys.attempts < 3);
             now = retry;
         }
-        assert_eq!(calls, [1, 2, 3, 4, 5, 6, 7, 5, 5, 8]);
+        assert_eq!(calls, [1, 2, 3, 4, 5, 6, TREE_ID, TREE_ID, FALLBACK_ID]);
         assert_eq!(keys.route(TREE_ID), None);
         assert_eq!(keys.route(FALLBACK_ID), Some(TREE_ID));
         assert!(keys.warning().contains("Ctrl+Alt+F8"));
@@ -975,13 +1099,27 @@ mod tests {
     fn shortcuts_do_not_conflict_or_reserve_ctrl_c() {
         let mut seen = std::collections::HashSet::new();
         for (mods, key, _) in SHORTCUTS {
-            assert_ne!(key, VK_C);
+            assert!(!matches!(key, VK_A | VK_S | VK_D | VK_W | VK_C));
             assert!(seen.insert((mods, key)));
         }
-        assert!(seen.contains(&(MOD_CONTROL | MOD_ALT, VK_W)));
+        assert_eq!(SHORTCUTS[0], (MOD_CONTROL, VK_F, "Ctrl+F"));
+        assert_eq!(SHORTCUTS[1], (MOD_CONTROL | MOD_ALT, VK_F, "Ctrl+Alt+F"));
+        assert!(!seen.contains(&(MOD_CONTROL, VK_E)));
+        assert_eq!(
+            SHORTCUTS[TREE_ID - 1],
+            (MOD_CONTROL | MOD_ALT, VK_T, "Ctrl+Alt+T")
+        );
+        assert_eq!(
+            SHORTCUTS[GEAR_ID - 1],
+            (MOD_CONTROL | MOD_ALT, VK_G, "Ctrl+Alt+G")
+        );
+        assert_eq!(
+            SHORTCUTS[WELL_ID - 1],
+            (MOD_CONTROL | MOD_ALT, VK_E, "Ctrl+Alt+E")
+        );
         assert!(!seen.contains(&(MOD_CONTROL | MOD_ALT, VK_H)));
         assert!(seen.contains(&(MOD_CONTROL | MOD_ALT, VK_T)));
         assert!(seen.contains(&(MOD_CONTROL | MOD_ALT, VK_G)));
-        assert!(seen.contains(&(MOD_CONTROL | MOD_ALT, VK_A)));
+        assert!(seen.contains(&(MOD_CONTROL | MOD_ALT, VK_E)));
     }
 }

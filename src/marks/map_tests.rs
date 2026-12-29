@@ -132,6 +132,21 @@ fn saved_map_multileg_previews_use_real_links_and_keep_controls_clear() {
     assert_eq!(map_leg(&a).unwrap().start, 22616);
     assert!(a.hud.map.is_none() && a.hud.picker.is_none());
 
+    render_map_previews(&mut a, "RouteMap", false);
+    // Follow the middle stop and return to the default zoom so all three
+    // destinations fit. The two enabled arrows flank the leg count.
+    a.act(Act::Path(Cmd::Shift(-1)));
+    a.act(Act::MapZoom(-1));
+    a.act(Act::MapZoom(-1));
+    a.act(Act::MapCentre);
+    assert_eq!(map_leg(&a).unwrap().path.last(), Some(&20416));
+    let plan = &a.hud.distance.as_ref().unwrap().plan;
+    assert_eq!(plan.total(a.profile.review.as_ref().unwrap()), 15);
+    render_map_previews(&mut a, "MapFocus", true);
+    assert_eq!(serde_json::to_vec(&a.profile).unwrap(), profile);
+}
+
+fn render_map_previews(a: &mut App, label: &str, next: bool) {
     for pct in [100, 125, 150] {
         let scale = f64::from(pct) / 100.;
         a.scale = scale;
@@ -142,11 +157,17 @@ fn saved_map_multileg_previews_use_real_links_and_keep_controls_clear() {
         )
         .unwrap();
         a.render(&mut canvas);
+        assert_eq!(
+            a.actions.iter().any(|v| v.1 == Act::Path(Cmd::Shift(1))),
+            next,
+            "next leg state in {label} at {pct}%"
+        );
         for action in [
             Act::TreeMap,
             Act::MapCentre,
             Act::MapZoom(-1),
             Act::MapZoom(1),
+            Act::Path(Cmd::Shift(-1)),
             Act::Path(Cmd::Branch),
             Act::Path(Cmd::Undo),
             Act::Path(Cmd::Reset),
@@ -176,10 +197,30 @@ fn saved_map_multileg_previews_use_real_links_and_keep_controls_clear() {
         if let Some(dir) = std::env::var_os("WAYGLASS_TEST_PREVIEWS").filter(|v| !v.is_empty()) {
             let dir = std::path::PathBuf::from(dir);
             std::fs::create_dir_all(&dir).unwrap();
-            canvas.save(&dir.join(format!("RouteMap-{pct}.png")));
+            canvas.save(&dir.join(format!("{label}-{pct}.png")));
         }
     }
-    assert_eq!(serde_json::to_vec(&a.profile).unwrap(), profile);
+}
+
+#[test]
+fn no_match_saved_actions_drop_stale_projection_and_keep_live_pick_disabled() {
+    for action in [Act::ConfirmTree, Act::TreeMap] {
+        let mut a = example(true);
+        a.attached = true;
+        a.hud.confirm = true;
+        assert!(a.hud.map.is_some() && a.hud.view.is_some());
+        assert!(a.origin.is_null());
+        press_route_control(&mut a, action);
+        assert!(!a.hud.confirm);
+        assert!(a.hud.view.is_none() && a.hud.map.is_none() && a.hud.spots.is_empty());
+        assert_eq!(a.map_open(), action == Act::TreeMap);
+        if a.map_open() {
+            a.act(Act::TreeMap);
+        }
+        assert_controls(&mut a);
+        assert!(!a.actions.iter().any(|e| e.1 == Act::Path(Cmd::Pick)));
+        assert!(a.hud.picker.is_none() && a.hud.pick_wait.is_none());
+    }
 }
 
 #[test]
@@ -190,6 +231,7 @@ fn no_screen_match_opens_planning_map_directly_then_returns_to_route() {
     let mut c = Canvas::new(324, 225, 1.).unwrap();
     a.render(&mut c);
     assert!(a.actions.iter().any(|e| e.1 == Act::TreeMap));
+    assert!(a.actions.iter().any(|e| e.1 == Act::Page(Page::Tree)));
     if let Some(dir) = std::env::var_os("WAYGLASS_TEST_PREVIEWS") {
         c.save(&std::path::PathBuf::from(dir).join("NoMatch-100.png"));
     }
@@ -233,6 +275,15 @@ fn private_no_match_three_node_clicks_follow_windows_dispatch() {
             assert_eq!(IsWindowVisible(hwnd), 0);
         }
     };
+    click(174, 161);
+    STATE.with_borrow_mut(|s| {
+        let app = s.as_mut().unwrap();
+        assert_eq!(app.page, Page::Tree);
+        assert!(app.hud.confirm && app.hud.map.is_none());
+        app.act(Act::Previous);
+        assert_eq!(app.page, Page::Inspect);
+        assert!(app.hud.confirm && app.hud.picker.is_none());
+    });
     click(165, 195);
     STATE.with_borrow(|s| assert!(s.as_ref().unwrap().map_open()));
     click(279, 385);
@@ -266,5 +317,37 @@ fn paused_rings_offer_direct_map_while_matched_tree_keeps_notables() {
             app.act(Act::TreeMap);
             assert!(app.map_open() && app.hud.picker.is_none());
         }
+    }
+}
+
+#[test]
+fn saved_map_tracks_shifted_leg_and_fits_leg_label() {
+    let mut a = example(false);
+    open_map(&mut a);
+    assert!(a.map_press((320, 256)));
+    assert!(a.map_motion((334, 237)));
+    assert!(a.map_motion((354, 219)));
+    a.map_release((354, 219));
+    map_click(&mut a, (313, 348));
+    map_click(&mut a, (267, 322));
+    map_click(&mut a, (207, 384));
+    a.act(Act::Path(Cmd::Shift(-1)));
+    let leg = map_leg(&a).unwrap();
+    assert_eq!(
+        (leg.start, leg.path.last(), leg.path.len()),
+        (34473, Some(&26885), 6)
+    );
+    for pct in [100, 125, 150] {
+        let scale = f64::from(pct) / 100.;
+        a.scale = scale;
+        let mut canvas = Canvas::new(
+            (640. * scale).round() as i32,
+            (556. * scale).round() as i32,
+            scale,
+        )
+        .unwrap();
+        a.render(&mut canvas);
+        assert!(canvas.fits("Leg 63/64  48", (15 + 153, 442, 151, 29), 14, 5));
+        assert!(canvas.fits("Leg 10/64  100", (15 + 153, 442, 151, 29), 14, 5));
     }
 }

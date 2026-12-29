@@ -235,6 +235,7 @@ pub struct Hud {
     pub view: Option<registration::View>,
     pub map: Option<registration::Mapping>,
     pub spots: Vec<Spot>,
+    pub spots_truncated: bool,
     pub active: Option<usize>,
     pub extra: bool,
     pub notables: bool,
@@ -337,12 +338,14 @@ impl Hud {
                 .iter()
                 .filter(|(id, n)| {
                     (r.notables.contains(n) || r.keystones.contains(n))
-                        && registration::position(&r.tree, *id).is_some()
+                        && registration::main_tree(&r.tree, *id)
                 })
                 .cloned()
                 .collect();
-            self.anchors.sort_by(|a, b| a.1.cmp(&b.1));
-            self.anchors.dedup_by(|a, b| a.1 == b.1);
+            self.anchors.sort_by_key(|a| a.0);
+            self.anchors.dedup_by_key(|a| a.0);
+            self.anchors
+                .sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
             self.map = self.view.as_ref().and_then(|v| {
                 v.auto(
                     &r.tree,
@@ -450,6 +453,9 @@ impl Hud {
     }
     pub(super) fn suspend(&mut self) {
         self.scan.abort();
+        if let Some(local) = &mut self.local {
+            local.suspend_input();
+        }
         self.return_after_click = false;
         self.picker = None;
         self.pick_wait = None;
@@ -663,10 +669,12 @@ impl App {
         let h = &mut self.hud;
         match act {
             Act::ConfirmTree if h.tree && h.confirm => {
-                if !self.test && (!host::game_active() || game_rect(self.origin) != Some(h.rect)) {
-                    self.note = "Return to the open passive tree.".into();
-                    return;
-                }
+                // This is a saved-build action, even when Wayglass itself
+                // has focus. Never reuse a live projection on this path.
+                // Only a new foreground scan can enable rings or picking.
+                h.view = None;
+                h.map = None;
+                h.moved = false;
                 let pending = h.pending.take();
                 h.confirm = false;
                 h.prepare(&self.profile);
@@ -850,19 +858,32 @@ impl App {
                 .as_ref()
                 .is_some_and(|r| !routes::notables(&r.tree).is_empty());
             let message = if mappable {
-                "Zoom out to show more allocated nodes.\nOr use the planning map now,\nwithout a screen match."
+                "Open the saved map or report now.\nFor rings, open the passive tree,\nzoom out and rescan."
+            } else if self.profile.review.is_none() {
+                "Open Report to import a build.\nFor rings, open the passive tree,\nzoom out and rescan."
             } else {
-                "Show the passive tree and rescan.\nOpen your saved tree to review\nthe last imported build."
+                "Open Report to review your build.\nThis tree version has no map data."
             };
             c.text(message, (14, 80, 296, 63), 14, FG, 17);
             self.btn(
                 c,
-                (14, 145, 176, 32),
-                "Use saved tree",
-                true,
+                (14, 145, 113, 32),
+                if self.profile.review.is_some() {
+                    "Saved tree"
+                } else {
+                    "Import options"
+                },
+                false,
                 Act::ConfirmTree,
             );
-            self.btn(c, (195, 145, 114, 32), "Rescan", false, Act::Rescan);
+            self.btn(
+                c,
+                (131, 145, 87, 32),
+                "Report",
+                !mappable,
+                Act::Page(Page::Tree),
+            );
+            self.btn(c, (222, 145, 87, 32), "Rescan", false, Act::Rescan);
             if mappable {
                 self.btn(
                     c,
@@ -940,7 +961,13 @@ impl App {
                     &s.title,
                     (16, 45, 292, 25),
                     size,
-                    if s.level == 2 { RED } else { GOLD },
+                    if s.level == 2 {
+                        RED
+                    } else if s.level == 0 && tree {
+                        0x81e6cc
+                    } else {
+                        GOLD
+                    },
                     5,
                 );
                 c.image("rule", (33, 69, 258, 5));
@@ -1198,7 +1225,7 @@ mod tests {
         let mut c = Canvas::new(324, 225, 1.).unwrap();
         a.render(&mut c);
         assert!(a.actions.iter().any(|e| e.1 == Act::ConfirmTree));
-        assert!(!a.actions.iter().any(|e| e.1 == Act::Page(Page::Tree)));
+        assert!(a.actions.iter().any(|e| e.1 == Act::Page(Page::Tree)));
         a.act(Act::ConfirmTree);
         assert!(!a.hud.confirm && a.hud.map.is_none());
         a.render(&mut c);
@@ -1431,6 +1458,50 @@ mod tests {
         assert_eq!(a.hud.spots[2].lines[0], "Unused");
         assert!(a.hud.hit(POINT { x: -1200, y: 780 }));
         assert!(a.hud.active.is_none());
+    }
+    #[test]
+    fn anchors_exclude_ascendancy_and_keep_same_name_notables() {
+        let mut h = Hud {
+            tree: true,
+            ..Default::default()
+        };
+        let review = passives::Review {
+            tree: "1_0".into(),
+            notables: vec!["Devastation".into()],
+            active_nodes: vec![
+                (48006, "Devastation".into()),
+                (1155, "Devastation".into()),
+                (1155, "Devastation".into()),
+                (62804, "Devastation".into()),
+            ],
+            ..Default::default()
+        };
+        assert!(registration::position("1_0", 62804).is_some());
+        assert!(!registration::main_tree("1_0", 62804));
+        h.prepare(&Profile {
+            review: Some(review),
+            ..Default::default()
+        });
+        assert_eq!(
+            h.anchors,
+            vec![(1155, "Devastation".into()), (48006, "Devastation".into())]
+        );
+    }
+    #[test]
+    fn hovered_tree_notable_title_uses_teal_ink() {
+        let mut a = mapped_app(false);
+        assert_eq!(a.hud.spots[0].level, 0);
+        let mut hovered = Canvas::new(324, 225, 1.).unwrap();
+        a.hud.active = Some(0);
+        a.render(&mut hovered);
+        let px = hovered.fixture_pixels();
+        let has_teal = (45..70).any(|y| {
+            (16..308).any(|x| {
+                let i = (y * 324 + x) * 4;
+                px[i] >= 0x90 && px[i + 1] >= 0xb0 && px[i + 2] <= 0xa0
+            })
+        });
+        assert!(has_teal);
     }
     #[test]
     #[ignore = "Creates private hidden marker windows"]

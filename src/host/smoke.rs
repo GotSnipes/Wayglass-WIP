@@ -111,7 +111,7 @@ fn private_win32_smoke() {
             CALLBACK.set(Some(record));
             EVENTS.with_borrow_mut(Vec::clear);
             emit(Event::Ready);
-            for id in [1, 2, 4] {
+            for id in [1, 2] {
                 SendMessageW(h, WM_HOTKEY, id, 0);
                 SendMessageW(h, WM_TIMER, 10, 1); // old sequence
                 SendMessageW(h, WM_TIMER, 11, 0); // busy
@@ -121,7 +121,7 @@ fn private_win32_smoke() {
             SendMessageW(h, WM_HOTKEY, 1, 0);
             SendMessageW(h, FOCUS, 0, 0);
             SendMessageW(h, WM_TIMER, 11, 1);
-            for id in [3, 5, 6, 7] {
+            for id in [3, TREE_ID, GEAR_ID, WELL_ID] {
                 SendMessageW(h, WM_HOTKEY, id, 0);
             }
             SendMessageW(h, WM_HOTKEY, 2, 0);
@@ -150,7 +150,6 @@ fn private_win32_smoke() {
                         "Ready",
                         "Price(\"Item Class: Test\", false)",
                         "Price(\"Item Class: Test\", true)",
-                        "Weapon(\"Item Class: Test\")",
                         "Settings",
                         "Passives",
                         "Gear",

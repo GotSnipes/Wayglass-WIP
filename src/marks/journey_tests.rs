@@ -20,6 +20,32 @@ fn planner(r: &Review) -> Measure {
 }
 
 #[test]
+fn including_an_existing_stop_keeps_focus_but_explicit_selection_can_retrace() {
+    for tree in TREES {
+        let r = build(tree, &[6544]);
+        let mut d = planner(&r);
+        d.selected = Some((6544, routes::find(&r, 6544)));
+        d.plan_cmd(&r, Cmd::Include).unwrap();
+        // Distance can hold only a notable. Temporal Mastery (12412)
+        // is a notable on both trees, unlike travel node 27373.
+        d.plan_cmd(&r, Cmd::Select(12412)).unwrap();
+        d.plan_cmd(&r, Cmd::Select(1207)).unwrap();
+        d.plan_cmd(&r, Cmd::Shift(-1)).unwrap();
+        for held in [6544, 12412] {
+            d.plan_cmd(&r, Cmd::Back).unwrap();
+            let route = routes::find(&r, held).expect("held stop is a reachable notable");
+            d.selected = Some((held, Ok(route)));
+            d.plan_cmd(&r, Cmd::Include).unwrap();
+            assert_eq!((d.plan.legs.len(), d.plan.index), (2, 0));
+            assert_eq!(d.plan.tail(), Some(1207));
+        }
+        d.plan_cmd(&r, Cmd::Select(6544)).unwrap();
+        assert_eq!(d.plan.legs.len(), 3);
+        assert_eq!(d.plan.tail(), Some(6544));
+    }
+}
+
+#[test]
 fn detached_start_and_retraced_chain_count_each_new_node_once() {
     for tree in TREES {
         let r = build(tree, &[22928, 56061]);
@@ -62,6 +88,22 @@ fn detached_start_and_retraced_chain_count_each_new_node_once() {
         d.plan_cmd(&r, Cmd::Undo).unwrap();
         assert!(!d.plan.ready());
         assert!(d.plan.step_route().is_none());
+    }
+}
+
+#[test]
+fn missing_build_start_leaves_manual_planning_available() {
+    for tree in TREES {
+        for ids in [&[][..], &[u32::MAX][..]] {
+            let r = build(tree, ids);
+            let mut d = planner(&r);
+            assert!(d.plan_cmd(&r, Cmd::Owned).is_err());
+            assert!(!d.plan.ready());
+            d.plan_cmd(&r, Cmd::Select(1207)).unwrap();
+            d.plan_cmd(&r, Cmd::Select(6544)).unwrap();
+            assert_eq!(d.plan.origin, Some(1207));
+            assert_eq!(d.plan.total(&r), 6);
+        }
     }
 }
 
@@ -198,4 +240,90 @@ fn synthetic_pick_distinguishes_same_name_nodes_and_rejects_their_gap() {
         assert_eq!(pick_at(tree, &map, gap), None);
         assert_eq!(pick_at(tree, &map, (100, 100)), None);
     }
+}
+
+#[test]
+fn chained_stops_and_origin_are_never_downgraded_by_later_legs() {
+    for tree in TREES {
+        let r = build(tree, &[]);
+        let mut d = planner(&r);
+        d.plan_cmd(&r, Cmd::Select(1207)).unwrap();
+        d.plan_cmd(&r, Cmd::Select(6544)).unwrap();
+        d.plan_cmd(&r, Cmd::Select(27373)).unwrap();
+        let mut spots = Vec::new();
+        d.plan.spots(|id, level| spots.push((id, level)));
+        assert_eq!(spots.first(), Some(&(27373, 4)));
+        let by_id: std::collections::HashMap<_, _> = spots.into_iter().collect();
+        assert_eq!(by_id[&6544], 4);
+        assert_eq!(by_id[&27373], 4);
+        assert_eq!(by_id[&1207], 0);
+
+        d.plan_cmd(&r, Cmd::Select(1207)).unwrap();
+        let mut spots = std::collections::HashMap::new();
+        d.plan.spots(|id, level| {
+            spots.insert(id, level);
+        });
+        assert_eq!(spots[&1207], 4);
+        assert_eq!(spots[&6544], 4);
+        assert_eq!(spots[&27373], 4);
+    }
+}
+
+#[test]
+fn detached_origin_revisit_is_distinguished_from_build_allocations() {
+    for tree in TREES {
+        let r = build(tree, &[22928, 56061]);
+        let mut d = planner(&r);
+        for id in [1207, 6544, 27373] {
+            d.plan_cmd(&r, Cmd::Select(id)).unwrap();
+        }
+        assert!(!d.plan.revisits_origin(&r, d.plan.step_route().unwrap()));
+        d.plan_cmd(&r, Cmd::Select(1207)).unwrap();
+        let ret = d.plan.step_route().unwrap();
+        assert_eq!(ret.path.len(), 3);
+        assert_eq!(ret.allocated(&r), 1);
+        assert!(d.plan.revisits_origin(&r, ret));
+        assert_eq!(d.plan.total(&r), 4);
+
+        let owned_origin = build(tree, &[1207, 22928, 56061]);
+        assert_eq!(ret.allocated(&owned_origin), 2);
+        assert!(!d.plan.revisits_origin(&owned_origin, ret));
+    }
+}
+
+#[test]
+fn include_on_owned_notable_seeds_origin_without_empty_leg() {
+    for tree in TREES {
+        let r = build(tree, &[6544]);
+        let mut d = Measure::new(tree, None);
+        d.selected = Some((6544, routes::find(&r, 6544)));
+        assert!(d.selected.as_ref().unwrap().1.as_ref().unwrap().path.is_empty());
+        d.plan_cmd(&r, Cmd::Include).unwrap();
+        assert!(d.plan.legs.is_empty());
+        assert_eq!((d.plan.origin, d.plan.total(&r)), (Some(6544), 0));
+    }
+}
+
+#[test]
+fn planned_edges_are_canonical_unique_and_follow_actual_steps() {
+    let r = build("1_0", &[1207]);
+    let mut d = planner(&r);
+    d.plan_cmd(&r, Cmd::Owned).unwrap();
+    d.plan_cmd(&r, Cmd::Select(38323)).unwrap();
+    d.plan_cmd(&r, Cmd::Select(22928)).unwrap();
+    assert_eq!(d.plan.edges(), vec![(1207, 38323), (22928, 38323)]);
+}
+
+#[test]
+fn reset_clears_selected_notable_and_returns_to_hover() {
+    let r = build("1_0", &[1207]);
+    let mut d = Measure::new("1_0", None);
+    d.selected = Some((6544, routes::find(&r, 6544)));
+    d.plan_cmd(&r, Cmd::Include).unwrap();
+    assert!(d.plan.ready());
+    d.plan_cmd(&r, Cmd::Reset).unwrap();
+    assert!(!d.plan.ready());
+    assert!(d.selected.is_none());
+    d.plan_cmd(&r, Cmd::Back).unwrap();
+    assert_eq!(d.mode, Mode::Hover);
 }

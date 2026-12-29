@@ -138,7 +138,7 @@ impl Frame<'_> {
 
     // Probe both opposite edges at the same time. Ignore occasional bright
     // pixels (e.g. an FPS counter), but never treat a dark scene as a bar.
-    fn border(&self, vertical: bool) -> usize {
+    fn border(&self, vertical: bool, end: bool) -> usize {
         let (across, depth) = if vertical {
             (self.h, self.w)
         } else {
@@ -164,7 +164,7 @@ impl Frame<'_> {
         };
         // Permit e.g. a centred 16:9 viewport on a 32:9 monitor.
         (0..=depth * 3 / 10)
-            .find(|&i| !blank(i) || !blank(depth - i - 1))
+            .find(|&i| !blank(if end { depth - i - 1 } else { i }))
             .unwrap_or(0)
     }
 
@@ -302,15 +302,17 @@ pub(crate) fn classify(data: &[u8], w: usize, h: usize) -> bool {
     if frame.tree() {
         return true;
     }
-    let top = frame.border(false);
-    let left = frame.border(true);
-    if top < 3 && left < 3 {
+    let top = frame.border(false, false);
+    let bottom = frame.border(false, true);
+    let left = frame.border(true, false);
+    let right = frame.border(true, true);
+    if top < 3 && bottom < 3 && left < 3 && right < 3 {
         return false;
     }
     frame.top = top;
     frame.left = left;
-    frame.w -= left * 2;
-    frame.h -= top * 2;
+    frame.w -= left + right;
+    frame.h -= top + bottom;
     frame.w >= 480 && frame.h >= 360 && frame.w >= frame.h && frame.tree()
 }
 

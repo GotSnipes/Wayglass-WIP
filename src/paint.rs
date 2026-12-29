@@ -32,6 +32,64 @@ struct Sprite {
     scaled: Option<(i32, i32, Vec<u8>)>,
 }
 impl Sprite {
+    // The two pilasters in the shared trade frame end square under the grille.
+    // Turn each inner rail into the lintel and seat the joint under a brass cap.
+    // Work once, at the artwork's native size, before caching or DPI scaling.
+    fn finish_rails(&mut self) {
+        if (self.w, self.h) != (488, 658) {
+            return;
+        }
+        for right in [false, true] {
+            let rail = if right { 13.5 } else { 14.5 };
+            for y in 97..119 {
+                for x in 5..32 {
+                    let col = if right { 487 - x } else { x };
+                    let off = (y * 488 + col) * 4;
+                    let pixel = &mut self.pixels[off..off + 3];
+                    let u = x as f32 + 0.5;
+                    let v = y as f32 + 0.5;
+                    let mut glaze = |color: u32, opacity: f32| {
+                        let k = opacity.clamp(0., 1.);
+                        for (channel, p) in pixel.iter_mut().enumerate() {
+                            let ink = ((color >> (channel * 8)) & 255) as f32;
+                            *p = (*p as f32 + (ink - *p as f32) * k).round() as u8;
+                        }
+                    };
+                    let fade = ((32. - u) / 9.).clamp(0., 1.) * ((119. - v) / 5.).clamp(0., 1.);
+                    let arc = |radius: f32| {
+                        (rail + radius - u)
+                            .max(0.)
+                            .hypot((104.5 + radius - v).max(0.))
+                            - radius
+                    };
+                    if v >= 103. && u >= rail {
+                        let d = arc(11.);
+                        glaze(0x130e0b, (d + 1.5) * fade);
+                        glaze(0x493727, (1.8 - d.abs()) * fade);
+                        glaze(0x99805a, (1. - d.abs()) * fade);
+                        glaze(0x614c33, (0.9 - arc(5.).abs()) * fade);
+                    }
+                    let t = (u - (5. + rail) * 0.5) / ((rail - 5.) * 0.5);
+                    let lip = (v - 103.).abs() + 1.2 * t.abs();
+                    let sheen = (1. - (t + 0.4).abs()).max(0.);
+                    let a = (1.7 - t.abs()).clamp(0., 1.);
+                    glaze(0x0d0a07, (6.2 - lip) * a);
+                    glaze(0x644b32, (4.8 - lip) * a);
+                    glaze(0x251a11, (3.7 - lip) * a);
+                    glaze(0x95774d, (3.0 - lip) * a * sheen);
+                    glaze(
+                        0xe9c68e,
+                        (1. - (v - 101.5 - 0.6 * t.abs()).abs()) * a * (0.35 + 0.6 * sheen),
+                    );
+                    glaze(0x120e09, (1. - (v - 104.5 + 0.5 * t.abs()).abs()) * a);
+                    glaze(
+                        0xcda36b,
+                        (1. - (v - 105.5 + 0.5 * t.abs()).abs()) * a * sheen,
+                    );
+                }
+            }
+        }
+    }
     fn new(bytes: &[u8]) -> Self {
         Self::decode(bytes, false).expect("invalid built-in sprite")
     }
@@ -100,6 +158,35 @@ impl Sprite {
             scaled: None,
         }
     }
+    // Centre-aligned interpolation for icons above their native resolution.
+    // Keep RGB premultiplied right through filtering to avoid dark fringes.
+    fn enlarge(&self, w: i32, h: i32) -> Vec<u8> {
+        let taps = |i: i32, src: i32, dst: i32| {
+            let v = (((2 * i + 1) * src - dst) * 128 / dst).clamp(0, (src - 1) * 256);
+            [
+                (v / 256, 256 - v % 256),
+                ((v / 256 + 1).min(src - 1), v % 256),
+            ]
+        };
+        let mut output = Vec::with_capacity((w * h * 4) as usize);
+        for j in 0..h {
+            let ys = taps(j, self.h, h);
+            for i in 0..w {
+                let xs = taps(i, self.w, w);
+                let mut acc = [0u32; 4];
+                for (y, dy) in ys {
+                    for (x, dx) in xs {
+                        let at = ((y * self.w + x) * 4) as usize;
+                        for (sum, c) in acc.iter_mut().zip(&self.pixels[at..at + 4]) {
+                            *sum += u32::from(*c) * (dx * dy) as u32;
+                        }
+                    }
+                }
+                output.extend(acc.map(|v| ((v + 32768) >> 16) as u8));
+            }
+        }
+        output
+    }
     /// Area average premultiplied RGBA before blending. Fully transparent
     /// pixels never contribute hidden RGB values to the silhouette.
     fn icon(&mut self, w: i32, h: i32) -> &[u8] {
@@ -107,6 +194,10 @@ impl Sprite {
             return &self.pixels;
         }
         if self.scaled.as_ref().is_none_or(|s| (s.0, s.1) != (w, h)) {
+            if w >= self.w && h >= self.h {
+                self.scaled = Some((w, h, self.enlarge(w, h)));
+                return &self.scaled.as_ref().unwrap().2;
+            }
             let mut output = Vec::with_capacity((w * h * 4) as usize);
             let area = (self.w * self.h) as u32;
             for j in 0..h {
@@ -190,6 +281,12 @@ impl Canvas {
     // Match the pin's cast rim and engrave an aperture in the centre.
     // Draw into the existing surface so the outer alpha is left intact.
     pub(super) fn snapshot_seal(&self, bounds: Box4, saved: bool, hot: bool) {
+        self.header_seal(bounds, saved, hot, false);
+    }
+    pub(super) fn back_seal(&self, bounds: Box4, hot: bool) {
+        self.header_seal(bounds, false, hot, true);
+    }
+    fn header_seal(&self, bounds: Box4, saved: bool, hot: bool, back: bool) {
         self.image(if hot { "pinhot" } else { "pin" }, bounds);
         let r = self.rect(bounds);
         if r.left < 0 || r.top < 0 || r.right > self.w || r.bottom > self.h {
@@ -223,6 +320,22 @@ impl Canvas {
                         0x130e09,
                         (d + y * 0.4) / 14.,
                     );
+                    let p = &mut surface[(j * self.w + i) as usize];
+                    if back {
+                        // Bevel the arrow in logical coordinates, including fractional DPI.
+                        let arrow = |x: f32, y: f32| {
+                            let head = ((x + 7.0 - y.abs()).abs()
+                                * std::f32::consts::FRAC_1_SQRT_2
+                                - 1.35)
+                                .max((x + y.abs() - 7.25) * std::f32::consts::FRAC_1_SQRT_2);
+                            head.min((y.abs() - 1.25).max((x - 1.0).abs() - 7.5))
+                        };
+                        color = mix(color, 0x0c0704, aa(arrow(x, y - 1.0) - 0.55));
+                        color = mix(color, if hot { 0xfff3be } else { gold }, aa(arrow(x, y)));
+                        color = mix(color, 0xffefc1, aa(arrow(x, y)) * aa(-arrow(x, y - 0.8)));
+                        *p = mix(*p, color, aa(d - 13.15));
+                        continue;
+                    }
                     let bx = x.abs() - 8.55;
                     let by = (y - 1.).abs() - 5.15;
                     let body =
@@ -245,7 +358,6 @@ impl Canvas {
                         aa(aperture - 3.25),
                     );
                     color = mix(color, 0xffddb0, aa((x + 1.1).hypot(y - 0.05) - 0.95));
-                    let p = &mut surface[(j * self.w + i) as usize];
                     *p = mix(*p, color, aa(d - 13.15));
                 }
             }
@@ -335,7 +447,7 @@ impl Canvas {
                 name
             };
             let img = cache.entry(key).or_insert_with(|| {
-                Sprite::new(match name {
+                let mut sprite = Sprite::new(match name {
                     "slate" => include_bytes!("../art/slate.png"),
                     "socket" => include_bytes!("../art/socket.png"),
                     "quarry" => include_bytes!("../art/quarry.png"),
@@ -344,13 +456,6 @@ impl Canvas {
                     "atlas-compact" => include_bytes!("../art/atlas-compact.png"),
                     "atlas-tree" => include_bytes!("../art/atlas-tree.png"),
                     "atlas-stone" => include_bytes!("../art/atlas-stone.png"),
-                    "atlas-physical" => include_bytes!("../art/atlas-physical.png"),
-                    "atlas-fire" => include_bytes!("../art/atlas-fire.png"),
-                    "atlas-cold" => include_bytes!("../art/atlas-cold.png"),
-                    "atlas-lightning" => include_bytes!("../art/atlas-lightning.png"),
-                    "atlas-chaos" => include_bytes!("../art/atlas-chaos.png"),
-                    "atlas-elemental" => include_bytes!("../art/atlas-elemental.png"),
-                    "atlas-swords" => include_bytes!("../art/atlas-swords.png"),
                     "atlas-key" => include_bytes!("../art/atlas-key.png"),
                     "atlas-key-active" => include_bytes!("../art/atlas-key-active.png"),
                     "well-inset" | "well-face" => include_bytes!("../art/well-inset.png"),
@@ -393,7 +498,11 @@ impl Canvas {
                     "gold" => include_bytes!("../art/gold.png"),
                     "select" => include_bytes!("../art/select.png"),
                     _ => include_bytes!("../art/field.png"),
-                })
+                });
+                if name == "back" {
+                    sprite.finish_rails();
+                }
+                sprite
             });
             if img.transparent {
                 let (w, h) = (a.right - a.left, a.bottom - a.top);
@@ -690,6 +799,20 @@ impl Drop for Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dpi_enlargement_blends_the_edge_without_a_black_halo() {
+        let mut seal = Sprite {
+            w: 2,
+            h: 1,
+            pixels: vec![0, 0, 0, 0, 80, 120, 200, 255],
+            transparent: true,
+            scaled: None,
+        };
+        assert_eq!(
+            seal.icon(4, 1),
+            &[0, 0, 0, 0, 20, 30, 50, 64, 60, 90, 150, 191, 80, 120, 200, 255]
+        );
+    }
     #[test]
     fn optional_icons_reject_wrong_shape_and_malformed_bytes() {
         assert!(Sprite::decode(&[0; 32], true).is_none());

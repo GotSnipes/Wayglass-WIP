@@ -77,12 +77,12 @@ static IGNORE: LazyLock<Regex> = pattern!(
 static ADVANCED: LazyLock<Regex> =
     pattern!(r"\(\s*[+-]?[0-9]+(?:\.[0-9]+)?\s*-\s*[+-]?[0-9]+(?:\.[0-9]+)?\s*\)");
 static SPECIAL: LazyLock<Regex> = pattern!(
-    r"(?i)^(?:\{\s*(?:Desecrated|Fractured|Implicit|Enchant)\b)|\((?:desecrated|fractured|implicit|enchant)\)$"
+    r"(?i)^(?:\{\s*(?:Corrupted\s+)?(?:Desecrated|Fractured|Implicit|Enchant)\b)|\((?:desecrated|fractured|implicit|enchant)\)$"
 );
 static NUMBER: LazyLock<Regex> = pattern!(r"[0-9]{1,4}");
-static PERCENT: LazyLock<Regex> = pattern!(r"([+-]?[0-9]{1,4})\s*%");
+static PERCENT: LazyLock<Regex> = pattern!(r"([+-]?[0-9]{1,4}(?:\.[0-9]+)?)\s*%");
 static CRIT_SECOND: LazyLock<Regex> = pattern!(
-    r"(?i)^\s*(?:increased\s+)?crit(?:ical)?(?: hit| strike)? (?:damage bonus|multiplier)"
+    r"(?i)^\s*(?:(?:increased|more)\s+)?(?:monster\s+)?crit(?:ical)?(?: hit| strike)? (?:damage bonus|multiplier)"
 );
 static STUN_SECOND: LazyLock<Regex> = pattern!(r"(?i)^\s*increased (?:monster )?stun threshold");
 
@@ -103,7 +103,7 @@ fn read_rolls(rule: &Rule, line: &str, rolls: &mut [Option<i32>; 2]) -> Option<(
         let after = &line[range.end()..];
         let second = (rule.id == "crit" && CRIT_SECOND.is_match(after))
             || (rule.id == "threshold" && STUN_SECOND.is_match(after));
-        let mut n = c[1].parse::<i32>().ok()?;
+        let mut n = c[1].parse::<f64>().ok()?.round() as i32;
         if matches!(
             rule.id.as_str(),
             "recovery" | "cooldown" | "curseDef" | "flask"
@@ -116,7 +116,7 @@ fn read_rolls(rule: &Rule, line: &str, rolls: &mut [Option<i32>; 2]) -> Option<(
         }
         *slot = Some(n);
         found = true;
-        if !matches!(rule.id.as_str(), "crit" | "threshold") {
+        if !matches!(rule.id.as_str(), "crit" | "threshold") && found {
             break;
         }
     }
@@ -178,6 +178,7 @@ pub fn parse(text: &str) -> Option<Stone> {
     let mut start = None;
     let mut class = false;
     let mut normal = false;
+    let mut rarity: Option<&str> = None;
     for (idx, line) in lines.iter().enumerate() {
         let lower = line.to_ascii_lowercase();
         if let Some(c) = lower.strip_prefix("item class:") {
@@ -189,11 +190,14 @@ pub fn parse(text: &str) -> Option<Stone> {
         if lower == "unidentified" || lower.contains("unrevealed") {
             return None;
         }
-        if lower == "rarity: rare" {
-            stone.rare = true;
-        }
-        if lower == "rarity: normal" {
-            normal = true;
+        if lower.starts_with("rarity:") {
+            let value = line["rarity:".len()..].trim();
+            if rarity.is_some_and(|previous| !previous.eq_ignore_ascii_case(value)) {
+                return None;
+            }
+            rarity = Some(value);
+            stone.rare = value.eq_ignore_ascii_case("rare");
+            normal = value.eq_ignore_ascii_case("normal");
         }
         if lower == "corrupted" {
             stone.corrupt = true;
@@ -224,7 +228,10 @@ pub fn parse(text: &str) -> Option<Stone> {
             stone.values[slot] = n;
             continue;
         }
-        if let Some(number) = t.strip_prefix("Item Level:") {
+        if let Some((_, number)) = t
+            .split_once(':')
+            .filter(|(k, _)| k.eq_ignore_ascii_case("Item Level"))
+        {
             let level = number.trim().parse().ok()?;
             if !(1..=100).contains(&level) || (stone.level > 0 && level != stone.level) {
                 return None;
@@ -238,30 +245,47 @@ pub fn parse(text: &str) -> Option<Stone> {
             continue;
         }
         for rule in matching_rules(t) {
+            let is_special = special || SPECIAL.is_match(t);
             let pos = stone
                 .mods
                 .iter()
-                .position(|m| m.rule.id == rule.id)
+                .position(|m| m.rule.id == rule.id && m.special == is_special)
                 .unwrap_or_else(|| {
                     stone.mods.push(Affix {
                         rule,
-                        special: false,
+                        special: is_special,
                         rolls: [None; 2],
                         cost: 0.,
                     });
                     stone.mods.len() - 1
                 });
             let item = &mut stone.mods[pos];
-            if special || SPECIAL.is_match(t) {
-                item.special = true;
-            } else {
+            if !is_special {
                 read_rolls(rule, t, &mut item.rolls)?;
             }
-            let scale = match (NUMBER.find(t), cap(&rule.id)) {
-                (Some(v), Some(top)) => {
-                    0.45 + 0.55 * (v.as_str().parse::<f64>().ok()? / top).min(1.)
+            let scale = if rule.id == "crit" {
+                // Use the stronger normalized roll whether the two stats share a line or not.
+                let chance_cap = cap(&rule.id)?;
+                PERCENT
+                    .captures_iter(t)
+                    .filter_map(|c| {
+                        let after = &t[c.get(0)?.end()..];
+                        let top = if CRIT_SECOND.is_match(after) {
+                            100.
+                        } else {
+                            chance_cap
+                        };
+                        Some(0.45 + 0.55 * (c[1].parse::<f64>().ok()?.abs() / top).min(1.))
+                    })
+                    .reduce(f64::max)
+                    .unwrap_or(1.)
+            } else {
+                match (NUMBER.find(t), cap(&rule.id)) {
+                    (Some(v), Some(top)) => {
+                        0.45 + 0.55 * (v.as_str().parse::<f64>().ok()? / top).min(1.)
+                    }
+                    _ => 1.,
                 }
-                _ => 1.,
             };
             item.cost = item.cost.max(0.60 * rule.weight * scale);
         }
@@ -389,7 +413,7 @@ fn query(s: &Stone, mode: i32, pct: i32) -> Value {
             }
         }
     }
-    let mut stats = Vec::new();
+    let mut weighted: Vec<(f64, Value)> = Vec::new();
     if mode != 2 {
         for rule in RULES.iter() {
             let Some(id) = &rule.trade else { continue };
@@ -398,7 +422,7 @@ fn query(s: &Stone, mode: i32, pct: i32) -> Value {
             };
             let [first, second] = item.rolls;
             if first.is_some() || second.is_none() {
-                stats.push(stat(id, first, pct));
+                weighted.push((item.cost, stat(id, first, pct)));
             }
             if second.is_some() && (first.is_none() || mode == 1) {
                 let id = if rule.id == "crit" {
@@ -406,11 +430,13 @@ fn query(s: &Stone, mode: i32, pct: i32) -> Value {
                 } else {
                     "explicit.stat_4101943684"
                 };
-                stats.push(stat(id, second, pct));
+                weighted.push((item.cost, stat(id, second, pct)));
             }
         }
     }
-    stats.truncate(12);
+    weighted.sort_by(|a, b| b.0.total_cmp(&a.0));
+    weighted.truncate(12);
+    let stats: Vec<Value> = weighted.into_iter().map(|(_, v)| v).collect();
     let group = if mode == 0 && stats.len() > 1 {
         json!({"type":"count","value":{"min":2.min(stats.len()-1)},"filters":stats})
     } else {
@@ -506,6 +532,34 @@ fn floor(minimum: i32) -> String {
     format!("({})", parts.join("|"))
 }
 
+pub(super) fn minimum(i: usize, txt: &str) -> Result<i32, &'static str> {
+    let txt = txt.trim();
+    let n = if txt.is_empty() {
+        0
+    } else {
+        txt.parse::<u32>()
+            .map_err(|_| "Enter a nonnegative whole number.")?
+    };
+    Ok(n.min(if i == 4 { 16 } else { 999 }) as i32)
+}
+
+// Copy commits the visible edit before reading the filters. Mirror that edit
+// without committing it here, so Escape still restores the previous preview.
+pub(super) fn preview(app: &crate::App) -> Result<String, String> {
+    let Some(crate::Editor {
+        field: crate::Field::Min(i),
+        text,
+        initial: false,
+    }) = &app.editor
+    else {
+        return app.stash();
+    };
+    let mut mins = app.mins;
+    mins[*i] = minimum(*i, text)?;
+    let [item, monster, effect, pack, tier] = mins;
+    stash([item, monster, effect, pack], tier, app.corrupt, &app.avoid)
+}
+
 pub fn stash(
     minimums: [i32; 4],
     tier: i32,
@@ -547,11 +601,9 @@ pub fn stash(
         terms.push(format!("\"!{}\"", avoid.join("|")));
     }
     let result = terms.join(" ");
-    if result.len() > 250 {
-        return Err(format!(
-            "{} / 250 characters. Remove a filter.",
-            result.len()
-        ));
+    let length = result.encode_utf16().count();
+    if length > 250 {
+        return Err(format!("{length} / 250 characters. Remove a filter."));
     }
     Ok(result)
 }
@@ -592,10 +644,31 @@ mod tests {
         }
     }
     #[test]
+    fn crit_rolls_use_separate_caps_and_trade_stats() {
+        let bonus = stone("Monsters have +60% Critical Damage Bonus");
+        let expected = 0.60 * 1.2 * (0.45 + 0.55 * 0.60);
+        assert!((bonus.penalty - expected).abs() < 1e-10);
+        assert_eq!(bonus.mods[0].rolls, [None, Some(60)]);
+        assert_eq!(
+            query(&bonus, 1, 100)["query"]["stats"][0]["filters"][0]["id"],
+            "explicit.stat_57326096"
+        );
+        for join in ["\n", " and "] {
+            let pair = stone(&format!(
+                "Monsters have 90% increased Critical Hit Chance{join}60% increased Monster Critical Damage Bonus"
+            ));
+            assert_eq!(pair.mods[0].rolls, [Some(90), Some(60)]);
+            assert_eq!(pair.penalty, bonus.penalty);
+        }
+    }
+    #[test]
     fn rejects_conflicts_and_irrelevant_or_hidden_items() {
         for bad in [
             "Unidentified",
             "Item Level: 80",
+            "item level: 80",
+            "Rarity: Normal",
+            "Rarity: Magic",
             "Item Rarity: +35%",
             "٢٢% more Monster Life",
             "22% more Monster Life\n16% more Monster Life",
@@ -701,6 +774,39 @@ mod tests {
             assert_eq!(item.mods.len(), 2);
             assert_eq!(rows_with_league(&item, 80, "Standard").len(), 2);
         }
+    }
+    #[test]
+    fn pending_minimum_preview_matches_copy_input_before_and_after_commit() {
+        let mut app = crate::App::new(true);
+        app.mins = [29, 23, 16, 16, 15];
+        app.corrupt = 1;
+        let old = app.stash().unwrap();
+        app.editor = Some(crate::Editor {
+            field: crate::Field::Min(0),
+            text: "30".into(),
+            initial: false,
+        });
+        let shown = preview(&app).unwrap();
+        assert_eq!(app.mins[0], 29);
+        assert_eq!(shown, old.replacen("(29|", "(", 1));
+        assert_eq!(shown.encode_utf16().count() + 3, old.encode_utf16().count());
+
+        app.avoid = vec![0, 1, 3, 6];
+        assert!(app.stash().is_err());
+        let at_limit = preview(&app).unwrap();
+        assert_eq!(at_limit.encode_utf16().count(), 250);
+        assert!(app.commit());
+        assert_eq!(app.stash().unwrap(), at_limit);
+        assert_eq!(preview(&app).unwrap(), at_limit);
+
+        app.editor = Some(crate::Editor {
+            field: crate::Field::Min(0),
+            text: "30.5".into(),
+            initial: false,
+        });
+        assert!(preview(&app).is_err());
+        assert!(!app.commit());
+        assert_eq!(preview(&app).unwrap(), at_limit);
     }
     #[test]
     fn stash_boundary_and_all_integer_thresholds() {

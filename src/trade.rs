@@ -16,7 +16,7 @@ pub struct Item {
     pub rows: Vec<Row>,
     pub exact_base: bool,
     pub category: &'static str,
-    class: &'static str,
+    pub(crate) class: &'static str,
     twice: bool,
     mirrored: bool,
     sanctified: bool,
@@ -264,6 +264,40 @@ static LINK: LazyLock<Regex> =
 static DISPLAY_TAG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"</?[A-Za-z][^<>\r\n]{0,128}>").unwrap());
 
+// Keep notes out of both trade filters and model-derived properties. A folded
+// condition belongs to its roll even when its combined wording is unknown.
+pub(crate) fn tooltip_body(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut prev = "";
+    let mut prefix = false;
+    let mut lines = text.lines().map(str::trim).filter(|s| !s.is_empty());
+    while let Some(line) = lines.next() {
+        let low = line.to_ascii_lowercase();
+        if low.starts_with("note:") || low.starts_with("~price") || low.starts_with("~b/o") {
+            // A note must not hide a second item in a mixed clipboard.
+            if lines.any(|s| s.starts_with("Item Class:") || s.starts_with("Rarity:")) {
+                return String::new();
+            }
+            break;
+        }
+        let condition = crate::swap::conditional(&low);
+        let lead = condition && line.ends_with([',', ':']);
+        let tail = condition && !line.contains([',', ':']);
+        if !prev.is_empty() {
+            let bound = |s: &str| s == "--------" || s.starts_with(['{', '(']);
+            let wrap = !bound(prev)
+                && !bound(line)
+                && (prefix
+                    || (tail && !prev.contains(':') && prev.chars().any(|c| c.is_ascii_digit())));
+            out.push(if wrap { ' ' } else { '\n' });
+        }
+        out.push_str(line);
+        prefix = lead;
+        prev = line;
+    }
+    out
+}
+
 /// Keep visible key terms, strip inline tags, and reserve newlines and
 /// tabs for the native listing layout. Never render incoming markup.
 pub(crate) fn display_text(text: &str) -> String {
@@ -282,13 +316,40 @@ fn number(s: &str) -> Option<f64> {
 
 fn resolve(pattern: &str, kind: &str, item: &Item) -> Option<(Rule, Vec<String>)> {
     let hits = STATS.get(pattern)?;
-    let matching = || hits.iter().filter(|x| x.kind == kind && x.matches(item));
-    let rule = *matching().max_by_key(|x| (x.selector == item.base, !x.selector.is_empty()))?;
+    let pick = |k: &str| {
+        hits.iter()
+            .filter(|x| x.kind == k && x.matches(item))
+            .max_by_key(|x| (x.selector == item.base, !x.selector.is_empty()))
+            .copied()
+    };
+    let original = pick(kind)?;
+    // PoE2 trade2 indexes fractured and desecrated mods inside their matching
+    // explicit stat filter (verified live: zero items match fractured/desecrated
+    // without also matching explicit). Prefer explicit when the same stat hash
+    // exists so searches don't miss regular items; keep the domain-specific ID
+    // only for exclusive modifiers with no explicit counterpart.
+    let (target_kind, rule) = if matches!(kind, "fractured" | "desecrated") {
+        let hash = original.id.split_once('.').map(|(_, h)| h);
+        hits.iter()
+            .filter(|x| {
+                x.kind == "explicit"
+                    && x.matches(item)
+                    && x.id.split_once('.').map(|(_, h)| h) == hash
+            })
+            .max_by_key(|x| (x.selector == item.base, !x.selector.is_empty()))
+            .copied()
+            .map_or((kind, original), |exp| ("explicit", exp))
+    } else {
+        (kind, original)
+    };
     let mut ids = vec![rule.trade_id()];
-    if rule.flags & MERGED != 0 || kind == "skill" {
-        for hit in matching()
-            .filter(|x| x.flags & MERGED != 0 || (kind == "skill" && x.selector == rule.selector))
-        {
+    if rule.flags & MERGED != 0 || target_kind == "skill" {
+        for hit in hits.iter().filter(|x| {
+            x.kind == target_kind
+                && x.matches(item)
+                && (x.flags & MERGED != 0
+                    || (target_kind == "skill" && x.selector == rule.selector))
+        }) {
             let id = hit.trade_id();
             if !ids.contains(&id) {
                 ids.push(id);
@@ -409,14 +470,24 @@ impl Totals {
             "# to strength"
             | "# to all attributes"
             | "# to strength and intelligence"
-            | "# to strength and dexterity" => self.strength += n,
+            | "# to intelligence and strength"
+            | "# to strength and dexterity"
+            | "# to dexterity and strength" => self.strength += n,
             "#% to fire resistance" | "#% to cold resistance" | "#% to lightning resistance" => {
                 self.elemental += n
             }
-            "#% to all elemental resistances" => self.elemental += 3.0 * n,
+            "#% to fire and chaos resistances"
+            | "#% to cold and chaos resistances"
+            | "#% to lightning and chaos resistances" => self.elemental += n,
+            "#% to all elemental resistances" | "#% to all resistances" => {
+                self.elemental += 3.0 * n
+            }
             "#% to fire and cold resistances"
+            | "#% to cold and fire resistances"
             | "#% to fire and lightning resistances"
-            | "#% to cold and lightning resistances" => self.elemental += 2.0 * n,
+            | "#% to lightning and fire resistances"
+            | "#% to cold and lightning resistances"
+            | "#% to lightning and cold resistances" => self.elemental += 2.0 * n,
             _ => {}
         }
     }
@@ -431,11 +502,7 @@ impl Totals {
             (
                 "pseudo.pseudo_total_life",
                 "Total maximum Life",
-                if self.life > 0.0 {
-                    self.life + 2.0 * self.strength
-                } else {
-                    0.0
-                },
+                self.life + 2.0 * self.strength,
             ),
             (
                 "pseudo.pseudo_total_elemental_resistance",
@@ -717,11 +784,11 @@ fn prop(text: &str, item: &Item) -> Option<Row> {
         "Item Level" => (TYPE, "ilvl", normal && item.level > 0),
         "Armour" => (EQUIP, "ar", false),
         "Energy Shield" => (EQUIP, "es", false),
-        "Evasion Rating" => (EQUIP, "ev", false),
+        "Evasion Rating" | "Evasion" => (EQUIP, "ev", false),
         "Runic Ward" => (EQUIP, "ward", false),
-        "Block chance" | "Block Chance" => (EQUIP, "block", false),
+        "Block chance" | "Block Chance" | "Chance to Block" => (EQUIP, "block", false),
         "Attacks per Second" => (EQUIP, "aps", false),
-        "Critical Hit Chance" => (EQUIP, "crit", false),
+        "Critical Hit Chance" | "Critical Strike Chance" => (EQUIP, "crit", false),
         "Reload Time" => (EQUIP, "reload_time", false),
         "Spirit" => (EQUIP, "spirit", false),
         "Quality" => (TYPE, "quality", false),
@@ -738,8 +805,15 @@ fn prop(text: &str, item: &Item) -> Option<Row> {
     if group == MAP && item.tier.is_none() {
         return None;
     }
-    let cleaned = raw.replace(',', "");
-    let value = number(NUMBER.captures(&cleaned)?.get(1)?.as_str())?;
+    // Read one complete scalar. A grouped 3 075 must not become 3, and a
+    // decimal comma or a damaged group must not silently turn into 3075.
+    static SCALAR: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+        r"^([+-]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,3}(?: [0-9]{3})+|[0-9]+)(?:\.[0-9]+)?)(?:%|s)?(?:\s*\([^()]*\))*$"
+    ).unwrap()
+    });
+    let scalar = SCALAR.captures(raw.trim())?;
+    let value = number(&scalar[1].replace([',', ' '], ""))?;
     let mut row = Row::property(group, key, label, value, enabled);
     if gem && key == "quality" {
         // Exact defaults stay editable through the existing MIN/MAX controls.
@@ -794,8 +868,7 @@ fn weapon_rows(item: &mut Item, text: &str) {
     let Some(w) = crate::weapon::parse(text) else {
         return;
     };
-    // EE's "dps" threshold is physical + elemental. Show chaos separately
-    // in the weapon readout, without adding an unsupported trade constraint.
+    // The trade site's combined threshold includes physical and elemental only.
     let trade_dps = w.physical + w.elemental;
     if trade_dps <= 0.0 {
         return;
@@ -891,12 +964,9 @@ pub fn parse(text: &str) -> Result<Item, String> {
         .trim_start_matches('\u{feff}')
         .replace('\u{200b}', "")
         .replace(['−', '–'], "-")
-        .replace('\u{a0}', " ");
-    let lines: Vec<_> = clean
-        .lines()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .collect();
+        .replace(['\u{a0}', '\u{202f}'], " ");
+    let clean = tooltip_body(&clean);
+    let lines: Vec<_> = clean.lines().collect();
     if lines.len() < 2 || lines.len() > 512 || lines.iter().any(|s| s.len() > 2048) {
         return Err("Expected one copied Path of Exile 2 item.".into());
     }
@@ -1069,31 +1139,39 @@ pub fn parse(text: &str) -> Result<Item, String> {
             push_row(&mut item, row)?;
             continue;
         }
+        if item.is_gem() && (raw.starts_with("Quality:") || raw.starts_with("Sockets:")) {
+            return Err("Invalid gem quality or sockets.".into());
+        }
         if item.is_gem()
             || item.supply()
             || !matches!(rarity, "Normal" | "Magic" | "Rare" | "Unique")
         {
             continue;
         }
-        let raw = raw.strip_suffix(" — Unscalable Value").unwrap_or(raw);
-        let (text, kind) = strip_kind(
-            raw,
-            if raw.starts_with("Grants Skill: Level ") {
-                "skill"
-            } else {
-                section
-            },
-        );
-        if !identified && kind != "implicit" {
-            continue;
-        }
-        let mut text = LINK
-            .replace_all(text, "$1")
-            .replace("()", "")
-            .replace("(...)", "");
+        let mut joined_raw = raw.to_owned();
         for joins in 0..3 {
-            let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
-            if let Some(row) = affix(&normalized, kind, &item, &mut totals) {
+            let trimmed = joined_raw
+                .strip_suffix(" — Unscalable Value")
+                .unwrap_or(&joined_raw);
+            let (text_part, eff_kind) = strip_kind(
+                trimmed,
+                if trimmed.starts_with("Grants Skill: Level ") {
+                    "skill"
+                } else {
+                    section
+                },
+            );
+            if !identified && eff_kind != "implicit" {
+                break;
+            }
+            let normalized = LINK
+                .replace_all(text_part, "$1")
+                .replace("()", "")
+                .replace("(...)", "")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if let Some(row) = affix(&normalized, eff_kind, &item, &mut totals) {
                 push_row(&mut item, row)?;
                 i += joins;
                 break;
@@ -1105,8 +1183,8 @@ pub fn parse(text: &str) -> Result<Item, String> {
             if extra == "--------" || extra.starts_with('{') || extra.starts_with('(') {
                 break;
             }
-            text.push(' ');
-            text.push_str(extra);
+            joined_raw.push(' ');
+            joined_raw.push_str(extra);
         }
         if item.rows.len() > 100 {
             return Err("Too many item filters.".into());
@@ -1488,14 +1566,17 @@ mod tests {
         assert_eq!(find(&req, "explicit.stat_3376488707")["max"], -8);
         assert_eq!(find(&req, "explicit.stat_4181072906")["max"], -38);
         assert_eq!(find(&req, "explicit.stat_1629357380"), &json!({}));
-        assert!(req.to_string().contains("desecrated"));
-        assert!(!req.to_string().contains("explicit.stat_95249895"));
+        assert_eq!(find(&req, "explicit.stat_95249895")["min"], 27);
+        assert!(!req.to_string().contains("desecrated.stat_95249895"));
+        assert!(item.rows.iter().any(|r| r.label.ends_with("(desecrated)")));
         let item=enabled("Item Class: Amulets\nRarity: Rare\nVortex Scarab\nJade Amulet\n--------\nAllocates Void (enchant)\n--------\n+2 to Level of all Arc Skills\n14(15-10)% reduced Charm Charges used (implicit)\n+16 to Dexterity (fractured)");
         let req = query(&item, "securable", "", false, 125);
         assert_eq!(find(&req, "enchant.stat_2954116742|3492"), &json!({}));
         assert_eq!(find(&req, "explicit.stat_448592698|98")["min"], 2);
         assert_eq!(find(&req, "implicit.stat_1570770415")["min"], 14);
-        assert!(req.to_string().contains("fractured."));
+        assert_eq!(find(&req, "explicit.stat_3261801346")["min"], 17);
+        assert!(!req.to_string().contains("fractured.stat_3261801346"));
+        assert!(item.rows.iter().any(|r| r.label.ends_with("(fractured)")));
     }
     #[test]
     fn stable_extra_data() {
@@ -1724,12 +1805,63 @@ mod tests {
         let bow = "Item Class: Bows\nRarity: Rare\nYou cannot use this item. Its stats will be ignored\n--------\nOblivion Strike\nRider Bow\n--------\nPhysical Damage: 40-60\nAttacks per Second: 1.20";
         let item = parse(bow).unwrap();
         assert_eq!(item.base, "Rider Bow");
-        assert_eq!(crate::weapon::parse(bow).unwrap().name, "Oblivion Strike");
+        assert_eq!(crate::weapon::parse(bow).unwrap().physical, 60.);
         assert_eq!(
             request(&item)["query"]["filters"]["equipment_filters"]["filters"]["pdps"]["min"],
             54
         );
     }
+    #[test]
+    fn grouped_properties_and_aliases_use_the_entire_displayed_number() {
+        for sep in [",", " ", "\u{00a0}", "\u{202f}"] {
+            let raw = format!(
+                "Rarity: Rare\nAsh Carapace\nIron Cuirass\n--------\nArmour: 3{sep}075 (augmented)"
+            );
+            let req = request(&parse(&raw).unwrap());
+            assert_eq!(
+                req["query"]["filters"]["equipment_filters"]["filters"]["ar"]["min"],
+                2767
+            );
+        }
+        for invalid in ["1,5", "3 07", "1.2.3", "unknown (30)"] {
+            let raw =
+                format!("Rarity: Rare\nAsh Carapace\nIron Cuirass\n--------\nArmour: {invalid}");
+            assert!(parse(&raw).unwrap().rows.is_empty(), "{invalid}");
+        }
+        let req = request(&enabled("Rarity: Rare\nGale Bane\nRider Bow\n--------\nCritical Strike Chance: 5.50%\nAttacks per Second: 1.2"));
+        assert_eq!(
+            req["query"]["filters"]["equipment_filters"]["filters"]["crit"]["min"],
+            5.5
+        );
+    }
+
+    #[test]
+    fn conditional_and_chaos_pairs_only_count_permanent_elemental_totals() {
+        for element in ["Fire", "Cold", "Lightning"] {
+            let raw = format!("Rarity: Rare\nAsh Band\nGold Ring\n--------\n+14% to {element} and Chaos Resistances\n+20% to Fire Resistance\nwhile on Low Life\n--------\nWhile on Low Life,\n+30% to Cold Resistance");
+            let req = request(&enabled(&raw));
+            assert_eq!(
+                find(&req, "pseudo.pseudo_total_elemental_resistance")["min"],
+                12
+            );
+            assert_eq!(find(&req, "explicit.stat_38301299")["min"], 18);
+            assert!(!req.to_string().contains("explicit.stat_3372524247"));
+        }
+    }
+
+    #[test]
+    fn invalid_explicit_gem_quality_or_sockets_never_disappear() {
+        for value in [
+            "Quality: unknown",
+            "Quality: +1,5%",
+            "Sockets: W W ?",
+            "Sockets:",
+        ] {
+            let raw = format!("Rarity: Gem\nArc\n--------\nLevel: 19\n{value}");
+            assert!(parse(&raw).is_err(), "{value}");
+        }
+    }
+
     #[test]
     fn typed_rare_thresholds_and_skill_levels() {
         let raw = "Item Class: Amulets\nRarity: Rare\nVortex Scarab\nJade Amulet\n--------\nItem Level: 82\n--------\n+32 to Spirit\n+46 to maximum Life\n+24% to Lightning Resistance";
@@ -1805,6 +1937,7 @@ mod tests {
             assert!(parse(bad).is_err(), "{bad}");
         }
         assert!(parse(&format!("{RARE}\n{RARE}")).is_err());
+        assert!(parse(&format!("{RARE}\nNote: ~price 3 chaos\n{UNIQUE}")).is_err());
         assert!(parse(&"x".repeat(131073)).is_err());
     }
 }

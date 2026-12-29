@@ -131,7 +131,8 @@ impl View {
             &world,
             [&self.features, &self.linked],
             self.width as f64 / unit,
-        )?;
+        );
+        let fit = fit?;
         Some(Mapping {
             tree,
             ascendancy: false,
@@ -467,13 +468,15 @@ fn estimate(world: &[Point], passes: [&[Point]; 2], width: f64) -> Option<Fit> {
         // field can still exhaust the budget. Retry once from a fresh, smaller
         // sample instead of accepting whichever region happened to vote first.
         let limit = (7800 / world.len()).min(112).min(screen.len());
-        let fits = hypotheses(&vectors, mean, &seeds(screen, limit)).or_else(|| {
+        let Some(fits) = hypotheses(&vectors, mean, &seeds(screen, limit)).or_else(|| {
             let smaller = limit * 2 / 3;
             if smaller < 9 {
                 return None;
             }
             hypotheses(&vectors, mean, &seeds(screen, smaller))
-        })?;
+        }) else {
+            continue;
+        };
         let mut ranked = vec![];
         for fit in fits {
             if let Some(result) = refine(fit, world, screen, width) {
@@ -490,9 +493,12 @@ fn estimate(world: &[Point], passes: [&[Point]; 2], width: f64) -> Option<Fit> {
         // An equally good, geographically different fit is not trustworthy.
         for &(other, _, fit, _) in ranked.iter().skip(1) {
             if other * 4 >= hits * 3
-                && world
-                    .iter()
-                    .any(|&p| best.map(p).delta(fit.map(p)).length2() > 144.0)
+                && world.iter().any(|&p| {
+                    let q = best.map(p);
+                    (0.0..width).contains(&q.0)
+                        && (72.0..918.0).contains(&q.1)
+                        && q.delta(fit.map(p)).length2() > 144.0
+                })
             {
                 return None;
             }

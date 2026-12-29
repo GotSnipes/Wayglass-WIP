@@ -36,11 +36,33 @@ pub fn review(stats: &HashMap<&str, i32>, gear: &mut [Gear]) {
         };
         let room = total - floor;
         for g in gear.iter_mut() {
-            if g.slot.starts_with("Flask") || g.slot.starts_with("Charm") {
+            if g.slot.starts_with("Flask")
+                || g.slot.starts_with("Charm")
+                || g.lines.len() >= 24
+                || g.lines.iter().any(|s| s == "Unidentified")
+            {
                 continue;
             }
-            let amount = g.lines.iter().map(|s| roll(s, name)).sum::<i32>();
-            if amount == 0 || amount > total {
+            // PoB can put a condition on the preceding or following line.
+            // Do not recommend removing an attribute which may not have
+            // contributed to this exported total in the first place.
+            let mut amount = 0;
+            let mut split = false;
+            for (i, line) in g.lines.iter().enumerate() {
+                let n = roll(line, name);
+                if n == 0 {
+                    continue;
+                }
+                let conditional = |s: &String| crate::swap::conditional(&s.to_ascii_lowercase());
+                if i > 0 && conditional(&g.lines[i - 1])
+                    || g.lines.get(i + 1).is_some_and(conditional)
+                {
+                    split = true;
+                    break;
+                }
+                amount += n;
+            }
+            if split || amount == 0 || amount > total {
                 continue;
             }
             let note = if amount <= room {
@@ -53,12 +75,43 @@ pub fn review(stats: &HashMap<&str, i32>, gear: &mut [Gear]) {
     }
 }
 pub fn travel(spec: roxmltree::Node<'_, '_>, stats: &HashMap<&str, i32>, r: &mut Review) {
-    let Some(overrides) = spec
-        .descendants()
-        .find(|v| v.has_tag_name("AttributeOverride"))
-    else {
+    let groups: Vec<_> = spec
+        .children()
+        .filter(|v| v.has_tag_name("AttributeOverride"))
+        .chain(
+            spec.children()
+                .filter(|g| g.has_tag_name("Overrides"))
+                .flat_map(|g| g.children())
+                .filter(|v| v.has_tag_name("AttributeOverride")),
+        )
+        .collect();
+    if groups.is_empty() {
         return;
-    };
+    }
+    // A travel node may occur in multiple sections of a legacy export.
+    // Keep unambiguous assignments only, independent of row order.
+    let active: std::collections::BTreeSet<_> = r.active_nodes.iter().map(|v| v.0).collect();
+    let mut choices = std::collections::BTreeMap::<u32, Option<&str>>::new();
+    for group in groups {
+        for source in ["strNodes", "dexNodes", "intNodes"] {
+            let Some(ids) = group.attribute(source) else {
+                continue;
+            };
+            for id in ids.split(',').filter_map(|s| s.trim().parse::<u32>().ok()) {
+                if !active.contains(&id) {
+                    continue;
+                }
+                choices
+                    .entry(id)
+                    .and_modify(|old| {
+                        if *old != Some(source) {
+                            *old = None;
+                        }
+                    })
+                    .or_insert(Some(source));
+            }
+        }
+    }
     for (key, req, _) in KEYS {
         let Some((total, floor)) = slack(stats, key, req) else {
             continue;
@@ -73,18 +126,13 @@ pub fn travel(spec: roxmltree::Node<'_, '_>, stats: &HashMap<&str, i32>, r: &mut
             "Dex" => "dexNodes",
             _ => "intNodes",
         };
-        let Some(ids) = overrides.attribute(source) else {
-            continue;
-        };
         let reason = format!(
             "{key} {total} / {floor} required  ·  {} spare  ·  travel choice",
             total - floor
         );
         let mut count = 0;
-        for id in ids.split(',').filter_map(|s| s.trim().parse::<u32>().ok()) {
-            if !r.active_nodes.iter().any(|v| v.0 == id)
-                || r.flagged_nodes.iter().any(|v| v.0 == id)
-            {
+        for (&id, &choice) in &choices {
+            if choice != Some(source) || r.flagged_nodes.iter().any(|v| v.0 == id) {
                 continue;
             }
             r.flagged_nodes.push((id, reason.clone()));
@@ -138,6 +186,41 @@ mod tests {
             review(&m, &mut g);
             assert!(g[0].notes.is_empty());
         }
+    }
+    #[test]
+    fn split_or_clipped_attribute_lines_cannot_suggest_a_surplus() {
+        let mut g = [
+            gear("+10 to Dexterity"),
+            gear("+10 to Dexterity"),
+            gear("+10 to Dexterity"),
+            gear("+10 to Dexterity"),
+        ];
+        g[0].lines.insert(0, "While on Low Life,".into());
+        g[1].lines.push("if stationary".into());
+        g[2].lines.resize(24, "+10 to Armour".into());
+        g[3].lines.push("Unidentified".into());
+        review(&HashMap::from([("Dex", 120), ("ReqDex", 110)]), &mut g);
+        assert!(g.iter().all(|item| item.notes.is_empty()));
+    }
+    #[test]
+    fn travel_does_not_guess_conflicting_or_duplicate_assignments() {
+        let doc = roxmltree::Document::parse(
+            r#"<Spec><AttributeOverride strNodes="2"/>
+            <Overrides><AttributeOverride dexNodes="2,3,3"/></Overrides></Spec>"#,
+        )
+        .unwrap();
+        let mut r = Review {
+            active_nodes: vec![(2, "Attribute".into()), (3, "Attribute".into())],
+            ..Review::default()
+        };
+        travel(
+            doc.root_element(),
+            &HashMap::from([("Dex", 120), ("ReqDex", 110), ("Str", 120), ("ReqStr", 110)]),
+            &mut r,
+        );
+        assert_eq!(r.flagged_nodes.len(), 1);
+        assert_eq!(r.flagged_nodes[0].0, 3);
+        assert!(r.flagged_nodes[0].1.starts_with("Dex "));
     }
     #[test]
     fn travel_requires_an_active_allocation() {

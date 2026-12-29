@@ -1,6 +1,6 @@
 //! Recover explicit armour application stats or unconditional contributions.
 //! PoB stores the common elemental and individual type modifiers separately.
-use super::{child, BTreeSet, Dictionary, Gear, HashMap, Node, Passive};
+use super::{BTreeSet, Dictionary, Gear, HashMap, Node, Passive};
 
 const KINDS: [&str; 5] = ["Elemental", "Fire", "Cold", "Lightning", "Chaos"];
 
@@ -56,11 +56,22 @@ impl Parts {
             .ok();
         let tail = which[kind.len()..].trim();
         let Some(n) = fixed.filter(|n| {
-            active && (1..=1000).contains(n) && matches!(tail, "damage" | "damage from hits")
+            (0..=1000).contains(n) && matches!(tail, "damage" | "damage from hits")
         }) else {
-            self.unresolved[i] = true;
+            if active && tail.contains(" and ") {
+                for (j, k) in KINDS.iter().enumerate() {
+                    if which.contains(&k.to_ascii_lowercase()) {
+                        self.unresolved[j] = true;
+                    }
+                }
+            } else if active {
+                self.unresolved[i] = true;
+            }
             return;
         };
+        if !active {
+            return;
+        }
         // CalcSetup applies Hulking Form separately to each ordinary small
         // passive, and ModStore truncates each positive integer modifier.
         let n = n * scale / 100;
@@ -117,14 +128,28 @@ pub(super) fn calculate(
             continue;
         };
         if let Some(options) = dict.choices.get(id) {
-            let effect = child(spec, "Overrides")
-                .into_iter()
+            let mut found = None;
+            let mut conflict = false;
+            for node in spec
+                .children()
+                .filter(|g| g.has_tag_name("Overrides"))
                 .flat_map(|g| g.children())
-                .find(|n| {
+                .filter(|n| {
                     n.has_tag_name("VariantOverride")
                         && n.attribute("nodeId").and_then(|s| s.parse::<u32>().ok()) == Some(*id)
                 })
-                .and_then(|n| n.attribute("effectId")?.parse::<u32>().ok());
+            {
+                let Some(val) = node.attribute("effectId").and_then(|s| s.parse::<u32>().ok()) else {
+                    conflict = true;
+                    break;
+                };
+                if found.is_some_and(|prev| prev != val) {
+                    conflict = true;
+                    break;
+                }
+                found = Some(val);
+            }
+            let effect = (!conflict).then_some(found).flatten();
             if let Some(choice) = effect.and_then(|k| options.get(&k)) {
                 for line in choice {
                     parts.add(line, name, false, 100, true);
@@ -157,7 +182,7 @@ pub(super) fn calculate(
     let mut labels = Vec::new();
     for (i, kind) in KINDS.iter().enumerate() {
         let key = format!("ArmourAppliesTo{kind}DamageTaken");
-        if let Some(&n) = stats.get(key.as_str()).filter(|n| (0..=1000).contains(*n)) {
+        if let Some(&n) = stats.get(key.as_str()).filter(|n| (0..=2000).contains(*n)) {
             // An exported component replaces just that component, even at zero.
             values[i] = n;
             exported = true;
@@ -167,13 +192,13 @@ pub(super) fn calculate(
             continue;
         }
         let total = parts.from_gear[i] + parts.from_tree[i];
-        if total > 1000 {
+        let capped = total.min(2000);
+        if total > 2000 {
             result.partial = true;
-            continue;
         }
         result.partial |= parts.unresolved[i];
-        result.estimated |= total > 0;
-        values[i] = total;
+        result.estimated |= capped > 0;
+        values[i] = capped;
         if i == 0 {
             for (name, n) in [("Tree", parts.from_tree[0]), ("Gear", parts.from_gear[0])] {
                 if n > 0 {

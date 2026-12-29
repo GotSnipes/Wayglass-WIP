@@ -1,7 +1,39 @@
-//! Deterministic checks for Ctrl+D panel placement and dismissal. No HWND or input.
+//! Deterministic checks for Ctrl+F panel placement and dismissal. No HWND or input.
 use super::{in_reading_margin, should_dismiss};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{POINT, RECT};
+
+#[test]
+fn hit_testing_follows_painted_button_edges_at_fractional_scales() {
+    let mut app = super::App::new(true);
+    for scale in [0.4, 0.8, 1., 1.25, 1.333, 1.5, 1.75, 2.] {
+        app.scale = scale;
+        let px = |x: i32| (f64::from(x) * scale).round() as i32;
+        for edge in 0..=658 {
+            let x = px(edge);
+            assert!(app.client_point(x - 1, 0).0 < edge, "left of {edge} at {scale}");
+            assert!(app.client_point(x, 0).0 >= edge, "edge {edge} at {scale}");
+        }
+    }
+}
+
+#[test]
+fn wheel_outside_the_client_cannot_pin_or_scroll_the_overlay() {
+    let mut app = super::App::new(true);
+    app.page = super::Page::Value;
+    app.locked = false;
+    app.hover = (40, 100);
+    app.outside = Some(Instant::now());
+    let (w, h) = app.size();
+    for p in [(-1, 0), (0, -1), (w, 20), (10, h)] {
+        app.wheel_at(p, 120);
+        assert_eq!(app.hover, (40, 100));
+        assert!(!app.locked && app.outside.is_some());
+    }
+    app.wheel_at((10, 25), -120);
+    assert!(app.locked && app.outside.is_none());
+    assert_eq!(app.hover, (10, 25));
+}
 
 #[test]
 fn unpinned_dismissal_starts_at_the_exact_away_deadline() {
@@ -33,6 +65,32 @@ fn untouched_price_panel_has_no_away_deadline() {
     ] {
         assert!(!should_dismiss(false, false, false, away));
     }
+}
+
+#[test]
+fn opening_beside_the_item_does_not_arm_a_price_panel_timeout() {
+    let mut a = super::App::new(true);
+    a.page = super::Page::Check;
+    a.scale = 1.;
+    a.locked = false;
+    let b = RECT {
+        left: 100,
+        top: 80,
+        right: 588,
+        bottom: 738,
+    };
+    let item = POINT { x: 88, y: 190 };
+    let away = POINT { x: 900, y: 190 };
+    let t = Instant::now();
+    assert!(!a.pointer_left(item, &b, t));
+    assert!(!a.entered);
+    assert!(!a.pointer_left(away, &b, t + Duration::from_secs(1)));
+    assert!(!a.pointer_left(away, &b, t + Duration::from_secs(300)));
+    let t = t + Duration::from_secs(301);
+    assert!(!a.pointer_left(POINT { x: 100, y: 190 }, &b, t));
+    assert!(a.entered);
+    assert!(!a.pointer_left(away, &b, t));
+    assert!(a.pointer_left(away, &b, t + Duration::from_millis(2500)));
 }
 
 #[test]

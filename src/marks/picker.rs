@@ -214,9 +214,10 @@ unsafe fn obstructs(other: HWND, owner: HWND, area: &RECT) -> bool {
 
 // The HUD can have up to 90 owned badges plus temporary hidden windows.
 // Bound this walk and fail closed if we cannot establish the order.
+const MAX_Z_WALK: usize = 256;
 unsafe fn beneath_hud(h: HWND, owner: HWND, blocks: impl Fn(HWND) -> bool) -> bool {
     let mut cursor = h;
-    for _ in 0..=128 {
+    for _ in 0..=MAX_Z_WALK {
         cursor = GetWindow(cursor, GW_HWNDPREV);
         if cursor.is_null() {
             return false;

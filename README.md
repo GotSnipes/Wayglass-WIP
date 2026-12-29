@@ -5,10 +5,12 @@
 <p align="center">Check an item’s price, plan a passive route and see how your armour handles a hit.</p>
 
 <p align="center">
-  <a href="https://github.com/GotSnipes/Wayglass-WIP/releases/download/v2.0.6/Wayglass-2.0.6-Windows-x64.zip"><strong>Download Wayglass 2.0.6 for Windows x64 (ZIP)</strong></a>
+  <a href="https://github.com/GotSnipes/Wayglass-WIP/releases/download/v2.0.12/Wayglass-2.0.12-Standard-Windows-x64.zip"><strong>Standard for Windows x64</strong></a> (recommended) ·
+  <a href="https://github.com/GotSnipes/Wayglass-WIP/releases/download/v2.0.12/Wayglass-2.0.12-Live-Listings-Windows-x64.zip"><strong>Live Listings for Windows x64</strong></a> (optional)
 </p>
 
 <p align="center">
+  <a href="CHANGELOG.md">Changelog</a> ·
   <a href="GUIDE.md">Player guide</a> ·
   <a href="https://github.com/GotSnipes/Wayglass-WIP/releases">All releases</a> ·
   <a href="#build-from-source">Build from source</a> ·
@@ -33,7 +35,7 @@
 | Character | Items | Passive routes |
 | --- | --- | --- |
 | [Gear review](docs/Gear.png) | [Currency and stack value](docs/Value.png) | [Choose a start](docs/PlanStart.png) |
-| [Compare a ring](docs/Swap.png) | [Weapon DPS](docs/Weapon.png) | [Chain or branch](docs/PlanClicks.png) |
+| [Compare a ring](docs/Swap.png) | [Price check](docs/Check.png) | [Chain or branch](docs/PlanClicks.png) |
 | [Plan multiple swaps](docs/Plan.png) | [Before and after corruption](docs/Corruption.png) | [Review every step](docs/PlanSteps.png) |
 | [Build damage](docs/Damage.png) | [Well of Souls](docs/Well.png) | [Measure distance](docs/Distance.png) |
 
@@ -41,23 +43,27 @@
 
 ## Start playing
 
-1. Extract **Wayglass-2.0.6-Windows-x64.zip** and run **Wayglass.exe**. The portable app runs from the Windows notification area.
+**Standard** includes local rare-item estimates, **View matches** in your browser and hourly currency returns. **Live Listings** adds current asking prices inside Price Check. Choose Standard if you prefer to avoid direct requests to the trade website’s undocumented search and fetch endpoints. Both editions use the same local profile. Exit Wayglass before switching editions.
+
+**Before choosing Live Listings**, read [how the editions differ](GUIDE.md#choose-an-edition). Live Listings uses an undocumented service without written GGG approval. Account risk is unknown.
+
+1. Extract the ZIP you chose and run **Wayglass.exe**. The portable app runs from the Windows notification area.
 2. Right-click the tray icon, choose **Settings and league**, enter your exact league name and press **Enter**.
-3. With Path of Exile 2 in front, hover an item with English text and press **Ctrl+D**. This copies the tooltip and can replace your clipboard contents.
+3. With Path of Exile 2 in front, hover an item with English text and press **Ctrl+F**. This copies the tooltip and can replace your clipboard contents.
 4. Choose the rolls that matter and select **View matches**. Your browser opens the official trade site with your league and filters.
 
 **How reliable is the price?** The amulet above has a median of **37 Exalted**, but the middle half of recorded prices spans **8.5–202 Exalted**. Check the rolls on current listings before trading.
 
 Wayglass compares supported rare equipment against ten similar items from a [historical Conquerors of Wraeclast sample](data/ESTIMATES.md). It skips estimates for other leagues and weak matches. The calculation runs locally without an account or API key.
 
-**Before corrupting an item**, use the camera at the top left of Price Check to save a snapshot. Press **Esc**, corrupt the item in game, then hover it and press **Ctrl+D** again. The comparison highlights visible changes to rolls, sockets and item status.
+**Before corrupting an item**, use the camera at the top left of Price Check to save a snapshot. Press **Esc**, corrupt the item in game, then hover it and press **Ctrl+F** again. The comparison highlights visible changes to rolls, sockets and item status.
 
 ## Use your build
 
 Copy your **Path of Building 2 export code** and choose **Settings and league → Import PoB2**. The review stays available across restarts. Import a fresh code when your build changes. Pasting a poe.ninja profile URL saves a link only.
 
 - To **plan a route**, open the game’s passive tree and press **Ctrl+Alt+T**. If Wayglass can’t match the screen, choose **Open planning map**. Select **My build** and click destinations to see the cost in new points. The [route planner](GUIDE.md#plan-without-a-screen-match) leaves your passives unchanged.
-- To **compare gear**, hover a replacement, press **Ctrl+D** and choose **Compare → Plan swap**. Repeat for each replacement. The plan shows combined attribute changes and how much resistance you could lose after using any excess above your cap. Verify conditional bonuses and requirements before spending currency.
+- To **compare gear**, hover a replacement, press **Ctrl+F** and choose **Compare → Plan swap**. Repeat for each replacement. The plan shows combined attribute changes and how much resistance you could lose after using any excess above your cap. Verify conditional bonuses and requirements before spending currency.
 - Open **Character → Damage** for the [damage figures](MECHANICS.md#imported-pob2-damage) saved by PoB2. **Defences** shows armour and estimated hit damage. It uses PoB2’s maximum hits and effective hit pool when available.
 
 ## In-game shortcuts
@@ -66,19 +72,26 @@ Keep the game in front. Left-click the tray icon for **Stash regex** or right-cl
 
 | Shortcut | Action |
 | --- | --- |
-| **Ctrl+D** · **Ctrl+Alt+D** | Inspect the item under your pointer or pin the check. Use **Value** with your own exchange rates or choose **Hourly rates**. |
+| **Ctrl+F** · **Ctrl+Alt+F** | Inspect the item under your pointer or pin the check. Use **Value** for exchange returns and **Calculator** for manual offers. |
 | **F6** · **F7** | From a Waystone card, toggle details or open similar Waystones on the trade site. |
-| **Ctrl+Alt+W** | Check physical, elemental and chaos DPS on a weapon. |
 | **Ctrl+Alt+G** | Open inventory first. Review equipment, build damage and maximum hits. |
 | **Ctrl+Alt+T** | With the passive tree open, scan or rescan it to review passives, measure a route or plan branches. |
-| **Ctrl+Alt+A** | Read revealed Well of Souls choices once using optional English Windows OCR. |
+| **Ctrl+Alt+E** | Read revealed Well of Souls choices once using optional English Windows OCR. |
 | **Ctrl+Alt+Space** · **Esc** | Open settings or dismiss a panel. |
 
-For **Ctrl+Alt+D** and **Ctrl+Alt+W**, hold the pointer still over the item and release **Alt** within 1.2 seconds.
+For **Ctrl+Alt+F**, hold the pointer still over the item and release **Alt** within 1.2 seconds.
 
 [All controls and route planning](GUIDE.md) · [Trade and Value](TRADE.md) · [Calculations and limits](MECHANICS.md)
 
+## Compare currency returns
+
+Hover a stack, press **Ctrl+F**, then choose **Value**. Change the item name or quantity and press **Enter**. Wayglass compares actual trades from the last complete hour in your league. It shows each stack return in Exalted, Chaos and Divine, with the Exalted equivalent underneath. A converted estimate never wins the comparison.
+
+[See an exchange example](docs/Exchange.png) · [Compare two weapons](docs/CompareBow.png) · [Check belt rolls](docs/CompareBelt.png) · [See all shortcuts](docs/Setup.png)
+
 ## Privacy and connections
+
+Live Listings sends your league and selected filters to the trade website when you request listings. It uses no login cookies. [See how manual refresh works](TRADE.md#live-listings).
 
 Rare-item estimates and pasted-price comparisons run locally. **View matches** opens the official trade site in your browser with the league and filters in the URL. A saved poe.ninja link also opens on request.
 
@@ -89,6 +102,8 @@ Item checks may replace clipboard contents. Passive and Well checks inspect the 
 The Windows download uses currency names. [Optional local icons](GUIDE.md#optional-currency-artwork) appear beside the same values without changing how prices are calculated.
 
 ## Build from source
+
+The `main` branch builds Standard. For the optional edition use the [Live Listings source](https://github.com/GotSnipes/Wayglass-WIP/tree/live-listings-2.0.12).
 
 Wayglass is written in Rust. Install [rustup](https://rustup.rs/) and x64 MinGW-w64 with MSVCRT. Put `gcc.exe` and GNU `windres.exe` on your PATH. Open PowerShell in the repository root and fetch the locked dependencies.
 

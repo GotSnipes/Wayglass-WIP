@@ -12,6 +12,7 @@ extern "system" {
 pub(super) struct Scan {
     attempt: u32,
     waiting: Option<Instant>,
+    requested_focus: bool,
     status: String,
 }
 impl Scan {
@@ -33,7 +34,15 @@ impl Scan {
     fn begin(&mut self, now: Instant) {
         self.attempt = self.attempt.saturating_add(1);
         self.waiting = Some(now);
+        self.requested_focus = false;
         self.status = "SCANNING…".into();
+    }
+    fn request_after_release(&mut self, owner_focused: bool, released: bool) -> bool {
+        if self.waiting.is_none() || !owner_focused || !released || self.requested_focus {
+            return false;
+        }
+        self.requested_focus = true;
+        true
     }
     fn advance(&mut self, now: Instant, eligible: bool, focused: bool, released: bool) -> bool {
         let Some(t) = self.waiting else {
@@ -61,13 +70,15 @@ impl Scan {
         true
     }
 }
+fn mouse_released(left: i16, middle: i16, right: i16) -> bool {
+    left >= 0 && middle >= 0 && right >= 0
+}
 impl App {
     pub(super) fn request_tree_scan(&mut self) {
         self.end_pick();
         self.note.clear();
         self.hud.scan.begin(Instant::now());
         self.draw();
-        self.restore_game_focus();
     }
     pub(crate) fn rescan_tick(&mut self, fg: HWND) -> bool {
         if self.hud.scan.waiting.is_none() {
@@ -81,8 +92,11 @@ impl App {
             && (fg.is_null() || fg == self.hwnd || fg == self.origin);
         let ready = fg == self.origin && host::game_active();
         let released = unsafe {
-            GetAsyncKeyState(i32::from(VK_LBUTTON)) >= 0
-                && GetAsyncKeyState(i32::from(VK_RBUTTON)) >= 0
+            mouse_released(
+                GetAsyncKeyState(i32::from(VK_LBUTTON)),
+                GetAsyncKeyState(i32::from(VK_MBUTTON)),
+                GetAsyncKeyState(i32::from(VK_RBUTTON)),
+            )
         };
         if !self
             .hud
@@ -92,6 +106,17 @@ impl App {
             if self.hud.scan.waiting.is_none() {
                 self.draw();
                 return false;
+            }
+            // WM_LBUTTONDOWN can precede activation of the panel. Transfer
+            // focus once, only from this panel after its click has ended.
+            // A later tick still has to verify the original game foreground.
+            if self
+                .hud
+                .scan
+                .request_after_release(!fg.is_null() && fg == self.hwnd, released)
+            {
+                self.hud.return_after_click = false;
+                self.restore_game_focus();
             }
             // Keep the old projection suspended while the sample settles.
             // Re-read the game rectangle when the scan is ready.
@@ -199,6 +224,26 @@ impl App {
 mod tests {
     use super::*;
     #[test]
+    fn rescan_requests_focus_once_after_release_then_requires_verified_game() {
+        let mut scan = Scan::default();
+        let t = Instant::now();
+        scan.begin(t);
+        assert!(!scan.request_after_release(true, false));
+        assert!(!scan.request_after_release(false, true));
+        assert!(scan.request_after_release(true, true));
+        assert!(!scan.request_after_release(true, true));
+        assert!(!scan.advance(t + Duration::from_millis(200), true, false, true));
+        assert!(scan.advance(t + Duration::from_millis(300), true, true, true));
+        scan.begin(t);
+        assert!(!scan.advance(t + Duration::from_millis(120), false, false, true));
+        assert!(!scan.request_after_release(true, true));
+        scan.begin(t);
+        assert!(!scan.advance(t + Duration::from_secs(2), true, false, true));
+        assert!(!scan.request_after_release(true, true));
+        scan.begin(t);
+        assert!(scan.request_after_release(true, true));
+    }
+    #[test]
     fn release_and_delayed_foreground_are_both_required_once() {
         let mut s = Scan::default();
         let t = Instant::now();
@@ -227,5 +272,12 @@ mod tests {
             assert!(s.heading().unwrap().contains(message));
             assert!(!s.advance(t + Duration::from_secs(3), true, true, true));
         }
+    }
+    #[test]
+    fn mouse_released_requires_left_middle_and_right_up() {
+        assert!(mouse_released(0, 0, 0));
+        assert!(!mouse_released(-1, 0, 0));
+        assert!(!mouse_released(0, -1, 0));
+        assert!(!mouse_released(0, 0, -1));
     }
 }

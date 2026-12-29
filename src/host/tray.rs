@@ -72,7 +72,6 @@ pub(super) unsafe fn menu(hwnd: HWND, rating: bool) -> Option<Event> {
         (3, "Preview"),
         (4, "Show rating"),
         (0, ""),
-        (7, "Weapon DPS\tCtrl+Alt+W"),
         (10, "Character and defences\tCtrl+Alt+G"),
         (0, ""),
         (5, "Settings and league\tCtrl+Alt+Space"),
@@ -109,7 +108,6 @@ pub(super) unsafe fn menu(hwnd: HWND, rating: bool) -> Option<Event> {
         4 => Some(Event::Rating),
         5 => Some(Event::Settings),
         6 => Some(Event::Exit),
-        7 => Some(Event::Weapon(String::new())),
         10 => Some(Event::Gear),
         _ => None,
     }

@@ -61,10 +61,18 @@ impl Skills {
             return out;
         };
         let id = skills.attribute("activeSkillSet").unwrap_or("1");
-        let set = skills
-            .children()
-            .find(|n| n.has_tag_name("SkillSet") && n.attribute("id") == Some(id))
-            .unwrap_or(skills);
+        let has_sets = skills.children().any(|n| n.has_tag_name("SkillSet"));
+        let set = if has_sets {
+            let Some(found) = skills
+                .children()
+                .find(|n| n.has_tag_name("SkillSet") && n.attribute("id") == Some(id))
+            else {
+                return out;
+            };
+            found
+        } else {
+            skills
+        };
         let key = format!("set{weapon}");
         let mut primary = false;
         for group in set
@@ -218,8 +226,10 @@ impl Skills {
             }
         }
         if !has(META)
-            && text.starts_with("meta skills have ")
-            && text.ends_with("% increased reservation efficiency")
+            && text
+                .strip_prefix("meta skills have ")
+                .and_then(|s| s.strip_suffix("% increased reservation efficiency"))
+                .is_some_and(|v| v.parse::<f64>().is_ok_and(|n| n > 0.))
         {
             return Some("No Meta skill enabled. Recheck this reservation bonus.".into());
         }
@@ -258,7 +268,10 @@ impl Skills {
             ("warcry skills", WARCRY, "warcry"),
             ("minion skills", MINION | COMPANION, "minion"),
         ] {
-            if level == Some(suffix) && !has(tag) {
+            if level == Some(suffix)
+                && !has(tag | META | TOTEM)
+                && self.support_tags & tag == 0
+            {
                 return Some(format!(
                     "No enabled {label} skill gains these levels. Check swaps."
                 ));

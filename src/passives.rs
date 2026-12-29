@@ -190,13 +190,101 @@ fn clean_label(s: &str) -> String {
         .to_string()
 }
 
+// Item properties missing from the older display filter. Do not open up all
+// colon-prefixed entries: exports also embed IDs, private notes and metadata.
+fn comparison_property(text: &str) -> bool {
+    let Some((key, value)) = text.split_once(':') else {
+        return false;
+    };
+    let value = value.trim();
+    if key == "Grants Skill" {
+        return !value.is_empty() && !value.contains(':');
+    }
+    matches!(
+        key,
+        "Fire Damage"
+            | "Cold Damage"
+            | "Lightning Damage"
+            | "Chaos Damage"
+            | "Critical Strike Chance"
+            | "Critical Damage Bonus"
+            | "Accuracy"
+            | "Accuracy Rating"
+            | "Attack Speed"
+            | "Cast Speed"
+            | "Movement Speed"
+            | "Reload Time"
+            | "Reload Speed"
+            | "Weapon Range"
+            | "Chance to Block"
+            | "Quality"
+            | "Ward"
+            | "Stun Threshold"
+            | "Deflection Rating"
+    ) && value.chars().any(|c| c.is_ascii_digit())
+        && !value.contains(':')
+}
+
+fn original_property(key: &str) -> bool {
+    matches!(
+        key,
+        "Armour"
+            | "Runic Ward"
+            | "Evasion"
+            | "Spirit"
+            | "Energy Shield"
+            | "Evasion Rating"
+            | "Physical Damage"
+            | "Elemental Damage"
+            | "Attacks per Second"
+            | "Critical Hit Chance"
+            | "Block Chance"
+    )
+}
+
+fn item_property(text: &str) -> bool {
+    comparison_property(text)
+        || text
+            .split_once(':')
+            .is_some_and(|(key, _)| original_property(key))
+}
+
+fn existing_roll(lower: &str) -> bool {
+    [
+        "resistance",
+        "strength",
+        "dexterity",
+        "intelligence",
+        "attributes",
+        " to level",
+        "of armour also applies",
+        "allocates ",
+    ]
+    .iter()
+    .any(|s| lower.contains(s))
+}
+
+/// A property block alone cannot establish that the item has no affixes.
+pub(crate) fn properties_only(lines: &[String]) -> bool {
+    lines.iter().all(|line| {
+        let s = line.trim_start_matches("(unresolved) ");
+        item_property(s) || matches!(s, "Corrupted" | "Sanctified" | "Mirrored" | "Unidentified")
+    })
+}
+
 fn mod_line(s: &str, selected: Option<&str>, catalyst: bool) -> Option<String> {
+    parse_line(s, selected, catalyst, false)
+}
+
+fn parse_line(s: &str, selected: Option<&str>, catalyst: bool, display: bool) -> Option<String> {
     let mut text = s.trim();
     let mut range = None;
     let mut tagged_range = false;
     let mut scaled = false;
     let mut selection_unknown = false;
     let mut rune = false;
+    let mut uncertain_level_tag = false;
+    let mut uncertain_tag = false;
     while text.starts_with('{') {
         let (tag, rest) = text.strip_prefix('{')?.split_once('}')?;
         if tag == "disabled" {
@@ -204,12 +292,26 @@ fn mod_line(s: &str, selected: Option<&str>, catalyst: bool) -> Option<String> {
         }
         selection_unknown |=
             tag.starts_with("version:") || tag.starts_with("group:") || tag.starts_with("base:");
+        // Only provenance tags and a verified variant leave a fixed skill
+        // level trustworthy. Unknown tags may change its value or applicability.
         if let Some(variants) = tag.strip_prefix("variant:") {
+            let invalid_variant = variants
+                .split(',')
+                .map(str::trim)
+                .any(|v| !v.parse::<u32>().is_ok_and(|n| n > 0 && n.to_string() == v));
+            uncertain_level_tag |= invalid_variant;
+            uncertain_tag |= invalid_variant;
             match selected {
                 Some(pick) if !variants.split(',').any(|v| v.trim() == pick) => return None,
                 None => selection_unknown = true,
                 _ => {}
             }
+        } else if !matches!(
+            tag,
+            "prefix" | "suffix" | "crafted" | "implicit" | "enchant" | "fractured" | "rune"
+        ) {
+            uncertain_level_tag = true;
+            uncertain_tag |= !tag.starts_with("range:");
         }
         if let Some(value) = tag.strip_prefix("range:") {
             scaled |= tagged_range;
@@ -238,43 +340,56 @@ fn mod_line(s: &str, selected: Option<&str>, catalyst: bool) -> Option<String> {
     // disappears, swap would treat a temporary resistance as permanent.
     let lower = text.to_ascii_lowercase();
     let condition = crate::swap::conditional(&lower);
+    let extra = display && comparison_property(text);
     // Skip PoB metadata, internal IDs, item provenance, custom notes and tags.
     if let Some((key, value)) = text.split_once(':') {
-        if !matches!(
-            key,
-            "Armour"
-                | "Runic Ward"
-                | "Evasion"
-                | "Spirit"
-                | "Bonded"
-                | "Energy Shield"
-                | "Evasion Rating"
-                | "Physical Damage"
-                | "Elemental Damage"
-                | "Attacks per Second"
-                | "Critical Hit Chance"
-                | "Block Chance"
-        ) && (!condition || !value.is_empty())
+        if !original_property(key) && key != "Bonded" && !extra && (!condition || !value.is_empty())
         {
             return None;
         }
     }
     let resistance = lower.contains("resistance");
+    let armour_mod = lower.contains("of armour also applies");
+    // Mark uncertainty before dropping unselected lines or resolving ranges.
+    // Only fixed, unconditional levels are safe for gear compatibility checks.
+    if lower.contains(" to level")
+        && (selection_unknown
+            || uncertain_level_tag
+            || (catalyst && !rune)
+            || text.trim_start_matches(['+', '-']).starts_with('('))
+    {
+        return Some(format!("(unresolved) {text}"));
+    }
     if selection_unknown && !resistance && !condition {
+        if armour_mod {
+            return Some(format!("(unresolved) {text}"));
+        }
         return None;
     }
     if !text.chars().any(|c| c.is_ascii_digit())
+        && !extra
         && !resistance
         && !condition
         && !text.starts_with("Allocates ")
         && !text.starts_with("Cannot ")
         && !text.starts_with("Immune ")
+        && !text.eq_ignore_ascii_case("Bow Attacks fire an additional Arrow")
         && !matches!(
             text,
             "Corrupted" | "Sanctified" | "Mirrored" | "Unidentified"
         )
     {
         return None;
+    }
+    // Keep uncertain damage rolls visibly marked on imported gear.
+    if (scaled || tagged_range || (catalyst && !rune))
+        && lower.contains("damage")
+        && (lower.contains("% increased ")
+            || lower.starts_with("adds ")
+            || lower.starts_with("gain ")
+            || lower.starts_with("attacks gain "))
+    {
+        return Some(format!("(unresolved) {text}"));
     }
     // The gear planner also subtracts imported attributes. A raw value with
     // an unresolved multiplier cannot safely be used as a flat bonus.
@@ -307,6 +422,7 @@ fn mod_line(s: &str, selected: Option<&str>, catalyst: bool) -> Option<String> {
         return Some(text.to_owned());
     }
     if !scaled
+        && !(catalyst && !rune)
         && [
             "of Armour also applies",
             "Strength",
@@ -321,6 +437,42 @@ fn mod_line(s: &str, selected: Option<&str>, catalyst: bool) -> Option<String> {
     {
         if let Some(resolved) = armour::resolve_roll(text, range) {
             return Some(resolved);
+        }
+    }
+    // Extend the comparison view only. Stats that feed the planner or PoB
+    // compatibility checks retain their existing handling above.
+    if display && !existing_roll(&lower) && !condition && text.chars().any(|c| c.is_ascii_digit()) {
+        let conditional = !item_property(text)
+            && (lower.starts_with("bonded:")
+                || [
+                    " while ",
+                    " when ",
+                    " if ",
+                    " unless ",
+                    " during ",
+                    " for each ",
+                    " for every ",
+                    " on kill",
+                    " on hit",
+                ]
+                .iter()
+                .any(|s| lower.contains(s))
+                || lower
+                    .split_once(" per ")
+                    .is_some_and(|(_, tail)| tail != "second"));
+        let uncertain =
+            scaled || uncertain_tag || (catalyst && !rune && !text.contains(':')) || conditional;
+        if tagged_range && !uncertain && !lower.contains("damage") {
+            // The shared resolver handles one leading integer interval only.
+            // Leave secondary rolls, decimals and inverse ranges unresolved.
+            if let Some(resolved) =
+                armour::resolve_roll(text, range).filter(|s| !s.contains(['(', ')']))
+            {
+                return Some(resolved);
+            }
+        }
+        if uncertain || tagged_range || text.trim_start_matches(['+', '-']).starts_with('(') {
+            return Some(format!("(unresolved) {text}"));
         }
     }
     Some(text.to_owned())
@@ -368,7 +520,7 @@ fn selected_variant<'a>(item: Node<'a, '_>) -> Result<Option<&'a str>, &'static 
     Ok(Some(value))
 }
 
-fn read_gear(slot: &str, item: Node<'_, '_>, variant: Option<&str>) -> Option<Gear> {
+fn read_gear(slot: &str, item: Node<'_, '_>, variant: Option<&str>) -> Option<(Gear, Vec<String>)> {
     let mut raw = item
         .text()?
         .lines()
@@ -403,18 +555,66 @@ fn read_gear(slot: &str, item: Node<'_, '_>, variant: Option<&str>) -> Option<Ge
         || raw.clone().any(|s| {
             s.starts_with("Quality (") && s.contains(" Modifiers):") && !s.ends_with(" +0%")
         });
-    let lines = raw
-        .filter_map(|s| mod_line(s, variant, catalyst))
-        .take(24)
-        .collect();
-    Some(Gear {
-        slot: slot.to_owned(),
-        name,
-        base,
-        lines,
-        notes: Vec::new(),
-        conflicts: Vec::new(),
-    })
+    // Keep the original calculation input separate until the import checks
+    // finish. A display-only roll must not become a new PoB calculation input.
+    let mut properties = Vec::new();
+    let mut all_lines = Vec::new();
+    for s in raw {
+        if let Some(line) = mod_line(s, variant, catalyst) {
+            all_lines.push((s, line));
+        } else if properties.len() < 23 && s.contains(':') {
+            if let Some(value) = parse_line(s, variant, catalyst, true) {
+                properties.push(value);
+            }
+        }
+    }
+    // Inspect both neighbours before the display cutoff can separate a
+    // skill level from its condition. Keep later fixed rolls usable too.
+    let conditional = |(_, s): &(&str, String)| crate::swap::conditional(&s.to_ascii_lowercase());
+    let mut lines = Vec::new();
+    let mut shown = Vec::new();
+    for (i, (source, line)) in all_lines.iter().enumerate() {
+        let level = i >= 23 && line.to_ascii_lowercase().contains(" to level of all ");
+        let adjacent = (i > 0 && conditional(&all_lines[i - 1]))
+            || all_lines.get(i + 1).is_some_and(conditional);
+        if level && line.starts_with('+') && adjacent {
+            lines.push(format!("(unresolved) {line}"));
+            shown.push(format!("(unresolved) {line}"));
+        } else if i < 24
+            || level
+            || line.contains("of Armour also applies")
+            || line.starts_with("Allocates ")
+        {
+            lines.push(line.clone());
+            let mut display =
+                parse_line(source, variant, catalyst, true).unwrap_or_else(|| line.clone());
+            if adjacent
+                && !item_property(&display)
+                && !conditional(&all_lines[i])
+                && !display.starts_with("(unresolved) ")
+                && display.chars().any(|c| c.is_ascii_digit())
+                && !existing_roll(&display.to_ascii_lowercase())
+            {
+                display.insert_str(0, "(unresolved) ");
+            }
+            shown.push(display);
+        }
+    }
+    // 24 lines is the existing truncation sentinel in Swap and Plan. Extra
+    // headers must neither displace an affix nor create a false truncation.
+    properties.truncate(23usize.saturating_sub(shown.len()));
+    properties.extend(shown);
+    Some((
+        Gear {
+            slot: slot.to_owned(),
+            name,
+            base,
+            lines,
+            notes: Vec::new(),
+            conflicts: Vec::new(),
+        },
+        properties,
+    ))
 }
 
 // Check selected item text before omitting non-numeric lines for display.
@@ -438,7 +638,10 @@ fn redirects_bonus(text: &str) -> bool {
     })
 }
 
-fn equipment(root: Node<'_, '_>) -> Result<(Vec<Gear>, u8, bool), &'static str> {
+fn equipment(
+    root: Node<'_, '_>,
+    display: &mut Vec<Vec<String>>,
+) -> Result<(Vec<Gear>, u8, bool), &'static str> {
     let Some(items) = child(root, "Items") else {
         return Ok((vec![], 1, false));
     };
@@ -484,16 +687,16 @@ fn equipment(root: Node<'_, '_>) -> Result<(Vec<Gear>, u8, bool), &'static str> 
             _ => return Err(BAD_WEAPON),
         },
     };
-    let defs: HashMap<_, _> = items
-        .children()
-        .filter(|n| n.has_tag_name("Item"))
-        .filter_map(|n| Some((n.attribute("id")?, n)))
-        .collect();
-    let slots: HashMap<_, _> = selected
-        .children()
-        .filter(|n| n.has_tag_name("Slot"))
-        .filter_map(|n| Some((n.attribute("name")?, n.attribute("itemId")?)))
-        .collect();
+    // Duplicate IDs or slot assignments must never silently select the last
+    // exported item. Check only references used by the active weapon set.
+    let mut defs = HashMap::new();
+    for node in items.children().filter(|n| n.has_tag_name("Item")) {
+        if let Some(id) = node.attribute("id") {
+            defs.entry(id)
+                .and_modify(|v| *v = None)
+                .or_insert(Some(node));
+        }
+    }
     let mut gear = Vec::new();
     let mut equipped = BTreeSet::new();
     let mut redirected = false;
@@ -507,14 +710,27 @@ fn equipment(root: Node<'_, '_>) -> Result<(Vec<Gear>, u8, bool), &'static str> 
         } else {
             slot.to_string()
         };
-        let Some(&id) = slots.get(key.as_str()).filter(|&&id| id != "0") else {
+        let mut ids = selected
+            .children()
+            .filter(|n| n.has_tag_name("Slot") && n.attribute("name") == Some(key.as_str()))
+            .filter_map(|n| n.attribute("itemId"));
+        let Some(id) = ids.next() else {
             continue;
         };
+        if ids.any(|other| other != id) {
+            return Err("Conflicting equipped slot assignments. Export the active item set again.");
+        }
+        if id == "0" {
+            continue;
+        }
         if equipped.insert(id) {
-            let Some(&node) = defs.get(id) else { continue };
-            if let Some(item) = read_gear(slot, node, selected_variant(node)?) {
+            let Some(&entry) = defs.get(id) else { continue };
+            let node =
+                entry.ok_or("Duplicate equipped item ID. Export the active item set again.")?;
+            if let Some((item, lines)) = read_gear(slot, node, selected_variant(node)?) {
                 redirected |= node.text().is_some_and(redirects_bonus);
                 gear.push(item);
+                display.push(lines);
             }
         }
     }
@@ -522,15 +738,50 @@ fn equipment(root: Node<'_, '_>) -> Result<(Vec<Gear>, u8, bool), &'static str> 
 }
 
 fn player_stats<'a>(build: Node<'a, '_>) -> HashMap<&'a str, i32> {
-    build
-        .children()
-        .filter(|n| n.has_tag_name("PlayerStat"))
-        .filter_map(|n| {
-            let v = n.attribute("value")?.parse::<f64>().ok()?;
-            if !v.is_finite() || v.abs() > 100_000_000.0 {
-                return None;
+    let mut out: HashMap<&'a str, Option<f64>> = HashMap::new();
+    for n in build.children().filter(|n| n.has_tag_name("PlayerStat")) {
+        let Some(key) = n.attribute("stat") else {
+            continue;
+        };
+        let parsed = n
+            .attribute("value")
+            .and_then(|s| s.trim().parse::<f64>().ok())
+            .filter(|v| v.is_finite() && v.abs() <= 100_000_000.0);
+        match out.get(key) {
+            None => {
+                out.insert(key, parsed);
             }
-            Some((n.attribute("stat")?, v.floor() as i32))
+            Some(existing) if *existing != parsed => {
+                out.insert(key, None);
+            }
+            _ => {}
+        }
+    }
+    // Missing fields may use a legacy fallback. A present but invalid or
+    // conflicting field cannot justify assuming all life/ES is available.
+    for (primary, fallback) in [
+        ("LifeUnreserved", "Life"),
+        ("EnergyShieldRecoveryCap", "EnergyShield"),
+        (
+            "BasePhysicalDamageReductionWhenHit",
+            "BasePhysicalDamageReduction",
+        ),
+    ] {
+        if out.get(primary) == Some(&None) {
+            out.remove(fallback);
+        }
+    }
+    out.into_iter()
+        .filter_map(|(k, v)| {
+            let value = v?;
+            // Round requirements upward so a fractional threshold never becomes
+            // an extra point of apparent surplus.
+            let n = if matches!(k, "ReqStr" | "ReqDex" | "ReqInt") {
+                value.ceil()
+            } else {
+                value.floor()
+            };
+            Some((k, n as i32))
         })
         .collect()
 }
@@ -752,6 +1003,13 @@ impl Checks {
 // The packed graph excludes attribute choices, quest nodes and switches from
 // kind 1. Ascendancy smalls are excluded from Hulking Form separately, as in
 // PoB2 CalcSetup.lua, buildModListForNode. Only scale the original tree stat.
+fn is_connector(id: u32, links: &[u32], all: &BTreeSet<u32>) -> bool {
+    links
+        .iter()
+        .filter(|&&other| other != id && all.contains(&other))
+        .count()
+        > 1
+}
 fn ordinary_small(version: &str, id: u32, kind: u8) -> bool {
     kind == 1 && crate::registration::main_tree(version, id)
 }
@@ -801,6 +1059,14 @@ pub fn import(source: &str) -> Result<Review, String> {
     if !root.has_tag_name("PathOfBuilding2") {
         return Err("Choose a Path of Building 2 export.".into());
     }
+    if ["Build", "Tree", "Items"].iter().any(|&tag| {
+        root.children()
+            .filter(|n| n.has_tag_name(tag))
+            .nth(1)
+            .is_some()
+    }) {
+        return Err("Ambiguous build, tree or equipment. Export one PoB2 build again.".into());
+    }
     let build = child(root, "Build").ok_or("Missing PoB2 build information.")?;
     let tree = child(root, "Tree").ok_or("This export has no passive tree.")?;
     let index = tree
@@ -822,8 +1088,11 @@ pub fn import(source: &str) -> Result<Review, String> {
         .attribute("nodes")
         .ok_or("Missing node IDs. Use a full PoB2 export.")?)?;
     let all = nodes.clone();
-    let (mut gear, set, redirected) = equipment(root)?;
+    let mut comparison_lines = Vec::new();
+    let (mut gear, set, redirected) = equipment(root, &mut comparison_lines)?;
     let mut swap_allocations = false;
+    let mut active_swap = BTreeSet::new();
+    let mut inactive_swap = BTreeSet::new();
     for group in spec.children().filter(|n| n.is_element()) {
         let Some(other) = group
             .tag_name()
@@ -835,12 +1104,24 @@ pub fn import(source: &str) -> Result<Review, String> {
         };
         let group_nodes = ids(group.attribute("nodes").unwrap_or(""))?;
         swap_allocations |= !group_nodes.is_empty();
-        if other != set {
-            for n in group_nodes {
-                nodes.remove(&n);
-            }
+        if other == set {
+            active_swap.extend(group_nodes);
+        } else {
+            inactive_swap.extend(group_nodes);
         }
     }
+    for n in &active_swap {
+        nodes.insert(*n);
+    }
+    for n in inactive_swap.difference(&active_swap) {
+        nodes.remove(n);
+    }
+    let all: BTreeSet<u32> = all
+        .iter()
+        .chain(active_swap.iter())
+        .chain(inactive_swap.iter())
+        .copied()
+        .collect();
     let allocated = nodes.len();
     let matched = nodes
         .iter()
@@ -925,8 +1206,9 @@ pub fn import(source: &str) -> Result<Review, String> {
         .iter()
         .filter_map(|&id| dict.nodes.get(&id).map(|p| (id, p.0.clone())))
         .collect();
-    let overrides: BTreeSet<u32> = child(spec, "Overrides")
-        .into_iter()
+    let overrides: BTreeSet<u32> = spec
+        .children()
+        .filter(|g| g.has_tag_name("Overrides"))
         .flat_map(|group| group.children())
         .filter_map(|n| n.attribute("nodeId")?.parse().ok())
         .collect();
@@ -983,7 +1265,7 @@ pub fn import(source: &str) -> Result<Review, String> {
         }
         // Include links to the other weapon set when protecting the route.
         // Never count a connector as an unconditionally unused point.
-        if links.iter().filter(|other| all.contains(other)).count() > 1 {
+        if is_connector(*id, links, &all) {
             if small && unused {
                 path_count += 1;
                 flagged_nodes.push((*id, format!("Path only · Keep the link. {reason}")));
@@ -1031,12 +1313,15 @@ pub fn import(source: &str) -> Result<Review, String> {
     }
     findings.sort_by_key(|s| !s.starts_with("Unused  ·  "));
     crate::attributes::review(&exported, &mut gear);
+    for (item, lines) in gear.iter_mut().zip(comparison_lines) {
+        item.lines = lines;
+    }
     scope.add_notes(&mut notes);
     let defence = defence(&exported, rules.ci, &scope, &mut notes);
     if defence.is_none() {
         notes.push("Defence stats are missing or inconsistent. Enter values manually.".into());
     }
-    notes.push("Check swaps, jewels and conversions before refunding. No DPS simulation.".into());
+    notes.push("Check swaps, jewels and conversions before refunding.".into());
     let attributes =
         [("Str", "ReqStr"), ("Dex", "ReqDex"), ("Int", "ReqInt")].map(|(key, required)| {
             let (&total, &floor) = (exported.get(key)?, exported.get(required)?);
@@ -1113,6 +1398,199 @@ Recurve Bow
       </Items>
       <Notes>private notes must not be serialized</Notes>
     </PathOfBuilding2>"#;
+
+    #[test]
+    fn imported_properties_and_granted_skills_are_retained_without_metadata() {
+        let properties = [
+            "Physical Damage: 10-20",
+            "Fire Damage: 4-8",
+            "Cold Damage: 2-3",
+            "Lightning Damage: 1-5",
+            "Chaos Damage: 6-9",
+            "Attacks per Second: 1.24",
+            "Critical Strike Chance: 5.5%",
+            "Accuracy Rating: 207",
+            "Attack Speed: 12%",
+            "Grants Skill: Level 12 Fireball",
+            "Armour: 208",
+            "Evasion Rating: 203",
+            "Energy Shield: 70",
+            "Block Chance: 26%",
+            "Quality: 20",
+        ];
+        let xml = SAMPLE
+            .replace("{crafted}+79 to maximum Life", &properties.join("\n"))
+            .replace(
+                "{prefix}10% increased Attack Speed",
+                "{disabled}Fire Damage: 100-120\n{variant:1}Cold Damage: 55-89\nNote: 999 private",
+            );
+        let review = import(&xml).unwrap();
+        let lines = &review.gear[0].lines;
+        assert_eq!(lines.len(), properties.len());
+        for property in properties {
+            assert!(lines.iter().any(|line| line == property), "{property}");
+        }
+        assert!(properties_only(lines));
+        assert!(properties_only(&[]));
+        assert!(!properties_only(&["+15 to Accuracy Rating".into()]));
+    }
+
+    #[test]
+    fn imported_comparison_rolls_resolve_only_unambiguous_values() {
+        let xml = SAMPLE.replace("{prefix}10% increased Attack Speed",
+            "{range:0.5}(10-15)% increased Attack Speed\n{range:1}+(10-15) to Accuracy Rating\n{range:0.5}+(1.2-1.8)% to Critical Hit Chance\n{valueScalar:2}12% increased Evasion Rating\n{range:0.5}{range:1}+(10-20) to Armour\n{range:1.1}(5-10)% increased Cast Speed\nWhile on Full Life,\n10% increased Movement Speed\n+15 to Accuracy Rating while stationary\n{rune}+7 to Armour");
+        let review = import(&xml).unwrap();
+        assert_eq!(
+            review.gear[0].lines,
+            [
+                "+79 to maximum Life",
+                "13% increased Attack Speed",
+                "+15 to Accuracy Rating",
+                "(unresolved) +(1.2-1.8)% to Critical Hit Chance",
+                "(unresolved) 12% increased Evasion Rating",
+                "(unresolved) +(10-20) to Armour",
+                "(unresolved) (5-10)% increased Cast Speed",
+                "While on Full Life,",
+                "(unresolved) 10% increased Movement Speed",
+                "(unresolved) +15 to Accuracy Rating while stationary",
+                "+7 to Armour"
+            ]
+        );
+        assert_eq!(review.defence, import(SAMPLE).unwrap().defence);
+    }
+
+    #[test]
+    fn comparison_headers_cannot_displace_a_swap_or_level_roll() {
+        let filler = "10% increased Cast Speed\n".repeat(20);
+        let xml = SAMPLE.replace("{prefix}10% increased Attack Speed",
+            &format!("Chaos Damage: 1-3\nQuality: 20\n{filler}+12% to Cold Resistance\n+2 to Level of all Spell Skills"));
+        let gear = import(&xml).unwrap().gear;
+        let lines = &gear[0].lines;
+        assert_eq!(lines.len(), 23);
+        assert_eq!(lines[21], "+12% to Cold Resistance");
+        assert_eq!(lines[22], "+2 to Level of all Spell Skills");
+    }
+
+    #[test]
+    fn skill_levels_require_a_fixed_roll_and_known_selection() {
+        let stat = "+2 to Level of all Melee Skills";
+        for tag in [
+            "{variant:2}",
+            "{variant2:1}",
+            "{version:1}",
+            "{base:1}",
+            "{group:2}",
+            "{range:0.5}",
+            "{range:bad}",
+            "{corruptedRange:1}",
+            "{valueScalar:1.2}",
+            "{displayValueScalar:1}",
+            "{unknown}",
+        ] {
+            let line = format!("{tag}{stat}");
+            assert_eq!(
+                mod_line(&line, None, false).unwrap(),
+                format!("(unresolved) {stat}")
+            );
+        }
+        let line = |tag: &str, catalyst| mod_line(&format!("{tag}{stat}"), Some("2"), catalyst);
+        for tag in [
+            "",
+            "{variant:1,2}{crafted}",
+            "{prefix}",
+            "{suffix}",
+            "{implicit}",
+        ] {
+            assert_eq!(line(tag, false).as_deref(), Some(stat));
+        }
+        for tag in [
+            "{variant:1}",
+            "{disabled}{variant:2}",
+            "{variant:2}{disabled}",
+        ] {
+            assert!(line(tag, false).is_none());
+        }
+        for tag in [
+            "{variant:2,bad}",
+            "{variant:2}{range:0.5}",
+            "{rune}{valueScalar:2}",
+        ] {
+            assert_eq!(line(tag, false).unwrap(), format!("(unresolved) {stat}"));
+        }
+        assert_eq!(
+            line("{variant:2}", true).unwrap(),
+            format!("(unresolved) {stat}")
+        );
+        assert_eq!(line("{rune}", true).as_deref(), Some(stat));
+        let roll = "+(1-3) to Level of all Spell Skills";
+        for tag in ["", "{range:0.5}"] {
+            let raw = format!("{tag}{roll}");
+            assert_eq!(
+                mod_line(&raw, None, false).unwrap(),
+                format!("(unresolved) {roll}")
+            );
+        }
+    }
+
+    #[test]
+    fn gear_cutoff_cannot_make_a_conditional_skill_level_permanent() {
+        let roll = "+3 to Level of all Bow Skills";
+        let read = |count: usize, tail: &str| {
+            let filler = "+1 to maximum Life\n".repeat(count);
+            let xml = format!("<Item>Rarity: NORMAL\nRecurve Bow\n{filler}{tail}</Item>");
+            let doc = Document::parse(&xml).unwrap();
+            let (_, lines) = read_gear("Weapon 1", doc.root_element(), None).unwrap();
+            lines.iter().any(|line| line == roll)
+        };
+        assert!(!read(23, &format!("{roll}\nwhile on Full Life")));
+        assert!(!read(25, &format!("If stationary,\n{roll}")));
+        assert!(!read(25, &format!("{roll}\nwhile on Full Life")));
+        assert!(read(23, roll));
+        assert!(read(25, roll));
+    }
+
+    #[test]
+    fn imported_catalyst_does_not_expose_a_fixed_level() {
+        let xml = SAMPLE.replace(
+            "{prefix}10% increased Attack Speed",
+            "Catalyst: Fire\nCatalystQuality: 20\n{variant:2}{suffix}+3 to Level of all Fire Skills",
+        );
+        let stat = "+3 to Level of all Fire Skills";
+        let review = import(&xml).unwrap();
+        let lines = &review.gear[0].lines;
+        assert!(lines.contains(&format!("(unresolved) {stat}")));
+        assert!(!lines.iter().any(|s| s == stat));
+        let zero = xml.replace("CatalystQuality: 20", "CatalystQuality: 0");
+        assert!(import(&zero).unwrap().gear[0]
+            .lines
+            .iter()
+            .any(|s| s == stat));
+    }
+
+    #[test]
+    fn uncertain_damage_rolls_keep_an_unresolved_marker() {
+        for stat in [
+            "Gain 12% of Physical Damage as Extra Fire Damage",
+            "Attacks Gain 5% of Damage as extra Chaos Damage",
+        ] {
+            for tag in ["{range:0.2}", "{valueScalar:1.2}", "{corruptedRange:1}", ""] {
+                let raw = format!("{tag}{stat}");
+                let saved = mod_line(&raw, None, tag.is_empty()).unwrap();
+                assert_eq!(saved, format!("(unresolved) {stat}"));
+            }
+        }
+        for tag in ["{range:0.2}", "{valueScalar:1.2}", "{corruptedRange:1}"] {
+            let line = format!("{tag}10% increased Damage");
+            assert_eq!(
+                mod_line(&line, None, false).unwrap(),
+                "(unresolved) 10% increased Damage"
+            );
+        }
+        assert_eq!(
+            mod_line("10% increased Damage", None, true).unwrap(),
+            "(unresolved) 10% increased Damage"
+        );
+    }
 
     fn zipped(s: &str) -> Vec<u8> {
         let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
@@ -1594,6 +2072,55 @@ Increases and Reductions to Spell Damage also apply to Attacks
         }
     }
     #[test]
+    fn ambiguous_active_items_and_duplicate_snapshots_are_not_merged() {
+        for extra in ["<Build/>", "<Tree/>", "<Items/>"] {
+            let input = SAMPLE.replace("</PathOfBuilding2>", &format!("{extra}</PathOfBuilding2>"));
+            assert!(import(&input).unwrap_err().contains("Ambiguous"));
+        }
+        let defs = SAMPLE.replace(r#"<Item id="3">"#, r#"<Item id="1">"#);
+        assert!(import(&defs)
+            .unwrap_err()
+            .contains("Duplicate equipped item"));
+        let slots = SAMPLE.replace(
+            r#"<ItemSet id="2">"#,
+            r#"<ItemSet id="2"><Slot name="Weapon 1" itemId="3"/>"#,
+        );
+        assert!(import(&slots)
+            .unwrap_err()
+            .contains("Conflicting equipped slot"));
+        let other = slots.replace(r#"activeItemSet="2""#, r#"activeItemSet="1""#);
+        assert_eq!(import(&other).unwrap().gear[0].base, "Recurve Bow");
+    }
+
+    #[test]
+    fn conflicting_available_pools_cannot_fall_back_to_full_pools() {
+        for key in ["LifeUnreserved", "EnergyShieldRecoveryCap"] {
+            for values in [
+                r#"value="NaN""#.to_owned(),
+                format!(r#"value="1"/><PlayerStat stat="{key}" value="1.9""#),
+            ] {
+                let xml = SAMPLE.replace("</Build>", &format!(
+                    r#"<PlayerStat stat="{key}" {values}/><PlayerStat stat="CombinedDPS" value="1234"/></Build>"#
+                ));
+                let report = import(&xml).unwrap();
+                assert!(report.defence.is_none(), "{key} {values}");
+                assert_eq!(report.pob.combined_dps, Some(1234.));
+            }
+        }
+        let xml = SAMPLE.replace(
+            "</Build>",
+            r#"
+          <PlayerStat stat="BasePhysicalDamageReduction" value="40"/>
+          <PlayerStat stat="BasePhysicalDamageReductionWhenHit" value="invalid"/>
+          <PlayerStat stat="Dex" value="120.4"/>
+          <PlayerStat stat="ReqDex" value="110.1"/></Build>"#,
+        );
+        let review = import(&xml).unwrap();
+        assert_eq!(review.defence.unwrap()[7], 0);
+        assert_eq!(review.attributes[1], Some((120, 111)));
+    }
+
+    #[test]
     fn invalid_equipment_selectors_do_not_fall_back_to_other_gear() {
         let unknown = SAMPLE
             .replace("activeItemSet=\"2\"", "activeItemSet=\"99\"")
@@ -1646,6 +2173,44 @@ Recurve Bow</Item><Slot name="Weapon 1" itemId="1"/></Items></PathOfBuilding2>"#
         assert!(r.findings.iter().any(|s| s.contains("Shield")));
         let missing = import(&SAMPLE.replace("ColdResist", "ColdResistOverCap")).unwrap();
         assert!(missing.defence.is_none());
+    }
+
+    #[test]
+    fn weapon_set_overlap_keeps_nodes_in_active_set() {
+        for swap_tags in [
+            r#"<WeaponSet2 nodes="632,9240"/><WeaponSet1 nodes="9240"/>"#,
+            r#"<WeaponSet1 nodes="9240"/><WeaponSet2 nodes="632,9240"/>"#,
+        ] {
+            let xml = SAMPLE.replace(r#"<WeaponSet2 nodes="632"/>"#, swap_tags);
+            let r = import(&xml).unwrap();
+            assert_eq!(r.active_nodes.len(), 7);
+            assert!(r.active_nodes.iter().any(|(id, _)| *id == 9240));
+            assert!(r.active_nodes.iter().all(|(id, _)| *id != 632));
+        }
+        let xml = SAMPLE
+            .replace(r#"<ItemSet id="2">"#, r#"<ItemSet id="2" weaponSet="2">"#)
+            .replace(
+                r#"<WeaponSet2 nodes="632"/>"#,
+                r#"<WeaponSet1 nodes="9240,27687"/><WeaponSet2 nodes="632,9240"/>"#,
+            );
+        let r = import(&xml).unwrap();
+        assert_eq!(r.active_nodes.len(), 7);
+        assert!(r.active_nodes.iter().any(|(id, _)| *id == 9240));
+        assert!(r.active_nodes.iter().any(|(id, _)| *id == 632));
+        assert!(r.active_nodes.iter().all(|(id, _)| *id != 27687));
+    }
+
+    #[test]
+    fn self_link_does_not_turn_endpoint_into_connector() {
+        for version in ["0_5", "1_0"] {
+            let dict = dictionary(version).unwrap();
+            let links = &dict.nodes[&35653].2;
+            assert!(links.contains(&35653));
+            let leaf = BTreeSet::from([35653, 3717]);
+            let bridge = BTreeSet::from([35653, 3717, 65468]);
+            assert!(!is_connector(35653, links, &leaf));
+            assert!(is_connector(35653, links, &bridge));
+        }
     }
     #[test]
     fn rejects_invalid_inputs_and_unknown_trees() {

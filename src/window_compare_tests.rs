@@ -1,6 +1,84 @@
-//! Regression for the first click from Ctrl+D into Compare. Input is sent
+//! Regression for the first click from Ctrl+F into Compare. Input is sent
 //! directly to the test-only hidden HWND, never to a game or desktop control.
 use super::*;
+
+const BOW: &str = "Item Class: Bows\nRarity: Rare\nStorm Song\nRider Bow\n--------\nPhysical Damage: 36-61\nAttacks per Second: 1.20\n--------\nItem Level: 80\n--------\n+18% to Fire Resistance\n+11% to Cold Resistance";
+
+#[test]
+fn compare_reference_double_click_pin_and_passive_roll_hover() {
+    for sticky in [false, true] {
+        let mut a = App::new(true);
+        a.check_item(BOW);
+        a.page = Page::Check;
+        a.visible = true;
+        a.locked = sticky;
+        a.scale = 1.;
+        a.paint = Canvas::new(488, 658, 1.);
+        a.act(Act::Page(Page::Swap));
+        a.draw();
+        let centre = |a: &App, action: Act| {
+            let ((x, y, w, h), _) = *a.actions.iter().find(|e| e.1 == action).unwrap();
+            (x + w / 2, y + h / 2)
+        };
+        let pin = centre(&a, Act::WeaponRef);
+        assert!(a.pressed(pin));
+        assert!(a.using_reference());
+        assert_eq!(a.locked, sticky);
+        a.transition_press.as_mut().unwrap().1 = Instant::now();
+        assert!(!a.pressed(pin));
+        assert!(a.using_reference());
+
+        let mode = centre(&a, Act::SwapMode);
+        assert!(a.pressed(mode));
+        assert!(a.swap_resists);
+        assert_eq!(a.locked, sticky);
+        assert!(a.pressed(mode));
+        assert!(!a.swap_resists);
+        assert_eq!(a.locked, sticky);
+
+        // Both rows and the gap above them have the same Noop hit target.
+        // The highlight and full label must change even without a button.
+        let pixels = |a: &App| a.paint.as_ref().unwrap().fixture_pixels();
+        let plain = pixels(&a);
+        a.motion((80, 260));
+        assert_eq!(a.hot, Act::Noop);
+        let first = pixels(&a);
+        assert!(first != plain);
+        a.motion((80, 307));
+        assert!(pixels(&a) != first);
+        a.pointer_leave();
+        assert!(pixels(&a) == plain);
+        assert!(a.pressed(pin));
+        assert!(!a.using_reference());
+        assert_eq!(a.locked, sticky);
+    }
+}
+
+#[test]
+fn compare_returns_to_same_filters_only_for_the_original_tooltip() {
+    for action in [Act::ReturnPrice, Act::Previous] {
+        let mut a = App::new(true);
+        a.check_item(BOW);
+        a.page = Page::Check;
+        let expand = |app: &mut App| {
+            let rows = &mut app.item.as_mut().unwrap().rows;
+            rows.resize(12, rows[0].clone());
+        };
+        expand(&mut a);
+        a.scroll = 5;
+        a.act(Act::Page(Page::Swap));
+        a.act(action);
+        assert_eq!(a.page, Page::Check);
+        assert_eq!(a.scroll, 5);
+        assert!(a.history.is_empty());
+        a.act(Act::Page(Page::Swap));
+        a.check_item(&BOW.replace("+18%", "+27%"));
+        expand(&mut a);
+        a.act(action);
+        assert_eq!(a.page, Page::Check);
+        assert_eq!(a.scroll, 0);
+    }
+}
 
 #[test]
 #[ignore = "Private hidden Win32 first-click, focus and duplicate-click checks"]
@@ -164,6 +242,7 @@ Sapphire Ring
                 y: 300,
             };
             let start = t + Duration::from_secs(906);
+            assert!(!a.pointer_left(POINT { x: 150, y: 100 }, &b, start));
             assert!(!a.pointer_left(edge, &b, start));
             assert!(!a.pointer_left(edge, &b, start + Duration::from_secs(180)));
             let leave = start + Duration::from_secs(181);

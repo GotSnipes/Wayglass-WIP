@@ -151,6 +151,7 @@ enum Mode {
 pub(super) struct Measure {
     mode: Mode,
     plan: journey::Journey,
+    map_scale: Option<f64>,
     visible: Vec<(u32, i32, i32)>,
     radius: i32,
     last: Option<(i32, i32)>,
@@ -171,6 +172,7 @@ impl Measure {
         Self {
             mode: Mode::Hover,
             plan: journey::Journey::default(),
+            map_scale: None,
             visible,
             radius,
             last: None,
@@ -249,14 +251,17 @@ pub(super) struct Recall {
     mode: Mode,
     id: Option<u32>,
     plan: journey::Journey,
+    map_scale: Option<f64>,
 }
 #[derive(Clone)]
 pub(super) struct Choices {
     review: String,
+    allocated: Vec<u32>,
     extra: bool,
     notables: bool,
     scroll: usize,
     active: bool,
+    local_open: bool,
     recall: Option<Recall>,
 }
 impl Measure {
@@ -265,16 +270,18 @@ impl Measure {
             mode: self.mode,
             id: self.selected.as_ref().map(|v| v.0),
             plan: self.plan.clone(),
+            map_scale: self.map_scale,
         }
     }
     fn restore(&mut self, r: &Review, saved: Recall) {
         self.selected = saved.id.map(|id| (id, routes::find(r, id)));
         self.mode = match saved.mode {
             Mode::Hover if self.visible.is_empty() && self.selected.is_some() => Mode::Held,
-            Mode::Steps if self.steps().is_none() => Mode::Held,
+            Mode::Steps if self.steps().is_none_or(|v| v.path.is_empty()) => Mode::Held,
             v => v,
         };
         self.plan = saved.plan;
+        self.map_scale = saved.map_scale;
     }
 }
 impl App {
@@ -289,12 +296,17 @@ impl App {
             .as_ref()
             .map(Measure::remember)
             .or_else(|| self.hud.remembered.clone());
+        let mut allocated: Vec<u32> = r.active_nodes.iter().map(|n| n.0).collect();
+        allocated.sort_unstable();
+        allocated.dedup();
         Some(Choices {
             review: r.tree.clone(),
+            allocated,
             extra: self.hud.extra,
             notables: self.hud.notables,
             scroll: self.scroll,
             active: self.hud.distance.is_some(),
+            local_open: self.map_open(),
             recall,
         })
     }
@@ -306,7 +318,12 @@ impl App {
         let Some(v) = h.pending.take() else {
             return 0;
         };
-        let Some(r) = self.profile.review.as_ref().filter(|r| r.tree == v.review) else {
+        let Some(r) = self.profile.review.as_ref().filter(|r| {
+            let mut ids: Vec<u32> = r.active_nodes.iter().map(|n| n.0).collect();
+            ids.sort_unstable();
+            ids.dedup();
+            r.tree == v.review && ids == v.allocated
+        }) else {
             return 0;
         };
         h.extra = v.extra;
@@ -315,6 +332,12 @@ impl App {
             let mut d = Measure::new(&r.tree, h.map.as_ref());
             if let Some(s) = v.recall {
                 d.restore(r, s);
+            }
+            if v.local_open {
+                h.local = Some(Local::new(r, &d));
+                h.spots.clear();
+                h.distance = Some(d);
+                return 0;
             }
             h.distance = Some(d);
             h.path_spots(r);
@@ -331,6 +354,8 @@ impl Hud {
             Some("Tree moved  ·  Rescan for rings")
         } else if self.map.is_none() {
             Some("Zoom out and rescan for rings")
+        } else if self.spots_truncated {
+            Some("First 90 rings shown  ·  Count is full")
         } else {
             None
         }
@@ -339,14 +364,16 @@ impl Hud {
         self.badges.clear();
         self.active = None;
         self.spots.clear();
+        self.spots_truncated = false;
         let (Some(d), Some(m)) = (self.distance.as_ref(), self.map.as_ref()) else {
             return;
         };
         let mut mark = |id: u32, level| {
-            if self.spots.len() >= 90 {
-                return;
-            }
             if let Some((x, y)) = m.point(id) {
+                if self.spots.len() >= 90 {
+                    self.spots_truncated = true;
+                    return;
+                }
                 self.spots.push(Spot {
                     x,
                     y,
@@ -367,7 +394,7 @@ impl Hud {
         if route.start != *target {
             mark(route.start, 0);
         }
-        for &id in route.path.iter().filter(|&&id| id != *target).take(88) {
+        for &id in route.path.iter().filter(|&&id| id != *target) {
             mark(id, 3);
         }
     }
@@ -457,7 +484,7 @@ impl App {
                     d.selected = Some((id, routes::find(r, id)));
                     d.mode = Mode::Held;
                 }
-                Cmd::Steps if d.steps().is_some() => d.mode = Mode::Steps,
+                Cmd::Steps if d.steps().is_some_and(|v| !v.path.is_empty()) => d.mode = Mode::Steps,
                 Cmd::Hover if !d.visible.is_empty() => {
                     d.last = None;
                     d.candidate = None;
@@ -481,11 +508,14 @@ impl App {
             && !self.test;
         h.path_spots(r);
         h.mount(self.hwnd, self.test);
+        if matches!(cmd, Cmd::Shift(_)) && self.map_open() {
+            self.centre_route_map();
+        }
         if begin {
             self.pick_toggle();
         }
     }
-    fn path_nav(&mut self, c: &mut Canvas, len: usize) {
+    fn path_nav(&mut self, c: &mut Canvas, len: usize, note: Option<&str>) {
         let offset = self.scroll.min(len.saturating_sub(ROWS));
         self.btn(c, (13, 181, 89, 31), "‹  Back", false, Act::Path(Cmd::Back));
         for (x, label, delta, enabled) in [
@@ -507,7 +537,18 @@ impl App {
             1 => "1 of 1".to_owned(),
             _ => format!("{start}–{end}  of  {len}"),
         };
-        c.text(count, (145, 181, 128, 31), 13, GOLD, 5);
+        if let Some(sub) = note {
+            let top = (147, 182, 124, 15);
+            let bot = (147, 196, 124, 14);
+            let top_sz = if c.fits(&count, top, 12, 5) { 12 } else { 11 };
+            let bot_sz = if c.fits(sub, bot, 11, 5) { 11 } else { 10 };
+            c.text(count, top, top_sz, GOLD, 5);
+            c.text(sub, bot, bot_sz, START_INK, 5);
+        } else {
+            let area = (145, 181, 128, 31);
+            let sz = if c.fits(&count, area, 13, 5) { 13 } else { 11 };
+            c.text(count, area, sz, GOLD, 5);
+        }
     }
     fn path_steps(&mut self, c: &mut Canvas) {
         let (Some(d), Some(r)) = (&self.hud.distance, &self.profile.review) else {
@@ -544,17 +585,23 @@ impl App {
             }
             // Connect consecutive numbered sockets. Leave the bottom of the
             // destination closed, including on the last page of a long path.
-            let top = if i == 0 { 68 } else { y };
+            let top = if idx == 0 { 68 } else { y };
             c.fill((29, top, 3, y + if last { 12 } else { 26 } - top), 0x593f22);
             c.fill((30, top, 1, y + if last { 12 } else { 26 } - top), GOLD);
             node_boss(c, 30, y + 12, 24, accent);
-            c.text(
-                (idx + 1).to_string(),
-                (16, y, 28, 24),
-                if idx < 9 { 13 } else { 11 },
-                accent,
-                5,
-            );
+            let step = (idx + 1).to_string();
+            let cap = if idx < 9 {
+                13
+            } else if idx < 99 {
+                11
+            } else {
+                9
+            };
+            let step_size = (9..=cap)
+                .rev()
+                .find(|&n| c.fits(&step, (23, y, 14, 24), n, 5))
+                .unwrap_or(9);
+            c.text(step, (16, y, 28, 24), step_size, accent, 5);
             let show_id = c.fits(name, (53, y, 118, 25), 12, 4);
             let area = (53, y, if show_id { 118 } else { 180 }, 25);
             let size = (11..=13)
@@ -593,15 +640,28 @@ impl App {
             );
         }
         let len = route.path.len();
+        let nav_note = if d.mode == Mode::Leg && len > 3 {
+            let owned = route.allocated(r);
+            match (owned, d.plan.revisits_origin(r, route)) {
+                (0, false) => None,
+                (n, false) => Some(format!("{n} already owned")),
+                (0, true) => Some("Start excluded".to_owned()),
+                (n, true) => Some(format!("{n} owned + start")),
+            }
+        } else {
+            None
+        };
         if len <= 3 {
             let y = 76 + 26 * len as i32;
             c.image("rule", (40, y + 1, 244, 5));
             let summary = if d.mode == Mode::Leg {
-                format!(
-                    "{len} {}   ·   {} already allocated",
-                    if len == 1 { "step" } else { "steps" },
-                    route.allocated(r)
-                )
+                let owned = route.allocated(r);
+                let unit = if len == 1 { "step" } else { "steps" };
+                match (owned, d.plan.revisits_origin(r, route)) {
+                    (n, false) => format!("{len} {unit}   ·   {n} already allocated"),
+                    (0, true) => format!("{len} {unit}   ·   start excluded"),
+                    (n, true) => format!("{len} {unit}   ·   {n} allocated + start"),
+                }
             } else if len == 1 {
                 "1 new point".to_string()
             } else {
@@ -609,7 +669,7 @@ impl App {
             };
             c.text(summary, (13, y + 5, 298, 20), 13, GOLD, 5);
         }
-        self.path_nav(c, len);
+        self.path_nav(c, len, nav_note.as_deref());
     }
     pub(super) fn path_panel(&mut self, c: &mut Canvas) {
         let (Some(d), Some(r)) = (&self.hud.distance, &self.profile.review) else {
@@ -657,23 +717,28 @@ impl App {
                     .enumerate()
                     {
                         let x = 14 + 99 * i as i32;
+                        let text = num.to_string();
+                        let cap = if num >= 100 {
+                            13
+                        } else if num >= 10 {
+                            17
+                        } else if i == 0 {
+                            22
+                        } else {
+                            19
+                        };
+                        let cavity = if i == 0 {
+                            (x + 37, 76, 24, 30)
+                        } else {
+                            (x + 38, 76, 22, 30)
+                        };
+                        let size = (9..=cap)
+                            .rev()
+                            .find(|&n| c.fits(&text, cavity, n, 5))
+                            .unwrap_or(9);
                         node_boss(c, x + 49, 91, if i == 0 { 42 } else { 38 }, ink);
-                        c.text(
-                            num.to_string(),
-                            (x, 76, 98, 30),
-                            if num >= 100 {
-                                13
-                            } else if num >= 10 {
-                                17
-                            } else if i == 0 {
-                                22
-                            } else {
-                                19
-                            },
-                            ink,
-                            5,
-                        );
-                        c.text(caption, (x, 109, 98, 20), 13, FG, 5);
+                        c.text(text, (x, 76, 98, 30), size, ink, 5);
+                        c.text(caption, (x, 113, 98, 17), 13, FG, 5);
                     }
                     let rest = total.saturating_sub(route.travel + route.small + 1);
                     let caption = if total == 0 {
@@ -691,6 +756,8 @@ impl App {
                         hint.into()
                     } else if self.hud.map.as_ref().and_then(|m| m.point(*id)).is_none() {
                         "Destination outside this view".into()
+                    } else if d.plan.has_stop(*id) {
+                        "Already in plan  ·  Resume to add stops".into()
                     } else if hover {
                         "Plan + keeps this stop and adds more".into()
                     } else {
@@ -767,7 +834,8 @@ impl App {
             );
         }
         let selected = d.selected.is_some();
-        let keep = d.selected.as_ref().is_some_and(|p| p.1.is_ok());
+        let resume = d.selected.as_ref().is_some_and(|p| d.plan.has_stop(p.0));
+        let keep = !resume && d.selected.as_ref().is_some_and(|p| p.1.is_ok());
         if selected {
             self.btn(c, (12, 181, 74, 31), "Marks", false, Act::Path(Cmd::Marks));
             if can_hover {
@@ -790,7 +858,13 @@ impl App {
             self.btn(
                 c,
                 (236, 181, 76, 31),
-                if keep { "Plan +" } else { "Plan" },
+                if keep {
+                    "Plan +"
+                } else if resume {
+                    "Resume"
+                } else {
+                    "Plan"
+                },
                 true,
                 Act::Path(if keep { Cmd::Include } else { Cmd::Plan }),
             );
@@ -1106,5 +1180,157 @@ pub(in crate::marks) mod tests {
         assert!(!a.actions.iter().any(|p| p.1 == Act::Path(Cmd::Steps)));
         a.act(Act::Path(Cmd::Marks));
         assert_controls(&mut a);
+    }
+    #[test]
+    fn offscreen_steps_do_not_starve_onscreen_spots_and_cap_flags_truncation() {
+        let mut a = example(true);
+        let r = a.profile.review.clone().unwrap();
+        let map = a.hud.map.as_ref().unwrap();
+        let (mut inside, mut outside) = (Vec::new(), Vec::new());
+        for &(id, _) in routes::selectable("1_0") {
+            if map.point(id).is_some() {
+                inside.push(id);
+            } else {
+                outside.push(id);
+            }
+        }
+        assert!(outside.len() >= 5 && inside.len() >= 94);
+        let (target, start) = (inside[0], inside[1]);
+
+        a.act(Act::Path(Cmd::Open));
+        let mut path: Vec<u32> = outside
+            .iter()
+            .copied()
+            .take(5)
+            .chain(inside.iter().copied().skip(2).take(88))
+            .collect();
+        path.push(target);
+        a.hud.distance.as_mut().unwrap().selected = Some((
+            target,
+            Ok(Route {
+                start,
+                path,
+                travel: 0,
+                small: 0,
+            }),
+        ));
+        a.hud.path_spots(&r);
+        assert_eq!(a.hud.spots.len(), 90);
+        assert!(!a.hud.spots_truncated);
+
+        let mut long_path: Vec<u32> = inside.iter().copied().skip(2).take(90).collect();
+        long_path.push(target);
+        a.hud.distance.as_mut().unwrap().selected = Some((
+            target,
+            Ok(Route {
+                start,
+                path: long_path,
+                travel: 0,
+                small: 0,
+            }),
+        ));
+        a.hud.path_spots(&r);
+        assert_eq!(a.hud.spots.len(), 90);
+        assert!(a.hud.spots_truncated);
+        assert!(a.hud.path_registration_hint().unwrap().contains("90"));
+    }
+    #[test]
+    fn resume_tree_choices_rejects_changed_allocations_on_same_tree() {
+        let mut a = example(true);
+        a.act(Act::Path(Cmd::Open));
+        a.act(Act::Path(Cmd::Plan));
+        a.act(Act::Path(Cmd::Select(1207)));
+        a.act(Act::Path(Cmd::Select(6544)));
+        let saved = a.tree_choices();
+        let mut changed = example(true);
+        changed
+            .profile
+            .review
+            .as_mut()
+            .unwrap()
+            .active_nodes
+            .push((38323, "Travel".into()));
+        changed.hud.pending = saved;
+        changed.resume_tree_choices();
+        assert!(changed.hud.distance.is_none());
+    }
+    #[test]
+    fn path_steps_page_two_omits_from_connector_and_fits_three_digit_steps() {
+        let mut a = example(true);
+        for cmd in [
+            Cmd::Open,
+            Cmd::Plan,
+            Cmd::Select(1207),
+            Cmd::Select(6544),
+            Cmd::Leg,
+        ] {
+            a.act(Act::Path(cmd));
+        }
+        let is_gold_rail = |app: &mut App| {
+            let mut c = Canvas::new(324, 225, 1.).unwrap();
+            app.render(&mut c);
+            let px = c.fixture_pixels();
+            let i = (72 * 324 + 30) * 4;
+            (px[i], px[i + 1], px[i + 2]) == (0x94, 0xd5, 0xf0)
+        };
+        assert_eq!(a.scroll, 0);
+        assert!(is_gold_rail(&mut a));
+        a.scroll(4);
+        assert_eq!(a.scroll, 2);
+        assert!(!is_gold_rail(&mut a));
+
+        let mut c = Canvas::new(324, 225, 1.).unwrap();
+        let step_size = |c: &mut Canvas, n: usize| {
+            let s = (n + 1).to_string();
+            let cap = if n < 9 {
+                13
+            } else if n < 99 {
+                11
+            } else {
+                9
+            };
+            (9..=cap)
+                .rev()
+                .find(|&sz| c.fits(&s, (23, 76, 14, 24), sz, 5))
+                .unwrap_or(9)
+        };
+        assert_eq!(step_size(&mut c, 0), 13);
+        assert_eq!(step_size(&mut c, 9), 11);
+        assert_eq!(step_size(&mut c, 99), 9);
+    }
+    #[test]
+    fn steps_command_and_restore_ignore_empty_paths() {
+        let mut a = example(true);
+        a.profile
+            .review
+            .as_mut()
+            .unwrap()
+            .active_nodes
+            .push((6544, "Burning Strikes".into()));
+        let r = a.profile.review.clone().unwrap();
+        a.act(Act::Path(Cmd::Open));
+        a.act(Act::Path(Cmd::Select(6544)));
+        assert!(a
+            .hud
+            .distance
+            .as_ref()
+            .unwrap()
+            .steps()
+            .unwrap()
+            .path
+            .is_empty());
+        a.act(Act::Path(Cmd::Steps));
+        assert_eq!(a.hud.distance.as_ref().unwrap().mode, Mode::Held);
+        let mut d = Measure::new(&r.tree, None);
+        d.restore(
+            &r,
+            Recall {
+                mode: Mode::Steps,
+                id: Some(6544),
+                plan: journey::Journey::default(),
+                map_scale: None,
+            },
+        );
+        assert_eq!(d.mode, Mode::Held);
     }
 }

@@ -9,12 +9,19 @@ mod estimate;
 mod exchange;
 mod host;
 mod http;
+mod navigation;
 mod offers;
 
 mod inventory;
 
+#[cfg(test)]
+mod compare_previews;
 mod controls;
+#[cfg(test)]
+mod cross_checks;
 mod damage;
+#[cfg(test)]
+mod frame_tests;
 mod marks;
 mod ninja;
 mod ocr;
@@ -23,7 +30,11 @@ mod passives;
 mod planner;
 mod pob;
 mod registration;
+mod roll_order;
+mod rolls;
 mod routes;
+#[cfg(test)]
+mod state_matrix;
 mod stone;
 mod swap;
 mod trade;
@@ -65,7 +76,6 @@ enum Page {
     Craft,
     Plan,
     Abyss,
-    Weapon,
     Damage,
     Defence,
     Tree,
@@ -78,6 +88,8 @@ enum Field {
     Stat(usize),
     Min(usize),
     League,
+    ExchangeItem,
+    ExchangeCount,
     Deal(bool),
     Rate(bool),
     Abyss,
@@ -94,6 +106,8 @@ enum Act {
     ConfirmTree,
     Path(marks::PathCmd),
     SwapSlot(usize),
+    SwapMode,
+    WeaponRef,
     ReturnPrice,
     Remember,
     ClearCraft,
@@ -102,10 +116,12 @@ enum Act {
     RemovePlan(usize),
     ClearPlan,
     Tender(usize),
+    ExchangeMode(bool),
     Hourly,
     PastePrices,
     LoadPrice(usize),
     ClearPrices,
+    Previous,
 
     Page(Page),
     Close,
@@ -165,6 +181,9 @@ fn imported_defences(report: &passives::Review) -> [i32; 10] {
     let mut stats = report.defence.unwrap_or_default();
     for (i, value) in stats.iter_mut().enumerate() {
         *value = bound(i, *value);
+    }
+    if report.keystones.iter().any(|k| k == "Chaos Inoculation") {
+        stats[9] = 1;
     }
     stats[8] = bound(8, report.armour_shared);
     stats
@@ -268,11 +287,11 @@ struct SavedCheck {
     text: String,
     item: trade::Item,
     original: Option<trade::Item>,
-    weapon: Option<weapon::Weapon>,
     strict: i32,
 }
 
 struct App {
+    history: Vec<navigation::Location>,
     hud: marks::Hud,
     hwnd: HWND,
     page: Page,
@@ -308,13 +327,14 @@ struct App {
     avoid: Vec<usize>,
     item: Option<trade::Item>,
     original: Option<trade::Item>,
-    weapon: Option<weapon::Weapon>,
     candidate: Option<String>,
+    weapon_candidate: bool,
+    weapon_ref: Option<Box<passives::Review>>,
+    swap_resists: bool,
     comparisons: Result<Vec<swap::Comparison>, &'static str>,
     swap_slot: usize,
     return_to_swap: bool,
     swap_scroll: usize,
-    return_to_weapon: bool,
     deal: value::Deal,
     market: value::Market,
     inspect_text: String,
@@ -347,6 +367,7 @@ impl App {
             Profile::load()
         };
         Self {
+            history: Vec::new(),
             hud: marks::Hud::default(),
             hwnd: null_mut(),
             page: Page::Setup,
@@ -382,13 +403,14 @@ impl App {
             avoid: vec![],
             item: None,
             original: None,
-            weapon: None,
             candidate: None,
-            comparisons: Err("Hover over equipment and press Ctrl+D."),
+            weapon_candidate: false,
+            weapon_ref: None,
+            swap_resists: false,
+            comparisons: Err("Hover over equipment and press Ctrl+F."),
             swap_slot: 0,
             return_to_swap: false,
             swap_scroll: 0,
-            return_to_weapon: false,
             deal: value::Deal::default(),
             market: value::Market::default(),
             inspect_text: String::new(),
@@ -441,16 +463,21 @@ impl App {
             self.saved_check = Some(Box::new(SavedCheck {
                 item,
                 original: self.original.take(),
-                weapon: self.weapon.take(),
                 text: std::mem::take(&mut self.inspect_text),
                 strict: self.strict,
             }));
         }
     }
     fn check_item(&mut self, text: &str) {
+        // A repeat inspection must also leave any manually typed exchange item.
+        self.reset_exchange_board();
         // Repeat checks of exactly the same item keep the player's filters
         // and pasted asks. Never inherit them across a tooltip change.
         if self.item.is_some() && !text.is_empty() && text == self.inspect_text {
+            // Re-checking the identical item preserves filters and target hand,
+            // but always starts the next comparison on item stats.
+            self.swap_resists = false;
+            self.swap_scroll = 0;
             return;
         }
         self.forget();
@@ -466,7 +493,6 @@ impl App {
             }
         }
         self.set_candidate(text);
-        self.weapon = weapon::parse(text);
         self.strict = 100;
     }
     fn restore_check(&mut self) {
@@ -477,14 +503,12 @@ impl App {
             self.forget();
             self.item = Some(prev.item);
             self.original = prev.original;
-            self.weapon = prev.weapon;
             self.strict = prev.strict;
         }
     }
 
     fn set_candidate(&mut self, text: &str) {
         self.return_to_swap = false;
-        self.return_to_weapon = false;
         self.inspect_text.clear();
         self.abyss_search.clear();
         if text.len() <= 128 * 1024
@@ -501,9 +525,15 @@ impl App {
         self.item_count = value::quantity(text);
         self.market.change_item();
         self.deal.reset_order(self.item_count);
-        self.candidate =
-            (text.len() <= 64 * 1024 && swap::supported(text)).then(|| text.to_owned());
+        let kind = if text.len() <= 64 * 1024 {
+            swap::kind(text)
+        } else {
+            None
+        };
+        self.candidate = kind.map(|_| text.to_owned());
         self.comparisons = Err("Choose Compare to check this item.");
+        self.weapon_candidate = kind.is_some_and(|k| k.starts_with("weapon."));
+        self.swap_resists = false;
         self.swap_slot = 0;
         self.swap_scroll = 0;
     }
@@ -513,9 +543,14 @@ impl App {
             .as_ref()
             .ok()
             .and_then(|rows| rows.get(self.swap_slot));
-        let updated = match (&self.candidate, &self.profile.review) {
+        let baseline = if self.weapon_candidate {
+            self.weapon_ref.as_deref()
+        } else {
+            None
+        };
+        let updated = match (&self.candidate, baseline.or(self.profile.review.as_ref())) {
             (Some(item),Some(review)) => swap::compare(review, item),
-            (None, _) => Err("Hover over equipment and press Ctrl+D."),
+            (None, _) => Err("Hover over equipment and press Ctrl+F."),
             (_, None) => Err("Copy your PoB2 build code from poe.ninja or Path of Building 2. Import once to compare this item against your equipped gear.")
         };
         // A new import can reorder or remove rings while Defences is open.
@@ -588,18 +623,31 @@ impl App {
         self.profile.armour_manual = false;
         self.profile.updated = chrono::Local::now().format("%d %b %Y, %H:%M").to_string();
         self.profile.review = Some(report);
+        self.weapon_ref = None;
+        if self.page != Page::Swap && !self.return_to_swap {
+            self.comparisons = Err("Choose Compare to check this item.");
+            self.swap_slot = 0;
+        }
+        self.swap_scroll = 0;
+        self.swap_resists = false;
+        self.reset_build_locations();
         self.plan.clear();
+        let mut swap_warning = false;
         if self.page == Page::Swap || self.return_to_swap {
+            self.note.clear();
             self.compare_candidate();
+            swap_warning = !self.note.is_empty();
         }
         self.scroll = 0;
         self.detail = None;
-        self.note = if stats[0] == 0 {
-            "Build imported. Enter missing values in Defences."
-        } else {
-            "Build imported. Check the defence values."
+        if !swap_warning {
+            self.note = if stats[0] == 0 {
+                "Build imported. Enter missing values in Defences."
+            } else {
+                "Build imported. Check the defence values."
+            }
+            .into();
         }
-        .into();
         self.persist();
         Ok(())
     }
@@ -631,12 +679,12 @@ impl App {
                 }
             }
             Event::Tick => self.tick(),
+            Event::WaystoneKey(index) => self.waystone_key(index),
             Event::Price(s, lock) => {
                 if let Some(v) = stone::parse(&s) {
                     self.park_check();
                     self.set_candidate(&s);
                     self.forget();
-                    self.weapon = None;
                     self.last = Some(v);
                     self.preview = false;
                     self.show(Page::Card, lock, true);
@@ -652,12 +700,6 @@ impl App {
                         self.show(Page::Check, lock, true)
                     }
                 }
-            }
-            Event::Weapon(s) => {
-                if !s.is_empty() {
-                    self.check_item(&s);
-                }
-                self.show(Page::Weapon, true, !s.is_empty())
             }
 
             Event::Preview => {
@@ -680,7 +722,15 @@ impl App {
             Event::Rating => {
                 self.rating = !self.rating;
                 if self.visible && !self.paused {
-                    self.show(self.page, self.locked, self.attached)
+                    if self.page == Page::Card {
+                        let (w, h) = self.size();
+                        self.paint = Canvas::new(
+                            (w as f64 * self.scale).round() as i32,
+                            (h as f64 * self.scale).round() as i32,
+                            self.scale,
+                        );
+                    }
+                    self.draw();
                 }
             }
             Event::ShortcutWarning(s) if self.visible && self.page != Page::Card => {
@@ -711,15 +761,22 @@ impl App {
         )
     }
     fn change(&mut self, p: Page) {
+        if p == self.page {
+            return;
+        }
+        self.record_page(p);
+        self.change_inner(p);
+    }
+    fn change_inner(&mut self, p: Page) {
         if self.page == Page::Swap {
             self.swap_scroll = self.scroll;
         }
-        self.return_to_weapon = matches!(p, Page::Gear | Page::Defence | Page::Damage)
-            && (self.page == Page::Weapon || self.return_to_weapon)
-            && self.weapon.is_some();
         self.return_to_swap = matches!(p, Page::Gear | Page::Damage | Page::Defence)
             && (self.page == Page::Swap || self.return_to_swap);
         self.page = p;
+        if !self.test {
+            self.sync_waystone_keys();
+        }
         self.scroll = 0;
         self.detail = None;
         self.note.clear();
@@ -732,6 +789,8 @@ impl App {
             Field::Stat(i) => self.profile.stats[i].to_string(),
             Field::League => self.profile.league.clone(),
             Field::Abyss => self.abyss_search.clone(),
+            Field::ExchangeItem => self.exchange_name().to_owned(),
+            Field::ExchangeCount => self.exchange_count_text(),
             Field::Deal(count) => self.deal.input(count),
             Field::Rate(divine) => self.deal.rate_input(divine),
             Field::Roll(i, high) => self
@@ -760,6 +819,8 @@ impl App {
         self.note.clear();
         let txt = ed.text.trim();
         match ed.field {
+            Field::ExchangeItem => return self.enter_exchange_item(txt),
+            Field::ExchangeCount => return self.enter_exchange_count(txt),
             Field::Abyss => {
                 self.abyss_search = txt.to_string();
                 self.scroll = 0;
@@ -781,13 +842,13 @@ impl App {
                     return false;
                 }
             }
-            Field::Min(i) => {
-                let Ok(n) = (if txt.is_empty() { "0" } else { txt }).parse::<u32>() else {
-                    self.note = "Enter a nonnegative whole number.".into();
+            Field::Min(i) => match stone::minimum(i, txt) {
+                Ok(n) => self.mins[i] = n,
+                Err(msg) => {
+                    self.note = msg.into();
                     return false;
-                };
-                self.mins[i] = n.min(if i == 4 { 16 } else { 999 }) as i32
-            }
+                }
+            },
             Field::Stat(i) => {
                 let Ok(n) = txt.parse() else {
                     self.note = "Enter a whole number.".into();
@@ -858,12 +919,45 @@ impl App {
         }
         match a {
             Act::Path(command) => self.path_command(command),
+            Act::SwapMode => {
+                if self.page == Page::Swap && self.comparisons.is_ok() {
+                    self.swap_resists = !self.swap_resists;
+                    self.scroll = 0;
+                    self.swap_scroll = 0;
+                }
+            }
+            Act::WeaponRef => {
+                if self.page != Page::Swap || !self.weapon_candidate {
+                    return;
+                }
+                let clear = self.weapon_ref.take().is_some();
+                if !clear {
+                    let Some(reference) =
+                        self.candidate.as_deref().and_then(swap::weapon_reference)
+                    else {
+                        self.note = "Could not read this weapon's base.".into();
+                        return;
+                    };
+                    self.weapon_ref = Some(Box::new(reference));
+                }
+                self.swap_resists = false;
+                self.scroll = 0;
+                self.swap_scroll = 0;
+                self.compare_candidate();
+                self.note = if clear {
+                    "Reference cleared."
+                } else {
+                    "Saved. Check another weapon with Ctrl+F, then Compare."
+                }
+                .into();
+            }
             Act::SwapSlot(i) => {
                 if self.page == Page::Swap && self.comparisons.as_ref().is_ok_and(|s| i < s.len()) {
                     self.swap_slot = i;
                     self.scroll = 0;
                 }
             }
+            Act::ExchangeMode(on) => self.open_value_mode(on),
             Act::Hourly => self.load_rates(),
             Act::PastePrices => {
                 self.locked = true;
@@ -880,7 +974,7 @@ impl App {
                     return;
                 }
                 self.note = match self.craft.remember(&self.inspect_text) {
-                    Ok(()) => "Snapshot saved   ·   Esc, then Ctrl+D after corruption".into(),
+                    Ok(()) => "Snapshot saved   ·   Esc, then Ctrl+F after corruption".into(),
                     Err(e) => e,
                 };
                 self.scroll = 0;
@@ -891,10 +985,20 @@ impl App {
             }
             Act::ClearCraft => {
                 self.craft.clear();
-                self.change(Page::Check);
+                self.return_to_check();
                 self.note = "Snapshot cleared.".into();
             }
             Act::PlanSlot => {
+                if self.page != Page::Swap
+                    || self.using_reference()
+                    || !self
+                        .comparisons
+                        .as_ref()
+                        .is_ok_and(|rows| rows.get(self.swap_slot).is_some_and(|r| !r.preview_only))
+                {
+                    self.note = "Only matching equipped items can enter the plan.".into();
+                    return;
+                }
                 self.change(Page::Plan);
                 self.locked = true;
                 self.plan_add();
@@ -909,16 +1013,22 @@ impl App {
                 self.scroll = 0;
             }
             Act::ReturnPrice => {
-                if self.page == Page::Plan {
+                if matches!(self.page, Page::Plan | Page::Abyss) {
                     self.restore_check();
                 }
-                if matches!(self.page, Page::Plan | Page::Abyss) && self.inspect_text.is_empty() {
-                    self.change(Page::Setup);
+                if matches!(self.page, Page::Plan | Page::Abyss)
+                    && (self.inspect_text.is_empty() || self.item.is_none())
+                {
+                    if self.page == Page::Abyss && self.last.is_some() {
+                        self.change(Page::Stone);
+                    } else {
+                        self.change(Page::Setup);
+                    }
                 } else if matches!(
                     self.page,
                     Page::Swap | Page::Value | Page::Craft | Page::Plan | Page::Abyss
                 ) {
-                    self.change(Page::Check);
+                    self.return_to_check();
                 }
             }
             Act::Rescan => self.inspect_hotkey(true),
@@ -927,8 +1037,12 @@ impl App {
             Act::MapCentre => self.centre_route_map(),
             Act::Align | Act::Extra | Act::Notables | Act::ConfirmTree => self.inspect_action(a),
             Act::Page(p) => {
+                if p == self.page {
+                    return;
+                }
                 if self.page == Page::Inspect || p == Page::Inspect {
-                    self.inspect_page(p);
+                    self.record_page(p);
+                    self.inspect_change(p);
                     return;
                 }
 
@@ -938,6 +1052,7 @@ impl App {
                 }
                 if p == Page::Value {
                     self.locked = true;
+                    self.open_initial_value();
                 }
                 if p == Page::Swap {
                     self.compare_candidate();
@@ -945,7 +1060,11 @@ impl App {
                 }
             }
             Act::Close => self.hide(),
-            Act::Pin => self.locked = !self.locked,
+            Act::Pin => {
+                self.locked = !self.locked;
+                self.entered = true;
+                self.outside = None;
+            }
             Act::Edit(field) => {
                 self.editor = Some(Editor {
                     field,
@@ -979,6 +1098,7 @@ impl App {
                 }
             }
 
+            Act::Previous => self.previous(),
             Act::Official => {
                 if self.item.as_ref().is_some_and(|v| {
                     v.rows.iter().any(|r| {
@@ -1016,7 +1136,7 @@ impl App {
                     let url = stone::trade(s, &self.profile.league, m, self.pct);
                     self.browse(&url)
                 } else {
-                    self.note = "Check a Waystone with Ctrl+D in the game first.".into()
+                    self.note = "Check a Waystone with Ctrl+F in the game first.".into()
                 }
             }
 
@@ -1037,7 +1157,7 @@ impl App {
                     self.mins[4] = s.tier;
                     self.corrupt = if s.corrupt { 2 } else { 1 }
                 } else {
-                    self.note = "Check a Waystone with Ctrl+D in the game first.".into()
+                    self.note = "Check a Waystone with Ctrl+F in the game first.".into()
                 }
             }
             Act::Clear => {

@@ -139,7 +139,7 @@ impl App {
         self.well.started = Some(Instant::now());
         if BUSY.swap(true, Ordering::AcqRel) {
             self.well
-                .notice(self.hwnd, "Finishing the previous scan. Retry Ctrl+Alt+A.");
+                .notice(self.hwnd, "Finishing the previous scan. Retry Ctrl+Alt+E.");
             return;
         }
         let token = Reservation;
@@ -174,7 +174,7 @@ impl App {
         let Some(frame) = frame else {
             self.well.notice(
                 self.hwnd,
-                "Show the Well in windowed mode. Retry Ctrl+Alt+A.",
+                "Show the Well in windowed mode. Retry Ctrl+Alt+E.",
             );
             return;
         };
@@ -241,7 +241,7 @@ impl Session {
             {
                 out
             }
-            Ok(_) => Err("Reading expired. Retry Ctrl+Alt+A.".into()),
+            Ok(_) => Err("Reading expired. Retry Ctrl+Alt+E.".into()),
             Err(TryRecvError::Empty)
                 if self
                     .started
@@ -279,7 +279,7 @@ impl Session {
         if self.badges.is_empty() {
             self.notice(
                 owner,
-                "No clear roll. Show the options and retry Ctrl+Alt+A.",
+                "No clear roll. Show the options and retry Ctrl+Alt+E.",
             );
         }
     }
@@ -477,7 +477,7 @@ pub(super) fn preview(path: &Path) {
         );
     }
     c.image("rule", (28, 533, 432, 9));
-    c.text("Ctrl + Alt + A", (23, 550, 442, 32), 18, GOLD, 5);
+    c.text("Ctrl + Alt + E", (23, 550, 442, 32), 18, GOLD, 5);
     c.text(
         "The stud marks your roll within its range.",
         (22, 583, 444, 25),

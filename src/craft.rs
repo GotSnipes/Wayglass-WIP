@@ -8,7 +8,7 @@ use std::{
 };
 
 const ROWS: usize = 5;
-const INCOMPLETE: &str = "Copy a complete English item tooltip with Ctrl+D.";
+const INCOMPLETE: &str = "Copy a complete English item tooltip with Ctrl+F.";
 const HIDDEN: &str = "Unidentified rolls are hidden. Earlier values cannot be inferred.";
 const LIMIT: &str = "This tooltip is too long for a reliable comparison.";
 
@@ -150,9 +150,8 @@ impl Line {
     }
 
     fn parse(raw: &str, header: &str, group: usize) -> Option<Self> {
-        let mut text = raw
-            .trim_end_matches(" — Unscalable Value")
-            .trim_end_matches(" (augmented)");
+        let text = raw.trim_end_matches(" (augmented)");
+        let mut text = text.trim_end_matches(" — Unscalable Value");
         let mut origin = source(header);
         if let Some((body, tag)) = text.rsplit_once(" (") {
             if let Some(tag) = tag.strip_suffix(')') {
@@ -163,6 +162,7 @@ impl Line {
                 }
             }
         }
+        text = text.trim_end_matches(" — Unscalable Value");
         if let Some((key, _)) = text.split_once(':') {
             match key {
                 "Sockets" | "Quality" => origin = "Property",
@@ -352,11 +352,37 @@ impl Snapshot {
             if raw.starts_with("Note:") || raw.starts_with("~price ") || raw.starts_with("~b/o ") {
                 break;
             }
+            // A property or metadata line cannot complete a dangling
+            // advanced modifier. Preserve the last usable snapshot instead.
+            if pending
+                && [
+                    "Item Level:", "Requirements:", "Requires:", "Sockets:", "Quality:",
+                    "Quality (", "Level:", "Str:", "Dex:", "Int:",
+                ]
+                .iter()
+                .any(|key| raw.starts_with(*key))
+            {
+                return Err(INCOMPLETE.into());
+            }
             if raw.starts_with("Requirements:") || raw.starts_with("Requires:") {
                 requirements = true;
+                continue;
             }
             if requirements {
-                continue;
+                if matches!(
+                    raw,
+                    "Corrupted"
+                        | "Mirrored"
+                        | "Sanctified"
+                        | "Split"
+                        | "Twice Corrupted"
+                        | "Double Corrupted"
+                ) || raw.starts_with('{')
+                {
+                    requirements = false;
+                } else {
+                    continue;
+                }
             }
             match raw {
                 "Corrupted" | "Mirrored" | "Sanctified" | "Split" => {
@@ -382,6 +408,8 @@ impl Snapshot {
             if let Some(line) = Line::parse(&shown, header, group) {
                 pending = false;
                 parts.push(line);
+            } else if pending && !header.is_empty() && shown.contains(':') {
+                pending = false;
             }
         }
         let lines = modifiers(parts)?;
@@ -694,7 +722,7 @@ fn summary(c: &mut Canvas, slot: &str, item: Option<&Snapshot>, x: i32, first: b
             if first {
                 "Save a snapshot before corrupting this item."
             } else {
-                "Check a complete item with Ctrl+D."
+                "Check a complete item with Ctrl+F."
             },
             (x + 17, 143, 185, 53),
             13,
@@ -845,12 +873,12 @@ impl App {
             } else if panel.error.as_deref() == Some(HIDDEN) {
                 "Identify the item first. Hidden rolls cannot be recovered."
             } else {
-                "Hover over the item and press Ctrl+D, then reopen this panel."
+                "Hover over the item and press Ctrl+F, then reopen this panel."
             }
         } else if !saved {
-            "Save a snapshot before corruption, then check the item again with Ctrl+D."
+            "Save a snapshot before corruption, then check the item again with Ctrl+F."
         } else if n == same {
-            "Press Esc, corrupt the item in game, then hover it and press Ctrl+D."
+            "Press Esc, corrupt the item in game, then hover it and press Ctrl+F."
         } else {
             "Comparison uses the two copied tooltips."
         };
@@ -1080,6 +1108,22 @@ mod tests {
         memory.clear();
         assert!(!memory.has_item());
         assert_eq!(memory.panel(&item).rows[0].mark, Mark::Current);
+    }
+
+    #[test]
+    fn properties_cannot_complete_a_truncated_modifier_or_consume_auto_compare() {
+        let original = ring("+26 to Intelligence");
+        let mut memory = Memory::default();
+        memory.remember(&original).unwrap();
+        for metadata in ["Item Level: 82", "Sockets: S", "Quality: +20%", "Dex: 42"] {
+            let malformed = ring(&format!("+27 to Intelligence\n{{ Prefix Modifier }}\n{metadata}"));
+            assert!(memory.remember(&malformed).is_err(), "{metadata}");
+            assert_eq!(memory.panel(&original).rows[0].mark, Mark::Same);
+            let post = format!("{malformed}\n--------\nCorrupted");
+            assert!(!memory.after_corruption(trade::parse(&post).ok().as_ref(), &post));
+        }
+        let valid = ring("+27 to Intelligence\n--------\nCorrupted");
+        assert!(memory.after_corruption(trade::parse(&valid).ok().as_ref(), &valid));
     }
 
     #[test]

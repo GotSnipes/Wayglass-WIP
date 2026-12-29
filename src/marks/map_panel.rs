@@ -6,10 +6,97 @@ pub(in crate::marks) struct Local {
     down: Option<((i32, i32), Option<u32>)>,
     pan: Option<(i32, i32)>,
 }
+impl Measure {
+    fn map_target(&self) -> Option<u32> {
+        let plan = &self.plan;
+        if plan.ready() {
+            plan.legs
+                .get(plan.index)
+                .map(|leg| leg.to)
+                .or_else(|| plan.tail())
+        } else {
+            self.selected.as_ref().map(|s| s.0)
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn saved_map_focus_tracks_leg_after_pan_zoom_and_reopen() {
+    let mut a = super::tests::example(false);
+    a.act(Act::Path(Cmd::Open));
+    a.act(Act::Path(Cmd::Plan));
+    a.act(Act::TreeMap);
+    let centre_id = |app: &App| {
+        let chart = &app.hud.local.as_ref().unwrap().chart;
+        chart.at(chart.centre())
+    };
+    for id in [34473, 26885, 61601] {
+        a.act(Act::Path(Cmd::Select(id)));
+        a.act(Act::MapCentre);
+        assert_eq!(centre_id(&a), Some(id));
+    }
+    a.act(Act::Path(Cmd::Shift(-1)));
+    assert_eq!(centre_id(&a), Some(26885));
+    let original = a.hud.local.as_ref().unwrap().chart.zoom_scale();
+    a.map_zoom(None, 1);
+    let zoom = a.hud.local.as_ref().unwrap().chart.zoom_scale();
+    assert!(zoom > original);
+    assert!(a.hud.local.as_ref().unwrap().highlight.is_none());
+    assert!(a.map_press((320, 256)));
+    assert!(a.map_motion((410, 210)));
+    a.act(Act::MapCentre);
+    a.map_release((410, 210));
+    assert_eq!(centre_id(&a), Some(26885));
+    a.act(Act::TreeMap);
+    a.act(Act::TreeMap);
+    assert_eq!(centre_id(&a), Some(26885));
+    assert_eq!(a.hud.local.as_ref().unwrap().chart.zoom_scale(), zoom);
+    let d = a.hud.distance.as_ref().unwrap();
+    assert_eq!(d.plan.legs.len(), 2);
+    assert_eq!(d.plan.index, 0);
+
+    // The matching tree can be restored without a live screen alignment.
+    let mut b = super::tests::example(false);
+    b.hud.pending = a.tree_choices();
+    b.resume_tree_choices();
+    assert!(b.map_open());
+    assert!(b.hud.spots.is_empty());
+    assert_eq!(centre_id(&b), Some(26885));
+    assert_eq!(b.hud.local.as_ref().unwrap().chart.zoom_scale(), zoom);
+    b.act(Act::Path(Cmd::Shift(1)));
+    assert_eq!(centre_id(&b), Some(61601));
+}
+
+#[cfg(test)]
+#[test]
+fn map_suspension_cancels_the_press_and_clears_hover() {
+    let mut a = super::tests::example(false);
+    a.act(Act::TreeMap);
+    let centre = a.hud.local.as_ref().unwrap().chart.centre();
+    assert!(a.map_press(centre));
+    assert!(a.hud.local.as_ref().unwrap().highlight.is_some());
+    a.hud.suspend();
+    a.map_release(centre);
+    assert!(a.hud.local.as_ref().unwrap().highlight.is_none());
+    assert!(!a.hud.distance.as_ref().unwrap().plan.ready());
+}
+
 impl Local {
-    fn new(r: &Review) -> Self {
+    pub(in crate::marks) fn suspend_input(&mut self) {
+        self.highlight = None;
+        self.down = None;
+        self.pan = None;
+    }
+
+    pub(super) fn new(r: &Review, d: &Measure) -> Self {
+        let mut chart = chart::Chart::new(r);
+        if let Some(scale) = d.map_scale {
+            chart.restore_zoom(scale);
+        }
+        chart.focus(d.map_target());
         Self {
-            chart: chart::Chart::new(r),
+            chart,
             highlight: None,
             down: None,
             pan: None,
@@ -21,8 +108,10 @@ impl App {
         self.page == Page::Inspect && self.hud.local.is_some()
     }
     pub(crate) fn centre_route_map(&mut self) {
-        if let (Some(m), Some(r)) = (&mut self.hud.local, &self.profile.review) {
-            *m = Local::new(r);
+        if let Some(m) = &mut self.hud.local {
+            m.chart
+                .focus(self.hud.distance.as_ref().and_then(Measure::map_target));
+            m.suspend_input();
         }
     }
     pub(crate) fn toggle_route_map(&mut self) {
@@ -49,10 +138,10 @@ impl App {
                 return;
             }
             self.path_command(Cmd::Plan);
-            let Some(r) = &self.profile.review else {
+            let (Some(r), Some(d)) = (&self.profile.review, &self.hud.distance) else {
                 return;
             };
-            self.hud.local = Some(Local::new(r));
+            self.hud.local = Some(Local::new(r, d));
             self.hud.spots.clear();
         }
         self.inspect_page(Page::Inspect);
@@ -61,13 +150,20 @@ impl App {
         let Some(local) = self.hud.local.as_mut() else {
             return;
         };
-        let point = p
-            .filter(|p| hit(chart::AREA, *p))
-            .unwrap_or_else(|| local.chart.centre());
-        local.chart.zoom(point, delta);
-        local.highlight = local.chart.at(point);
+        // Only the wheel has a real pointer anchor. Toolbar zoom must
+        // neither synthesize a hover nor steal the selected leg's caption.
         local.down = None;
         local.pan = None;
+        if delta == 0 || p.is_some_and(|at| !hit(chart::AREA, at)) {
+            local.highlight = None;
+            return;
+        }
+        let point = p.unwrap_or_else(|| local.chart.centre());
+        local.chart.zoom(point, delta);
+        if let Some(d) = &mut self.hud.distance {
+            d.map_scale = Some(local.chart.zoom_scale());
+        }
+        local.highlight = p.and_then(|at| local.chart.at(at));
     }
     pub(crate) fn map_press(&mut self, p: (i32, i32)) -> bool {
         let Some(local) = self.hud.local.as_mut() else {
@@ -152,16 +248,20 @@ impl App {
         plan.spots(|id, level| spots.push((id, level)));
         let ready = plan.ready();
         let branch = plan.branch;
-        let active = local.highlight.or_else(|| plan.tail());
-        let name = active
-            .map(|id| format!("{}   #{id}", routes::name(&r.tree, id).unwrap_or("Passive")))
-            .unwrap_or_else(|| {
-                if ready {
-                    "Click a destination".to_owned()
-                } else {
-                    "Click a starting node or choose My build".to_owned()
-                }
-            });
+        let selected = plan.legs.get(plan.index);
+        let target = d.map_target();
+        let active = local.highlight.or(target);
+        let name = match active {
+            Some(id) => routes::name(&r.tree, id).unwrap_or("Passive"),
+            None if ready => "Click a destination",
+            None => "Click a starting node or choose My build",
+        };
+        let focus: Vec<_> = match selected {
+            Some(leg) => std::iter::once(leg.route.start)
+                .chain(leg.route.path.iter().copied())
+                .collect(),
+            None => target.into_iter().collect(),
+        };
         c.image("atlas-compact", (0, 0, 640, 556));
         c.image("frieze", (12, 10, 616, 32));
         let heading = self.hud.scan.heading();
@@ -184,24 +284,28 @@ impl App {
         );
         self.actions.push(((8, 6, 580, 36), Act::Drag));
         self.actions.push(((594, 9, 33, 33), Act::Close));
-        let fs = if c.fits(&name, (21, 43, 424, 31), 15, 4) {
-            15
+        let area = if let Some(id) = active {
+            c.text(format!("#{id}"), (364, 43, 74, 31), 13, 0xc9bca8, 2);
+            (21, 43, 337, 31)
         } else {
-            12
+            (21, 43, 424, 31)
         };
-        c.text(
-            &name,
-            (21, 43, 424, 31),
-            fs,
-            if local.highlight.is_some() { GOLD } else { FG },
-            4,
-        );
-        local.chart.draw(c, &spots, local.highlight);
+        let fs = (11..=16)
+            .rev()
+            .find(|&size| c.fits(name, area, size, 4))
+            .unwrap_or(11);
+        let chosen = target.is_some() && active == target;
+        c.text(name, area, fs, if chosen { GOLD } else { FG }, 4);
+        local.chart.draw(c, &spots, &plan.edges(), &focus, local.highlight);
         let n = plan.legs.len();
-        let (segment, travel) = plan
-            .legs
-            .last()
-            .map_or((0, 0), |l| (l.route.path.len(), l.route.travel));
+        let (segment, travel) =
+            selected.map_or((0, 0), |l| (l.route.path.len(), l.route.travel));
+        let index = plan.index;
+        let leg_label = if n > 0 {
+            format!("Leg {}/{}", index + 1, n)
+        } else {
+            "No stops".into()
+        };
         let count = plan.total(r);
         let caption = if !self.note.is_empty() {
             self.note.clone()
@@ -214,15 +318,22 @@ impl App {
         };
         c.image("row1", (14, 442, 612, 29));
         for (j, label, ink) in [
-            (0, format!("Stops  {n}"), FG),
-            (1, format!("Last leg  {segment}"), STEP_INK),
-            (2, format!("Travel  {travel}"), STEP_INK),
+            (0, leg_label, GOLD),
+            (1, format!("{segment} {}", if segment == 1 { "step" } else { "steps" }), FG),
+            (2, format!("{travel} travel"), STEP_INK),
             (3, format!("Plan  +{count}"), GOLD),
         ] {
             if j > 0 {
                 c.fill((14 + j * 153, 448, 1, 16), LINE);
             }
-            c.text(label, (15 + j * 153, 442, 151, 29), 14, ink, 5);
+            let inset = if j == 0 && n > 1 { 30 } else { 0 };
+            c.text(
+                label,
+                (15 + j * 153 + inset, 442, 151 - 2 * inset, 29),
+                14,
+                ink,
+                5,
+            );
         }
         c.text(
             caption,
@@ -231,8 +342,15 @@ impl App {
             if self.note.is_empty() { FG } else { AMBER },
             1,
         );
+        self.leg_arrows(c, index, n, (16, 444, 28, 25), 136);
         self.btn(c, (448, 44, 41, 28), "−", false, Act::MapZoom(-1));
-        self.btn(c, (492, 44, 88, 28), "Centre", false, Act::MapCentre);
+        self.btn(
+            c,
+            (492, 44, 88, 28),
+            if target.is_some() { "Focus" } else { "Centre" },
+            false,
+            Act::MapCentre,
+        );
         self.btn(c, (583, 44, 43, 28), "+", false, Act::MapZoom(1));
         self.btn(c, (14, 502, 111, 36), "‹ Route", false, Act::TreeMap);
         if ready {

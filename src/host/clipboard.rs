@@ -138,11 +138,54 @@ fn replace(_lock: &Open, text: &str) -> Result<(), &'static str> {
         }
         std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, data.len());
         GlobalUnlock(handle);
-        if EmptyClipboard() == 0 || SetClipboardData(UNICODE, handle).is_null() {
+        let mut old_data = std::ptr::null_mut();
+        let mut old_bytes = 0usize;
+        if IsClipboardFormatAvailable(UNICODE) != 0 {
+            let prev = GetClipboardData(UNICODE);
+            if !prev.is_null() {
+                let len = GlobalSize(prev);
+                if len >= 2 && len <= MAX_BYTES {
+                    let src = GlobalLock(prev) as *const u8;
+                    if !src.is_null() {
+                        old_data = GlobalAlloc(GMEM_MOVEABLE, len);
+                        if !old_data.is_null() {
+                            let dst = GlobalLock(old_data) as *mut u8;
+                            if !dst.is_null() {
+                                std::ptr::copy_nonoverlapping(src, dst, len);
+                                GlobalUnlock(old_data);
+                                old_bytes = len;
+                            } else {
+                                GlobalFree(old_data);
+                                old_data = std::ptr::null_mut();
+                            }
+                        }
+                        GlobalUnlock(prev);
+                    }
+                }
+            }
+        }
+        if EmptyClipboard() == 0 {
             GlobalFree(handle);
+            if !old_data.is_null() {
+                GlobalFree(old_data);
+            }
             return Err("Windows could not accept the clipboard text.");
         }
-        // Ownership of the allocation passed to the OS.
+        if SetClipboardData(UNICODE, handle).is_null() {
+            GlobalFree(handle);
+            if !old_data.is_null() && old_bytes > 0 {
+                if SetClipboardData(UNICODE, old_data).is_null() {
+                    GlobalFree(old_data);
+                }
+            } else if !old_data.is_null() {
+                GlobalFree(old_data);
+            }
+            return Err("Windows could not accept the clipboard text.");
+        }
+        if !old_data.is_null() {
+            GlobalFree(old_data);
+        }
+        // Ownership of `handle` passed to the OS.
         Ok(())
     }
 }

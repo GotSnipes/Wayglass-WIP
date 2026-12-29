@@ -21,6 +21,8 @@ struct Node {
 struct Cache {
     image: Canvas,
     spots: Vec<(u32, u8)>,
+    edges: Vec<(u32, u32)>,
+    focus: Vec<u32>,
     highlight: Option<u32>,
 }
 
@@ -28,6 +30,7 @@ pub(super) struct Chart {
     nodes: Vec<Node>,
     links: Vec<(usize, usize)>,
     origin: (f64, f64),
+    home: (f64, f64),
     bounds: (f64, f64, f64, f64),
     scale: f64,
     cache: RefCell<Option<Cache>>,
@@ -89,10 +92,20 @@ impl Chart {
             nodes,
             links,
             origin,
+            home: origin,
             bounds,
             scale,
             cache: RefCell::new(None),
         }
+    }
+
+    pub(super) fn zoom_scale(&self) -> f64 {
+        self.scale
+    }
+
+    pub(super) fn restore_zoom(&mut self, scale: f64) {
+        self.scale = scale.clamp(MIN, MAX);
+        self.cache.get_mut().take();
     }
 
     pub(super) fn centre(&self) -> (i32, i32) {
@@ -135,6 +148,14 @@ impl Chart {
             }
         }
         let n = near.1?;
+        // At overview zoom the hit slop is wider than the gem itself. A
+        // clipped neighbour must not turn an empty edge click into a stop.
+        let (x, y) = self.project(n);
+        if !(f64::from(AREA.0)..f64::from(AREA.0 + AREA.2)).contains(&x)
+            || !(f64::from(AREA.1)..f64::from(AREA.1 + AREA.3)).contains(&y)
+        {
+            return None;
+        }
         let limit = (self.radius(n) + 2.7).max(4.5);
         // A close tie in the gap between two gems should not spend a stop.
         (near.0 <= limit * limit && second.sqrt() - near.0.sqrt() > 0.8).then_some(n.id)
@@ -146,6 +167,16 @@ impl Chart {
             y.clamp(self.bounds.1, self.bounds.3),
         );
         self.cache.get_mut().take();
+    }
+
+    // Focus an exact tree ID, even when several nodes share a name.
+    // Panning to it must leave the current zoom and the graph intact.
+    pub(super) fn focus(&mut self, target: Option<u32>) {
+        let (x, y) = target
+            .and_then(|id| self.nodes.binary_search_by_key(&id, |n| n.id).ok())
+            .map(|i| (self.nodes[i].x, self.nodes[i].y))
+            .unwrap_or(self.home);
+        self.move_to(x, y);
     }
 
     pub(super) fn pan(&mut self, dx: i32, dy: i32) {
@@ -171,7 +202,14 @@ impl Chart {
         );
     }
 
-    pub(super) fn draw(&self, c: &mut Canvas, spots: &[(u32, u8)], highlight: Option<u32>) {
+    pub(super) fn draw(
+        &self,
+        c: &mut Canvas,
+        spots: &[(u32, u8)],
+        edges: &[(u32, u32)],
+        focus: &[u32],
+        highlight: Option<u32>,
+    ) {
         let b = c.rect(AREA);
         let (w, h) = (b.right - b.left, b.bottom - b.top);
         if b.left < 0 || b.top < 0 || b.right > c.w || b.bottom > c.h || w <= 0 || h <= 0 {
@@ -179,16 +217,23 @@ impl Chart {
         }
         let mut cache = self.cache.borrow_mut();
         if cache.as_ref().is_none_or(|old| {
-            old.image.w != w || old.image.h != h || old.spots != spots || old.highlight != highlight
+            old.image.w != w
+                || old.image.h != h
+                || old.spots != spots
+                || old.edges != edges
+                || old.focus != focus
+                || old.highlight != highlight
         }) {
             let Some(mut image) = Canvas::new(w, h, c.scale) else {
                 return;
             };
-            let mut pixels = self.paint(w, h, spots, highlight).into_iter();
+            let mut pixels = self.paint(w, h, spots, edges, focus, highlight).into_iter();
             image.raster(|_, _| pixels.next().unwrap_or(0));
             *cache = Some(Cache {
                 image,
                 spots: spots.to_vec(),
+                edges: edges.to_vec(),
+                focus: focus.to_vec(),
                 highlight,
             });
         }
@@ -198,7 +243,15 @@ impl Chart {
         c.frame(AREA, 0x92734a);
     }
 
-    fn paint(&self, w: i32, h: i32, spots: &[(u32, u8)], highlight: Option<u32>) -> Vec<u32> {
+    fn paint(
+        &self,
+        w: i32,
+        h: i32,
+        spots: &[(u32, u8)],
+        edges: &[(u32, u32)],
+        focus: &[u32],
+        highlight: Option<u32>,
+    ) -> Vec<u32> {
         let mut scene = Surface::new(w, h);
         let sx = w as f32 / AREA.2 as f32;
         let sy = h as f32 / AREA.3 as f32;
@@ -221,6 +274,13 @@ impl Chart {
             .collect();
         // Draw the ordinary graph once per edge. Two adjacent route markers
         // need not have been visited in sequence.
+        let planned: HashSet<_> = edges.iter().map(|&(a, b)| (a.min(b), a.max(b))).collect();
+        let active: HashSet<_> = focus
+            .windows(2)
+            .map(|p| (p[0].min(p[1]), p[0].max(p[1])))
+            .collect();
+        let mut planned_links = Vec::new();
+        let mut active_links = Vec::new();
         for &(i, j) in &self.links {
             let (a, b) = (centres[i], centres[j]);
             if a.0.max(b.0) < -4.
@@ -230,19 +290,47 @@ impl Chart {
             {
                 continue;
             }
-            scene.link(a, b, self.nodes[i].owned && self.nodes[j].owned, sx);
+            let pair = (self.nodes[i].id, self.nodes[j].id);
+            if active.contains(&pair) {
+                active_links.push((a, b));
+            } else if planned.contains(&pair) {
+                planned_links.push((a, b));
+            } else {
+                let style = u8::from(self.nodes[i].owned && self.nodes[j].owned);
+                scene.link(a, b, style, sx);
+            }
+        }
+        for (a, b) in planned_links {
+            scene.link(a, b, 2, sx);
+        }
+        for (a, b) in active_links {
+            scene.link(a, b, 3, sx);
+        }
+        // Lay the outer ring behind the gems so it cannot obscure adjacent
+        // steps in a dense cluster. The selected gem itself stays on top.
+        if let Some(&id) = focus.last() {
+            if let Ok(i) = self.nodes.binary_search_by_key(&id, |n| n.id) {
+                levels[i] = Some(5);
+                let size = self.radius(&self.nodes[i]) as f32 * sx;
+                scene.focus_ring(centres[i], size, sx);
+            }
         }
         // Draw marked points last, then the cursor halo. At overview zoom
         // these remain legible even inside a dense group of ordinary nodes.
-        for pass in 0..3 {
+        for pass in 0..7 {
             for (i, n) in self.nodes.iter().enumerate() {
                 let selected = highlight == Some(n.id);
                 let layer = if selected {
-                    2
-                } else if levels[i].is_some() || n.owned {
-                    1
+                    6
                 } else {
-                    0
+                    match levels[i] {
+                        Some(5) => 5,
+                        Some(4) => 4,
+                        Some(0) => 3,
+                        Some(_) => 2,
+                        None if n.owned => 1,
+                        None => 0,
+                    }
                 };
                 if pass != layer {
                     continue;
@@ -304,7 +392,7 @@ impl Surface {
 
     // Step along the major axis, sampling only the thin strip about the
     // centre line. Work is bounded by the visible part of each connection.
-    fn link(&mut self, a: (f32, f32), b: (f32, f32), owned: bool, scale: f32) {
+    fn link(&mut self, a: (f32, f32), b: (f32, f32), style: u8, scale: f32) {
         let steep = (b.1 - a.1).abs() > (b.0 - a.0).abs();
         let orient = |(x, y)| if steep { (y, x) } else { (x, y) };
         let ((x0, y0), (x1, y1)) = (orient(a), orient(b));
@@ -313,7 +401,12 @@ impl Surface {
         }
         let m = (y1 - y0) / (x1 - x0);
         let norm = (1. + m * m).sqrt();
-        let width = scale * if owned { 1.13 } else { 0.58 };
+        let (width, outer, inner) = match style {
+            3 => (scale * 1.53, 0xe79635, 0xffdb83),
+            2 => (scale * 1.25, 0x366aa8, 0x9ad1ff),
+            1 => (scale * 1.13, 0x238d88, 0x7ee9cc),
+            _ => (scale * 0.58, 0x03060b, 0x778495),
+        };
         let reach = ((width + scale + 0.5) * norm).ceil() as i32;
         let limit = if steep { self.h } else { self.w };
         let begin = (x0.min(x1).floor() as i32).max(0);
@@ -324,18 +417,30 @@ impl Surface {
                 let d = (row as f32 - y).abs() / norm;
                 let (u, v) = orient((x as f32, row as f32));
                 let (u, v) = (u as i32, v as i32);
-                self.tint(
-                    u,
-                    v,
-                    if owned { 0x238d88 } else { 0x03060b },
-                    (width + scale + 0.5 - d) * 0.45,
-                );
-                self.tint(
-                    u,
-                    v,
-                    if owned { 0x7ee9cc } else { 0x778495 },
-                    width + 0.5 - d,
-                );
+                self.tint(u, v, outer, (width + scale + 0.5 - d) * 0.45);
+                self.tint(u, v, inner, width + 0.5 - d);
+            }
+        }
+    }
+
+    fn focus_ring(&mut self, (x, y): (f32, f32), size: f32, unit: f32) {
+        let r = size.max(3. * unit) + unit * 0.8;
+        let limit = (r + 9. * unit + 1.).ceil() as i32;
+        for j in (y as i32 - limit).max(0)..=(y as i32 + limit).min(self.h - 1) {
+            for i in (x as i32 - limit).max(0)..=(x as i32 + limit).min(self.w - 1) {
+                let (dx, dy) = (i as f32 - x, j as f32 - y);
+                let radial = ((dx * dx + dy * dy).sqrt() - r) / unit;
+                if radial <= 3. || radial > 9.5 {
+                    continue;
+                }
+                let axis = dx.abs().min(dy.abs()) / unit;
+                let band = (radial - 5.).abs();
+                let tip = (radial - 5.5).abs() * 0.57 + axis;
+                let arc = if axis > 3. { 0.64 - band } else { -3. };
+                let shape = arc.max(1.9 - tip) * unit;
+                self.tint(i, j, 0x291507, 1.4 + shape);
+                self.tint(i, j, 0xffde81, 0.5 + shape);
+                self.tint(i, j, 0xfff9d1, (1. - tip) * unit);
             }
         }
     }
@@ -353,6 +458,7 @@ impl Surface {
         let socket = n.kind == "Socket";
         let glow = level.is_some() || n.owned;
         let light = match level {
+            Some(5) => 0xffdf81,
             Some(4) => 0xffca57,
             Some(3) => 0x71baff,
             Some(0) => 0x75ffe1,
@@ -506,6 +612,43 @@ mod tests {
     }
 
     #[test]
+    fn focus_by_id_keeps_zoom_and_falls_back_to_the_build() {
+        for tree in ["1_0", "0_5"] {
+            let mut c = chart(tree, &[51369]);
+            c.zoom(c.centre(), 1);
+            let zoom = c.scale;
+            c.pan(90, -45);
+            c.focus(Some(56061));
+            assert_eq!(c.at(c.centre()), Some(56061));
+            c.focus(Some(u32::MAX));
+            assert_eq!(c.at(c.centre()), Some(51369));
+            assert_eq!(c.scale, zoom);
+        }
+    }
+
+    #[test]
+    fn invisible_edge_nodes_do_not_capture_empty_map_clicks() {
+        let mut c = chart("1_0", &[51369]);
+        c.nodes.retain(|n| n.id == 51369);
+        c.links.clear();
+        c.scale = MIN;
+        let (x, y) = c.centre();
+        for (px, py, dx, dy) in [
+            (AREA.0, y, -4, 0),
+            (AREA.0 + AREA.2 - 1, y, 4, 0),
+            (x, AREA.1, 0, -4),
+            (x, AREA.1 + AREA.3 - 1, 0, 4),
+        ] {
+            c.nodes[0].x = c.origin.0 + f64::from(px + dx - x) / MIN;
+            c.nodes[0].y = c.origin.1 + f64::from(py + dy - y) / MIN;
+            assert_eq!(c.at((px, py)), None);
+            c.nodes[0].x = c.origin.0 + f64::from(px - dx - x) / MIN;
+            c.nodes[0].y = c.origin.1 + f64::from(py - dy - y) / MIN;
+            assert_eq!(c.at((px, py)), Some(51369));
+        }
+    }
+
+    #[test]
     fn cursor_zoom_preserves_the_selected_node_and_pan_follows_the_drag() {
         for tree in ["1_0", "0_5"] {
             let mut c = chart(tree, &[51369]);
@@ -546,10 +689,10 @@ mod tests {
             };
             c.fill((0, 0, 640, 480), 0x821737);
             let initial = c.fixture_pixels();
-            chart.draw(&mut c, &points, None);
+            chart.draw(&mut c, &points, &[], &[], None);
             let plain = c.fixture_pixels();
             assert!(plain != initial);
-            chart.draw(&mut c, &points, Some(38323));
+            chart.draw(&mut c, &points, &[], &[], Some(38323));
             let hover = c.fixture_pixels();
             assert!(plain != hover);
             let b = c.rect(AREA);
@@ -564,5 +707,58 @@ mod tests {
             chart.pan(14, 0);
             assert!(chart.cache.borrow().is_none());
         }
+    }
+
+    #[test]
+    fn marked_stop_paints_above_higher_id_owned_neighbour() {
+        let (stop, owned) = (1207, 38323);
+        assert!(stop < owned && routes::linked("1_0", stop).any(|id| id == owned));
+        let mut c = chart("1_0", &[owned]);
+        c.scale = MAX;
+        c.move_to(
+            c.nodes.iter().find(|n| n.id == stop).unwrap().x,
+            c.nodes.iter().find(|n| n.id == stop).unwrap().y,
+        );
+        let (w, h) = (AREA.2, AREA.3);
+        let mut u = chart("1_0", &[]);
+        u.scale = MAX;
+        u.origin = c.origin;
+        let with_owned = c.paint(w, h, &[(stop, 4)], &[], &[], None);
+        let without_owned = u.paint(w, h, &[(stop, 4)], &[], &[], None);
+        let px = ((w / 2) + (h / 2) * w) as usize;
+        assert_eq!(with_owned[px], without_owned[px]);
+    }
+
+    #[test]
+    fn planned_edges_change_link_midpoint_and_invalidate_cache() {
+        let c = chart("1_0", &[]);
+        let a = point(&c, 1207);
+        let b = point(&c, 38323);
+        assert!(routes::linked("1_0", 1207).any(|id| id == 38323));
+        let mid = (((a.0 + b.0) / 2 - AREA.0) + ((a.1 + b.1) / 2 - AREA.1) * AREA.2) as usize;
+        let plain = c.paint(AREA.2, AREA.3, &[(1207, 0), (38323, 4)], &[], &[], None);
+        let lit = c.paint(
+            AREA.2,
+            AREA.3,
+            &[(1207, 0), (38323, 4)],
+            &[(1207, 38323)],
+            &[],
+            None,
+        );
+        assert_ne!(plain[mid], lit[mid]);
+        let mut canvas = Canvas::new(640, 480, 1.).unwrap();
+        let points = [(1207, 0), (38323, 4)];
+        let edges = [(1207, 38323)];
+        c.draw(&mut canvas, &points, &[], &[], None);
+        let before = canvas.fixture_pixels();
+        c.draw(&mut canvas, &points, &edges, &[], None);
+        let planned = canvas.fixture_pixels();
+        assert!(before != planned);
+        // Moving focus alone must repaint even when the route is unchanged.
+        c.draw(&mut canvas, &points, &edges, &[38323, 1207], None);
+        let focused = canvas.fixture_pixels();
+        assert!(planned != focused);
+        c.draw(&mut canvas, &points, &edges, &[1207, 38323], None);
+        assert!(focused != canvas.fixture_pixels());
     }
 }

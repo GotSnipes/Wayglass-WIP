@@ -1,4 +1,4 @@
-//! Offline Ctrl+D dispatch and View matches. A test App has no live HWND,
+//! Offline Ctrl+F dispatch and View matches. A test App has no live HWND,
 //! reads no profile, skips the hourly lookup and never launches a browser.
 use super::{trade, Act, App, Canvas, Event, Field, Page};
 use serde_json::{json, Value};
@@ -164,6 +164,37 @@ fn official_rare_base_affix_selection_and_manual_bounds_follow_the_panel() {
     );
     app.act(Act::ResetFilters);
     assert_eq!(matches(&mut app, LEAGUE), query);
+}
+
+#[test]
+fn note_continuations_never_change_identity_or_clear_a_manual_filter() {
+    let mut app = check(&format!(
+        "{RARE}\nCorrupted\n+70 to Strength\n+20 to Spirit\n+30% to Chaos Resistance"
+    ));
+    let spirit = app
+        .item
+        .as_ref()
+        .unwrap()
+        .rows
+        .iter()
+        .position(|r| r.label.contains("Spirit"))
+        .unwrap();
+    edit(&mut app, Field::Roll(spirit, false), "31");
+    app.strict = 50;
+    let query = matches(&mut app, LEAGUE);
+    assert_eq!(
+        query["filters"]["misc_filters"]["filters"]["corrupted"]["option"],
+        "false"
+    );
+    assert_eq!(
+        stat(&query, "explicit.stat_3981240776"),
+        Some(&json!({"min":31}))
+    );
+    assert_eq!(
+        stat(&query, "pseudo.pseudo_total_life"),
+        Some(&json!({"min":20}))
+    );
+    assert_eq!(query["stats"][0]["filters"].as_array().unwrap().len(), 3);
 }
 
 #[test]
