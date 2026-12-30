@@ -19,7 +19,6 @@ mod compare_previews;
 mod controls;
 #[cfg(test)]
 mod cross_checks;
-mod damage;
 #[cfg(test)]
 mod frame_tests;
 mod marks;
@@ -78,7 +77,6 @@ enum Page {
     Craft,
     Plan,
     Abyss,
-    Damage,
     Defence,
     Tree,
     Gear,
@@ -801,7 +799,7 @@ impl App {
         if self.page == Page::Swap {
             self.swap_scroll = self.scroll;
         }
-        self.return_to_swap = matches!(p, Page::Gear | Page::Damage | Page::Defence)
+        self.return_to_swap = matches!(p, Page::Gear | Page::Defence)
             && (self.page == Page::Swap || self.return_to_swap);
         self.page = p;
         if !self.test {
@@ -1105,7 +1103,7 @@ impl App {
                 }
 
                 self.change(p);
-                if matches!(p, Page::Craft | Page::Plan | Page::Abyss | Page::Damage) {
+                if matches!(p, Page::Craft | Page::Plan | Page::Abyss) {
                     self.locked = true;
                 }
                 if p == Page::Value {
@@ -1287,7 +1285,6 @@ impl App {
             Page::Craft => self.craft_limit(),
             Page::Abyss => self.abyss_limit(),
             Page::Plan => self.plan_limit(),
-            Page::Damage => self.damage_limit(),
 
             Page::Check if self.hover.1 >= 406 && !self.market.prices.is_empty() => {
                 self.market.scroll(delta);

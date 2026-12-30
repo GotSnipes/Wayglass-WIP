@@ -1,8 +1,8 @@
-# Wayglass 2.0.14 player guide
+# Wayglass 2.0.15 player guide
 
 ## What stays on your PC
 
-Wayglass saves settings, your optional character link and the imported build summary in `%APPDATA%\Wayglass Community\profile.json`. The file can contain equipment and passive choices. Keep it private. If Wayglass cannot read it at startup, it pauses saving until you resolve the problem and restart. If an older import included seller notes, reimport the build to replace the stored summary.
+Wayglass saves settings, your optional character link and the imported build summary in `%APPDATA%\Wayglass Community\profile.json`. The file can contain equipment and passive choices. Wayglass ignores character DPS from older profiles and drops those fields the next time it saves. Keep it private. If Wayglass cannot read it at startup, it pauses saving until you resolve the problem and restart. If an older import included seller notes, reimport the build to replace the stored summary.
 
 There is no activity log or error log. Errors appear in the panel. Item checks can replace the Windows clipboard. Copying a Waystone filter also replaces clipboard text. Wayglass does not keep a copy of the previous clipboard.
 
@@ -57,7 +57,7 @@ Use **Ctrl+Alt+F** or click the pin to keep a check open wherever the pointer go
 | **Ctrl+Alt+F** | Pin the item check. |
 | **F6** | Open pinned Waystone details from the card. Press again to close. |
 | **F7** | Open similar Waystones on the official trade site from a card or its details. |
-| **Ctrl+Alt+G** | With inventory open, review gear, damage and defences. |
+| **Ctrl+Alt+G** | With inventory open, review gear and defences. |
 | **Ctrl+Alt+T** | With the passive tree open, review passives or plan a route. |
 | **Ctrl+Alt+E** | Scan the revealed Well of Souls choices once. |
 | **Ctrl+Alt+Space** | Open **Settings and league**. |
@@ -96,15 +96,9 @@ Without English OCR, use **Ctrl+Alt+Space → Abyss**. Search by item and effect
 
 1. Copy a **Path of Building 2 export code** from PoB2 or your character page on poe.ninja. A profile URL alone saves a link in Wayglass.
 2. Choose **Settings and league → Import PoB2** to read the code from your clipboard. Check the import date, weapon set and **Defences**.
-3. **Upgrading from 2.0.3 or earlier?** Import again to load skill damage, max hits and resistance above cap where PoB2 reports them. Refresh after changing equipment, skills, passives or combat settings.
+3. **Upgrading from 2.0.3 or earlier?** Import again to load max hits and resistance above cap where PoB2 reports them. Refresh after changing equipment, skills, passives or combat settings.
 
 Wayglass keeps the last imported build review across restarts. A new import replaces it, resets manual defence edits and clears the gear plan.
-
-### Saved skill damage
-
-After importing, open **Settings and league → Character → Damage**. The damage tab shows the skill figures saved by PoB2 for that build and its combat settings. **Full DPS** already includes the contributions PoB2 counted. If you see **No damage values saved**, select your main skill in PoB2, include the desired groups in Full DPS, then export and import again.
-
-Hovering a replacement or planning a swap leaves the imported skill numbers unchanged. Equip the item in PoB2 to test its effect on your build.
 
 ### Compare and plan swaps
 
@@ -114,9 +108,9 @@ After importing your build, hover the replacement in game, press **Ctrl+F** and 
 
 Choose **Resistances** for direct resistance changes and estimated losses after spare resistance. Use **Item stats** to return. Open **Defences** to review the build, then choose **‹ Result** to return to the comparison.
 
-To compare two weapons without an import, check the first weapon with **Ctrl+F → Compare → Set reference**. Check the second with **Ctrl+F → Compare**. **Clear ref.** restores the equipped comparison. A successful import or exit also clears the saved reference. A different weapon type can appear as **Preview only**. Check both hands in PoB2 before switching types. Item comparisons show weapon properties and modifiers. They do not calculate skill DPS.
+To compare two weapons without an import, check the first weapon with **Ctrl+F → Compare → Set reference**. Check the second with **Ctrl+F → Compare**. **Clear ref.** restores the equipped comparison. A successful import or exit also clears the saved reference. A different weapon type can appear as **Preview only**. Check both hands in PoB2 before switching types. Wayglass compares the weapons themselves. Use PoB2 to see how a swap affects character or skill DPS.
 
-Choose **Plan swap** for each replacement. Reusing a slot replaces its planned item. Open **Settings and league → Character → Plan** (or **Gear plan**) to review the combined changes. **Compare** reopens the comparison for the last item checked with **Ctrl+F**. **Last price** returns to Price Check.
+Choose **Plan swap** for each replacement. Reusing a slot replaces its planned item. Open **Settings and league → Character → Gear plan** to review the combined changes. **Compare** reopens the comparison for the last item checked with **Ctrl+F**. **Last price** returns to Price Check.
 
 When available, **Over cap now** shows the spare resistance in your PoB2 import. **Effective loss** shows the estimated drop for one swap. The plan’s **Loss** uses that spare once per resistance across all swaps. For example, losing 12 points of fire resistance with 8 above cap costs 4 points. This assumes unchanged caps and scaling. **Check** or **Check PoB2** flags an uncertain effect.
 
@@ -126,7 +120,7 @@ When available, **Over cap now** shows the spare resistance in your PoB2 import.
 
 ### Equipment and defences
 
-Open inventory and press **Ctrl+Alt+G**. Hover a marker or choose a slot under **Gear**. Red suggests an unused bonus, amber invites review and green means the checks found no mismatch. If markers are offset, choose **Align**. Hover the helmet centre and press **Ctrl+Alt+G**, then repeat over the boots. **Reset slots** clears inventory alignment.
+Open inventory and press **Ctrl+Alt+G**. Hover a marker or choose a slot under **Equipment**. Red suggests an unused bonus, amber invites review and green means the checks found no mismatch. If markers are offset, choose **Align**. Hover the helmet centre and press **Ctrl+Alt+G**, then repeat over the boots. **Reset slots** clears inventory alignment.
 
 Under **Defences**, check life, energy shield, armour, capped resistances and additional physical reduction.
 

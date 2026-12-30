@@ -86,7 +86,7 @@ try {
         $env:WAYGLASS_DOC_PREVIEWS = $dir
         & $cargo test @opts -- --ignored --exact view::render_documentation_panels
         if ($LASTEXITCODE) { throw 'Documentation preview failed.' }
-        $pages = @('Card','Check','Stone','Regex','Gear','Damage','Defence','Tree','Setup','Inspect','Swap','Value',
+        $pages = @('Card','Check','Stone','Regex','Gear','Defence','Tree','Setup','Inspect','Swap','Value',
                    'Plan','Abyss','Corruption','Offers','Well','Import','TreeDetection')
         foreach ($page in $pages) {
             $png = [IO.File]::ReadAllBytes((Join-Path $dir "$page.png"))

@@ -345,9 +345,9 @@ impl App {
     }
 
     pub(super) fn plan_panel(&mut self, c: &mut Canvas) {
-        self.loadout_tabs(c);
+        let status_area = self.loadout_tabs(c);
         let Some(review) = self.profile.review.as_ref().filter(|r| !r.gear.is_empty()) else {
-            c.text("No equipped items", (310, 112, 156, 31), 14, DUST, 2);
+            fitted(c, "No equipped items", status_area, 14, DUST, 2);
             forge::plate(c, (19, 148, 450, 413), 0);
             forge::plate(c, (212, 172, 64, 64), 1);
             c.image("spare", (223, 183, 42, 42));
@@ -377,7 +377,7 @@ impl App {
             1 => "1 planned swap".to_owned(),
             n => format!("{n} planned swaps"),
         };
-        c.text(status, (310, 112, 156, 31), 14, DUST, 2);
+        fitted(c, &status, status_area, 14, DUST, 2);
         let impact = self.plan.losses(review);
         let estimated = impact.iter().any(Option::is_some);
         forge::plate(c, (19, 144, 450, 112), 0);

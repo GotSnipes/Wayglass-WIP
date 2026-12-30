@@ -14,9 +14,9 @@
 
 **Choose Standard** if you’re happy to check current offers in your browser. **Choose Live Listings** if you want to see sellers’ asking prices inside the game. Download one ZIP. Both contain the full Wayglass app.
 
-| Wayglass 2.0.14 | Standard · Recommended | Live Listings |
+| Wayglass 2.0.15 | Standard · Recommended | Live Listings |
 | --- | --- | --- |
-| Windows x64 | [Download Standard](https://github.com/GotSnipes/Wayglass-WIP/releases/download/v2.0.14/Wayglass-2.0.14-Standard-Windows-x64.zip) | [Download Live Listings](https://github.com/GotSnipes/Wayglass-WIP/releases/download/v2.0.14/Wayglass-2.0.14-Live-Listings-Windows-x64.zip) |
+| Windows x64 | [Download Standard](https://github.com/GotSnipes/Wayglass-WIP/releases/download/v2.0.15/Wayglass-2.0.15-Standard-Windows-x64.zip) | [Download Live Listings](https://github.com/GotSnipes/Wayglass-WIP/releases/download/v2.0.15/Wayglass-2.0.15-Live-Listings-Windows-x64.zip) |
 | Historical rare-item estimates in the overlay | Yes | Yes |
 | **View matches** opens the official trade site with your filters | Yes | Yes |
 | Fetch current asking prices inside the overlay | No | **Live prices** fetches up to 10 offers |
@@ -41,16 +41,15 @@ The league name in the top-right corner of Price Check can say **Standard** in e
 
 To switch editions, exit Wayglass from the tray before launching the other copy. Both use the same local profile.
 
-## Gear, damage and defences
+## Weapon comparisons, gear and defences
 
 | What you want to check | What Wayglass shows |
 | --- | --- |
 | **Compare two weapons** | **Ctrl+F → Compare** shows item properties such as damage ranges, attack speed and modifiers. Use **Set reference** to compare two weapons without importing a build. |
-| **Review your character’s DPS** | **Settings and league → Character → Damage** displays [skill damage saved in your PoB2 export](GUIDE.md#saved-skill-damage). Hovering a weapon or planning a swap leaves those numbers unchanged. |
 | **Plan gear upgrades** | **Compare → Plan swap** combines changes to attributes and resistances across several replacements. |
 | **Check survivability** | **Defences** estimates damage from incoming hits and displays maximum hits and effective hit pool when PoB2 provides them. |
 
-**Neither edition has a standalone weapon DPS calculator.** To see how a replacement affects a skill, equip it in PoB2 and recalculate there. Import the new export to update Wayglass.
+**Compare** shows the stats on each weapon. For character or skill DPS, equip the replacement in Path of Building 2.
 
 To import a build, copy your PoB2 export code and choose **Settings and league → Import PoB2**. Wayglass keeps that snapshot across restarts. Pasting a poe.ninja profile URL saves a link only.
 
@@ -68,7 +67,7 @@ Keep the game in front. Left-click the tray icon for **Stash regex** or right-cl
 | --- | --- |
 | **Ctrl+F** · **Ctrl+Alt+F** | Inspect the item under your pointer or pin the check. Use **Value** for exchange returns and **Calculator** for manual offers. |
 | **F6** · **F7** | From a Waystone card, toggle details or open similar Waystones on the trade site. |
-| **Ctrl+Alt+G** | Open inventory first. Review gear, imported PoB2 damage and maximum hits. |
+| **Ctrl+Alt+G** | Open inventory first. Review gear, defences and maximum hits. |
 | **Ctrl+Alt+T** | With the passive tree open, scan or rescan it to review passives, measure a route or plan branches. |
 | **Ctrl+Alt+E** | Read revealed Well of Souls choices once using optional English Windows OCR. |
 | **Ctrl+Alt+Space** · **Esc** | Open settings or dismiss a panel. |
@@ -93,7 +92,7 @@ The Windows download uses currency names. [Optional local icons](GUIDE.md#option
 
 ## Build from source
 
-The `main` branch builds Standard. For the optional edition use the [Live Listings source](https://github.com/GotSnipes/Wayglass-WIP/tree/live-listings-2.0.14).
+The `main` branch builds Standard. For the optional edition use the [Live Listings source](https://github.com/GotSnipes/Wayglass-WIP/tree/live-listings-2.0.15).
 
 Wayglass is written in Rust. Install [rustup](https://rustup.rs/) and x64 MinGW-w64 with MSVCRT. Put `gcc.exe` and GNU `windres.exe` on your PATH. Open PowerShell in the repository root and fetch the locked dependencies.
 

@@ -62,7 +62,7 @@ impl App {
         for loc in &mut self.history {
             if matches!(
                 loc.page,
-                Page::Gear | Page::Swap | Page::Tree | Page::Damage | Page::Plan | Page::Defence
+                Page::Gear | Page::Swap | Page::Tree | Page::Plan | Page::Defence
             ) {
                 loc.detail = None;
                 loc.scroll = 0;

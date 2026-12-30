@@ -2,6 +2,12 @@
 
 Changes since the published [2.0.6 release](https://github.com/GotSnipes/Wayglass-WIP/releases/tag/v2.0.6). See the [player guide](GUIDE.md) for current controls.
 
+## 2.0.15 — Standard and Live Listings
+
+- Removed the Character → Damage tab and its saved PoB2 skill and DPS figures. Existing profiles still load. Wayglass ignores old damage fields and omits them on the next save.
+- Kept weapon comparison under **Ctrl+F → Compare**. Check damage ranges, attack speed and modifiers against equipped gear or use **Set reference** to compare two weapons without a build.
+- Gear plans, passive reviews and defensive values from PoB2, including maximum hits and effective hit pool, remain available.
+
 ## 2.0.14 — Standard and Live Listings
 
 - Removed routine activity and diagnostic logs. Errors appear in the overlay. Moved documentation screenshot generation into the test build.
@@ -75,4 +81,4 @@ Changes since the published [2.0.6 release](https://github.com/GotSnipes/Wayglas
 
 ### Removed
 
-- Removed the standalone weapon and skill DPS calculator and its shortcut. **Character → Damage** still displays the figures saved in your PoB2 export. Comparing item rolls does not recalculate skill damage.
+- Removed the standalone weapon and skill DPS calculator and its shortcut. That version retained a separate display of imported PoB2 damage figures until 2.0.15.

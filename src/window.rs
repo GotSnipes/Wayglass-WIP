@@ -116,7 +116,7 @@ impl App {
         }
         if !matches!(
             page,
-            Page::Inspect | Page::Gear | Page::Damage | Page::Defence | Page::Tree
+            Page::Inspect | Page::Gear | Page::Defence | Page::Tree
         ) || !game
         {
             self.hud = marks::Hud::default();
@@ -178,9 +178,7 @@ impl App {
         let (wid, hei) = (px(w), px(h));
         let (l, t, gw, gh) = self.hud.rect;
         let (dx, dy) = match page {
-            Page::Inspect | Page::Gear | Page::Damage | Page::Defence
-                if game && !self.hud.tree && gw > 0 =>
-            {
+            Page::Inspect | Page::Gear | Page::Defence if game && !self.hud.tree && gw > 0 => {
                 let ideal = l + gw - gh * 610 / 1080 - wid - px(14);
                 (p.x - ideal.max(l), p.y - t - ((gh - hei) / 2).max(0))
             }
@@ -301,7 +299,6 @@ impl App {
                     | Page::Value
                     | Page::Craft
                     | Page::Plan
-                    | Page::Damage
                     | Page::Gear
                     | Page::Defence
                     | Page::Abyss

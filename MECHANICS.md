@@ -1,4 +1,4 @@
-# Wayglass 2.0.14 calculations
+# Wayglass 2.0.15 calculations
 
 ## Reading an English Waystone
 
@@ -53,20 +53,6 @@ Wayglass converts the whole order before dividing by the count. **≈** marks ro
 - **Within 1%** means the entered unit price differs from the hourly reference by less than 1%. Differences of 1% or more appear as percentages above or below the reference. These numbers describe historical exchange trades. A seller can ask a different price.
 - The timestamp marks the start of the last complete UTC hour. Wayglass reuses that hour’s data in memory. In **Calculator**, a successful **Hourly rates** lookup replaces both rates. Editing a rate clears the hourly item comparison. Downloaded rates expire at the next UTC hour. Choose **Hourly rates** again to refresh. Manual values survive the hour change.
 
-## Imported PoB2 damage
-
-After **Import PoB2**, open **Damage** (or **DPS** in the compact layout) to see the [results saved in your export](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dev/src/Modules/Build.lua#L1122-L1186). They reflect the skill, gear, enemy and combat settings you selected in Path of Building 2. Wayglass does not run PoB2’s calculation engine. To measure a gear upgrade, put the replacement into PoB2, keep the other settings fixed and compare the results there. Import a fresh export to update Wayglass.
-
-| Reading | What PoB2 calculated |
-| --- | --- |
-| Full DPS | The [configured group total](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dev/src/Modules/Calcs.lua#L307-L466). It can already include minions, damage over time and culling. Only groups selected for Full DPS contribute. |
-| Hit DPS | Damage from the selected skill’s hits per second, including chance to hit and hit rate. |
-| Combined DPS | The selected skill’s combined output, including applicable damage over time. The DoT figure can already be part of this total. |
-| Average hit | Damage for a successful hit, averaged across critical and ordinary hits. The separate combined average in PoB2’s average mode measures damage per use. Neither is a rate. |
-| Minion DPS | The selected minion’s combined DPS, or its hit DPS when the combined field is absent. |
-
-Wayglass keeps up to 12 of the largest exported contributions, including separate skill parts. PoB2 already multiplied each value by the displayed count. For example, a row labelled **3x** already covers all three. Adding these rows, the minion figure or the selected skill to Full DPS can count damage twice. Missing, conflicting or non-finite numbers stay unavailable. Older saved reviews may need a fresh import.
-
 ## Maximum hit
 
 **Defences** uses PoB2’s [maximum hit for each damage type](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dev/src/Modules/CalcDefence.lua#L3636-L3731) when the export provides a usable value. Wayglass estimates missing types locally when it has enough information. Mixed rows identify their source as **PoB2** or **Local**. Chaos Inoculation takes precedence over any finite chaos limit.
@@ -94,7 +80,7 @@ The calculation uses continuous damage. Game rounding can change the boundary. I
 
 ## Saved build and equipment markers
 
-**Settings and league → Import PoB2** reads the export code from the clipboard. Gear, Defences, Damage and the passive report share one local snapshot. Tab changes and restarts retain it. A new import replaces the review, resets manual defence overrides and clears your gear plan. A profile URL saves a shortcut only. Always check the selected weapon set and the last import date before acting on a warning.
+**Settings and league → Import PoB2** reads the export code from the clipboard. Gear, Defences and the passive report share one local snapshot. Tab changes and restarts retain it. A new import replaces the review, resets manual defence overrides and clears your gear plan. A profile URL saves a shortcut only. Always check the selected weapon set and the last import date before acting on a warning.
 
 Markers refer to the last imported item set. The desktop mouse layout uses the right edge and height of the game client. See the [Mobalytics equipment guide](https://mobalytics.gg/poe-2/guides/equipment-guide) for the slot layout. Use **Align** if the standard markers are offset. The controller interface uses a different layout.
 

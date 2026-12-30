@@ -13,7 +13,7 @@ impl App {
         }
         let armour = matches!(
             self.page,
-            Page::Gear | Page::Damage | Page::Defence | Page::Swap | Page::Plan
+            Page::Gear | Page::Defence | Page::Swap | Page::Plan
         );
         let workshop = matches!(self.page, Page::Value | Page::Craft);
         c.image(
@@ -45,7 +45,6 @@ impl App {
             Page::Regex => "STASH REGEX",
             Page::Defence => "DEFENCES",
             Page::Gear => "CHARACTER",
-            Page::Damage => "BUILD DAMAGE",
             Page::Tree => "PASSIVE TREE",
             Page::Setup => "WAYGLASS",
             _ => "",
@@ -71,10 +70,7 @@ impl App {
         if self.attached
             && self.hud.rect.2 != 0
             && !self.return_to_swap
-            && matches!(
-                self.page,
-                Page::Gear | Page::Damage | Page::Defence | Page::Tree
-            )
+            && matches!(self.page, Page::Gear | Page::Defence | Page::Tree)
         {
             self.btn(
                 c,
@@ -85,7 +81,7 @@ impl App {
             );
         } else if self.return_to_swap
             && self.candidate.is_some()
-            && matches!(self.page, Page::Gear | Page::Damage | Page::Defence)
+            && matches!(self.page, Page::Gear | Page::Defence)
         {
             self.btn(
                 c,
@@ -150,7 +146,7 @@ impl App {
             Page::Craft => self.craft_panel(c),
             Page::Plan => self.plan_panel(c),
             Page::Setup => self.settings(c),
-            Page::Tree | Page::Gear | Page::Damage | Page::Defence => self.character(c),
+            Page::Tree | Page::Gear | Page::Defence => self.character(c),
             _ => (),
         }
         if self.page != Page::Abyss {
@@ -171,9 +167,6 @@ impl App {
             Act::WeaponRef => "Use this weapon for comparisons until cleared or reimported",
             Act::SwapMode if self.swap_resists => "Compare this item's properties and modifiers",
             Act::SwapMode => "Check resistance losses and remaining overcap",
-            Act::Page(Page::Damage) => {
-                "Damage from the imported PoB2 build and its combat settings"
-            }
             Act::Page(Page::Plan) => "Review planned swaps without changing the imported build",
             Act::Page(Page::Value) => "Calculate unit and stack prices at hourly or manual rates",
             Act::Page(Page::Swap) if self.return_to_swap => {
@@ -219,9 +212,8 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
  Page::Abyss=>"Ctrl+Alt+E   ·   Show ranges at the Well of Souls",
  Page::Swap=>"To change the item, hover another and press Ctrl+F",
  Page::Defence if self.profile.review.is_none()=>"Enter your defences or import a PoB2 build.",
- Page::Tree|Page::Gear|Page::Damage if self.profile.review.is_none()=>"Copy a build code, then choose Import PoB2.",
+ Page::Tree|Page::Gear if self.profile.review.is_none()=>"Copy a build code, then choose Import PoB2.",
  Page::Defence if self.return_to_swap=>"PoB2 defences   ·   The comparison does not change this build",
- Page::Damage=>"PoB2 snapshot   ·   Import again after changing your build",
  Page::Setup=>"This product isn't affiliated with or endorsed by Grinding Gear Games in any way.",
  Page::Tree|Page::Gear|Page::Defence=>"Local PoB2 snapshot   ·   Import again after changing your build",
  };
@@ -253,13 +245,7 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
         let hot = self.hot == a && a != Act::Noop;
         let subdued = matches!(
             self.page,
-            Page::Gear
-                | Page::Damage
-                | Page::Defence
-                | Page::Plan
-                | Page::Swap
-                | Page::Value
-                | Page::Craft
+            Page::Gear | Page::Defence | Page::Plan | Page::Swap | Page::Value | Page::Craft
         );
         let plate = !subdued && self.page != Page::Check;
         if plate {
@@ -1380,7 +1366,6 @@ fn render_documentation_panels() {
         Page::Regex,
         Page::Check,
         Page::Gear,
-        Page::Damage,
         Page::Defence,
         Page::Tree,
         Page::Setup,

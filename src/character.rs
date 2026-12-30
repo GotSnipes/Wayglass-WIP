@@ -407,36 +407,31 @@ impl App {
             .map_or(0, |g| detail_lines(g).len().saturating_sub(GEAR_LINES))
     }
 
-    pub(super) fn loadout_tabs(&mut self, c: &mut Canvas) {
-        let has_build = self.profile.review.is_some();
-        let compact = has_build || self.page == Page::Plan;
+    // Reserve the rest of this row for the character name or plan status.
+    pub(super) fn loadout_tabs(&mut self, c: &mut Canvas) -> Box4 {
+        let show_plan = self.profile.review.is_some() || self.page == Page::Plan;
         let mut x = 20;
-        for (page, full, short, width) in [
-            (Page::Gear, "Equipment", "Gear", 61),
-            (Page::Defence, "Defences", "Defence", 82),
-            (Page::Damage, "Damage", "DPS", 74),
-            (Page::Plan, "Gear plan", "Plan", 55),
+        for (page, label, width) in [
+            (Page::Gear, "Equipment", 100),
+            (Page::Defence, "Defences", 90),
+            (Page::Plan, "Gear plan", 85),
         ] {
-            if (page == Page::Plan && !compact) || (page == Page::Damage && !has_build) {
+            if page == Page::Plan && !show_plan {
                 continue;
             }
-            let w = if compact { width } else { 105 };
+            let w = if show_plan { width } else { 105 };
             let bounds = (x, 112, w, 31);
-            let label = if c.fits(full, (x + 8, 112, w - 16, 31), 13, 5) {
-                full
-            } else {
-                short
-            };
             let action = Act::Page(page);
             forge::tab(c, bounds, label, self.page == page, self.hot == action);
             self.actions.push((bounds, action));
             x += w + 5;
         }
+        (x, 112, 466 - x, 31)
     }
 
     pub fn character(&mut self, c: &mut Canvas) {
         if self.page != Page::Tree {
-            self.loadout_tabs(c);
+            let title_box = self.loadout_tabs(c);
             let title = if self.page == Page::Defence && self.profile.manual {
                 "Manual values"
             } else {
@@ -445,17 +440,11 @@ impl App {
                     .as_ref()
                     .map_or("Local profile", |r| r.title.as_str())
             };
-            let title_box = if self.profile.review.is_some() {
-                (310, 112, 156, 31)
-            } else {
-                (240, 112, 226, 31)
-            };
             let (title, size) = fitted_name(c, title, title_box, 15, 6);
             c.text(title, title_box, size, FG, 6);
         }
         match self.page {
             Page::Gear => self.gear(c),
-            Page::Damage => self.damage_panel(c),
             Page::Defence => self.defences(c),
             Page::Tree => self.passive_review(c),
             _ => return,
@@ -2168,6 +2157,43 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn loadout_tabs_fit_beside_the_status_before_and_after_import() {
+        let mut app = App::new(true);
+        let tabs = [
+            (Page::Gear, "Equipment"),
+            (Page::Defence, "Defences"),
+            (Page::Plan, "Gear plan"),
+        ];
+        for scale in [0.8, 1., 1.25, 1.5, 2.] {
+            let mut c = Canvas::new((488. * scale) as i32, (658. * scale) as i32, scale).unwrap();
+            for (page, imported, count) in [
+                (Page::Gear, false, 2),
+                (Page::Defence, false, 2),
+                (Page::Plan, false, 3),
+                (Page::Gear, true, 3),
+                (Page::Defence, true, 3),
+                (Page::Plan, true, 3),
+            ] {
+                app.page = page;
+                app.profile.review = imported.then(Review::default);
+                app.actions.clear();
+                let status = app.loadout_tabs(&mut c);
+                assert_eq!(app.actions.len(), count);
+                let mut right = 20;
+                for (i, &((x, y, w, h), action)) in app.actions.iter().enumerate() {
+                    let (target, label) = tabs[i];
+                    assert_eq!(action, Act::Page(target));
+                    assert!(x >= right && w >= 80);
+                    assert!(c.fits(label, (x + 7, y + 1, w - 14, h - 2), 11, 5));
+                    right = x + w + 5;
+                }
+                assert!(right <= status.0 && status.0 + status.2 <= 468);
+                assert!(c.fits("No equipped items", status, 12, 2));
+            }
+        }
+    }
+
     #[test]
     fn expanded_slot_targets_and_navigation_are_unique() {
         let mut app = App::new(true);

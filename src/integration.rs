@@ -158,22 +158,13 @@ fn imported_snapshot_survives_navigation_edits_and_bad_reimports() {
     assert!(!app.profile.manual && !app.profile.armour_manual);
 }
 
-// Synthetic PoB2 calculations only. No clipboard, saved profile or game window.
-mod damage_navigation {
+// Synthetic PoB2 defences only. No clipboard, saved profile or game window.
+mod loadout_navigation {
     use super::*;
 
     const CALCULATED: &str = r#"
-        <PlayerStat stat="FullDPS" value="2600.5"/>
-        <PlayerStat stat="CombinedDPS" value="1000.5"/>
-        <PlayerStat stat="AverageHit" value="250.125"/>
-        <PlayerStat stat="TotalEHP" value="18250"/>
         <PlayerStat stat="PhysicalMaximumHitTaken" value="5184"/>
-        <PlayerStat stat="FireResistOverCap" value="8"/>
-        <FullDPSSkill stat="Arrow" value="1000.5"/>
-        <FullDPSSkill stat="Wave" value="800"/>
-        <FullDPSSkill stat="Blast" value="500"/>
-        <FullDPSSkill stat="Impact" value="200"/>
-        <FullDPSSkill stat="Pulse" value="100"/>"#;
+        <PlayerStat stat="FireResistOverCap" value="8"/>"#;
 
     fn export(life: i32, calculations: &str) -> String {
         format!(
@@ -202,12 +193,13 @@ mod damage_navigation {
     }
 
     #[test]
-    fn fresh_profile_hides_damage_and_legacy_build_offers_reimport() {
+    fn fresh_and_legacy_profiles_keep_equipment_and_defence_imports_available() {
         let mut app = example();
         app.profile = serde_json::from_str("{}").unwrap();
         for page in [Page::Gear, Page::Defence] {
             app.change(page);
-            assert!(!action(&mut app, Act::Page(Page::Damage)));
+            assert!(action(&mut app, Act::Page(Page::Gear)));
+            assert!(action(&mut app, Act::Page(Page::Defence)));
             assert!(action(&mut app, Act::Import));
         }
 
@@ -219,7 +211,7 @@ mod damage_navigation {
         app.profile = serde_json::from_value(legacy).unwrap();
         let original = app.profile.encoded().unwrap();
         app.change(Page::Gear);
-        for page in [Page::Damage, Page::Defence, Page::Damage, Page::Gear] {
+        for page in [Page::Plan, Page::Defence, Page::Plan, Page::Gear] {
             assert!(action(&mut app, Act::Page(page)));
             app.act(Act::Page(page));
             assert_eq!(app.page, page);
@@ -230,41 +222,30 @@ mod damage_navigation {
     }
 
     #[test]
-    fn damage_reimport_replaces_calculations_and_resets_the_breakdown() {
+    fn defence_reimport_replaces_hit_limits_and_resistance_overcap() {
         let mut app = example();
         app.import_result(Ok(export(2450, CALCULATED)));
-        app.act(Act::Page(Page::Damage));
+        app.act(Act::Page(Page::Defence));
         let first = saved(&app).clone();
-        assert_eq!(first.full_dps, Some(2600.5));
-        assert_eq!(first.average_hit, Some(250.125));
-        assert_eq!(first.skills.len(), 5);
         assert_eq!(first.max_hits[0], Some(5184.));
         assert_eq!(first.overcap[0], Some(8.));
-        assert!(action(&mut app, Act::Scroll(1)));
-        app.act(Act::Scroll(1));
-        assert_eq!(app.scroll, 1);
+        assert!(action(&mut app, Act::Import));
         app.import_result(Ok("bad export".into()));
         assert!(!app.note.is_empty());
         assert_eq!(saved(&app), &first);
-        assert_eq!(app.scroll, 1);
+        assert_eq!(app.profile.stats[0], 2450);
 
-        let next = r#"<PlayerStat stat="CombinedDPS" value="980.75"/>
-            <PlayerStat stat="ColdMaximumHitTaken" value="4002"/>
+        let next = r#"<PlayerStat stat="ColdMaximumHitTaken" value="4002"/>
             <PlayerStat stat="FireResistOverCap" value="0"/>"#;
         app.import_result(Ok(export(3100, next)));
-        assert_eq!(app.page, Page::Damage);
+        assert_eq!(app.page, Page::Defence);
         assert_eq!(app.scroll, 0);
         assert_eq!(app.profile.stats[0], 3100);
-        assert!(!action(&mut app, Act::Scroll(1)));
-        let second = pob::Snapshot {
-            combined_dps: Some(980.75),
-            max_hits: [None, None, Some(4002.), None, None],
-            overcap: [Some(0.), None, None, None],
-            ..Default::default()
-        };
-        assert_eq!(saved(&app), &second);
+        let second = saved(&app);
+        assert_eq!(second.max_hits, [None, None, Some(4002.), None, None]);
+        assert_eq!(second.overcap, [Some(0.), None, None, None]);
         let restored: Profile = serde_json::from_slice(&app.profile.encoded().unwrap()).unwrap();
-        assert_eq!(restored.review.unwrap().pob, second);
+        assert_eq!(&restored.review.unwrap().pob, second);
         app.import_result(Ok(snapshot(2400, "New Flight")));
         assert_eq!(saved(&app), &pob::Snapshot::default());
     }
@@ -294,7 +275,7 @@ mod damage_navigation {
         app.act(Act::ArmourAuto);
         assert_eq!((app.profile.stats[0], app.profile.stats[8]), (2800, 25));
         assert!(app.profile.manual && !app.profile.armour_manual);
-        app.act(Act::Page(Page::Damage));
+        app.act(Act::Page(Page::Gear));
         assert_eq!(saved(&app), &data);
         app.act(Act::Page(Page::Defence));
         edit(&mut app, 0, "2450");
@@ -311,9 +292,9 @@ mod damage_navigation {
 
     #[test]
     #[ignore = "Sends clicks only to a private hidden Win32 window"]
-    fn private_damage_tabs() {
+    fn private_loadout_tabs() {
         let mut app = example();
-        app.import_result(Ok(export(2450, CALCULATED)));
+        app.import_result(Ok(snapshot(2450, "First Flight")));
         let original = app.profile.encoded().unwrap();
         STATE.with_borrow_mut(|s| *s = Some(app));
         event(Event::Ready);
@@ -322,19 +303,17 @@ mod damage_navigation {
             app.show(Page::Gear, true, false);
             app.hwnd
         });
-        click_page(hwnd, Page::Gear, Page::Damage);
-        click_control(hwnd, Page::Damage, Act::Scroll(1));
-        STATE.with_borrow(|s| assert_eq!(s.as_ref().unwrap().scroll, 1));
-        click_page(hwnd, Page::Damage, Page::Defence);
+        click_page(hwnd, Page::Gear, Page::Plan);
+        click_page(hwnd, Page::Plan, Page::Defence);
         click_control(hwnd, Page::Defence, Act::CI);
-        click_page(hwnd, Page::Defence, Page::Damage);
+        click_page(hwnd, Page::Defence, Page::Plan);
         STATE.with_borrow(|s| {
             let app = s.as_ref().unwrap();
             assert_eq!(app.scroll, 0);
             assert!(app.profile.manual);
-            assert_eq!(saved(app).full_dps, Some(2600.5));
+            assert_eq!(app.profile.review.as_ref().unwrap().gear[0].name, "First Flight");
         });
-        click_page(hwnd, Page::Damage, Page::Gear);
+        click_page(hwnd, Page::Plan, Page::Gear);
         click_page(hwnd, Page::Gear, Page::Defence);
         click_control(hwnd, Page::Defence, Act::CI);
         STATE.with_borrow(|s| assert_eq!(s.as_ref().unwrap().profile.encoded().unwrap(), original));

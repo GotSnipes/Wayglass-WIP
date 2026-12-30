@@ -59,33 +59,43 @@ mod navigation_history {
     }
 
     #[test]
-    fn saved_damage_tab_returns_to_equipment_and_preserves_the_import() {
+    fn bow_comparison_survives_plan_equipment_and_defence_navigation() {
         let mut a = example();
         a.visible = true;
-        a.import(
-            r#"<PathOfBuilding2>
-              <Build className="Ranger" level="84">
-                <PlayerStat stat="CombinedDPS" value="23140"/>
-              </Build>
-              <Tree><Spec treeVersion="1_0" nodes="36478"/></Tree>
-            </PathOfBuilding2>"#,
-        )
-        .unwrap();
-        a.act(Act::Page(Page::Gear));
-        a.render(&mut Canvas::new(488, 658, 1.).unwrap());
-        let (x, y, w, h) = a
-            .actions
-            .iter()
-            .find(|(_, act)| *act == Act::Page(Page::Damage))
-            .expect("saved build damage tab")
-            .0;
-        assert!(a.pressed((x + w / 2, y + h / 2)));
-        assert_eq!(a.page, Page::Damage);
+        a.import(&snapshot(2400, "First Flight")).unwrap();
+        let original = a.profile.encoded().unwrap();
+        a.check_item(SWORD);
+        a.page = Page::Check;
+        a.paint = Canvas::new(488, 658, 1.);
+        a.draw();
+        for (action, destination) in [
+            (Act::Page(Page::Swap), Page::Swap),
+            (Act::PlanSlot, Page::Plan),
+            (Act::Page(Page::Gear), Page::Gear),
+            (Act::Page(Page::Defence), Page::Defence),
+        ] {
+            let (x, y, w, h) = a
+                .actions
+                .iter()
+                .find(|(_, act)| *act == action)
+                .unwrap_or_else(|| panic!("Missing {action:?} on {:?}", a.page))
+                .0;
+            assert!(a.pressed((x + w / 2, y + h / 2)));
+            assert_eq!(a.page, destination);
+        }
         previous(&mut a, Page::Gear);
-        assert_eq!(
-            a.profile.review.as_ref().unwrap().pob.combined_dps,
-            Some(23140.)
-        );
+        previous(&mut a, Page::Plan);
+        assert!(a.actions.iter().any(|(_, act)| *act == Act::RemovePlan(0)));
+        previous(&mut a, Page::Swap);
+        let row = &a.comparisons.as_ref().unwrap()[a.swap_slot];
+        assert_eq!(row.slot, "Weapon 1");
+        assert_eq!(row.category, "weapon.bow");
+        assert_eq!(row.equipped, "First Flight");
+        assert!(!row.preview_only);
+        assert!(a.actions.iter().any(|(_, act)| *act == Act::WeaponRef));
+        previous(&mut a, Page::Check);
+        assert_eq!(a.inspect_text, SWORD);
+        assert_eq!(a.profile.encoded().unwrap(), original);
     }
 
     #[test]

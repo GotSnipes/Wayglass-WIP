@@ -603,7 +603,7 @@ impl App {
             && self.hud.tree == tree
             && matches!(
                 self.page,
-                Page::Inspect | Page::Gear | Page::Damage | Page::Defence | Page::Tree
+                Page::Inspect | Page::Gear | Page::Defence | Page::Tree
             );
         if same && !tree {
             if self.page == Page::Inspect && self.hud.aligning {
@@ -759,7 +759,7 @@ impl App {
         if !self.attached
             || !matches!(
                 self.page,
-                Page::Inspect | Page::Tree | Page::Gear | Page::Damage | Page::Defence
+                Page::Inspect | Page::Tree | Page::Gear | Page::Defence
             )
         {
             return false;

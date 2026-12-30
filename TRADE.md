@@ -6,7 +6,7 @@ The search URL contains your league and filters and can appear in browser histor
 
 ## Live Listings
 
-Only the optional [Live Listings edition](GUIDE.md#choose-an-edition) makes these requests. Click **Live prices** on an eligible item to send the league and selected trade filters to the trade website. No login cookies or credentials are sent. The website can see the requesting IP address. Wayglass 2.0.14 keeps no request history or diagnostic file. A failed search shows a short error in the overlay. Closing the overlay drops pending results and stops the follow-up fetch if the search is still waiting for a reply.
+Only the optional [Live Listings edition](GUIDE.md#choose-an-edition) makes these requests. Click **Live prices** on an eligible item to send the league and selected trade filters to the trade website. No login cookies or credentials are sent. The website can see the requesting IP address. Wayglass 2.0.15 keeps no request history or diagnostic file. A failed search shows a short error in the overlay. Closing the overlay drops pending results and stops the follow-up fetch if the search is still waiting for a reply.
 
 **Live Listings** keeps selected roll thresholds in the search. Within the first ten offers, Wayglass checks exclusions for mirrored, sanctified, corrupted and unique items when those exclusions apply. Seller grouping also runs on that sample. A small sample can miss eligible offers further down the list. The number beside the median counts only the sampled prices used in it.
 

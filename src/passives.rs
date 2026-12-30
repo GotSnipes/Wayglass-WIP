@@ -791,6 +791,37 @@ fn player_stats<'a>(build: Node<'a, '_>) -> HashMap<&'a str, i32> {
         let Some(key) = n.attribute("stat") else {
             continue;
         };
+        // Keep only inputs to defence, attribute and skill compatibility checks.
+        // The separate PoB snapshot reads EHP, max hits and spare resistances.
+        if !matches!(
+            key,
+            "Life"
+                | "LifeUnreserved"
+                | "EnergyShield"
+                | "EnergyShieldRecoveryCap"
+                | "Armour"
+                | "FireResist"
+                | "ColdResist"
+                | "LightningResist"
+                | "ChaosResist"
+                | "BasePhysicalDamageReduction"
+                | "BasePhysicalDamageReductionWhenHit"
+                | "ArmourAppliesToElementalDamageTaken"
+                | "ArmourAppliesToFireDamageTaken"
+                | "ArmourAppliesToColdDamageTaken"
+                | "ArmourAppliesToLightningDamageTaken"
+                | "ArmourAppliesToChaosDamageTaken"
+                | "Spirit"
+                | "SpiritUnreserved"
+                | "Str"
+                | "Dex"
+                | "Int"
+                | "ReqStr"
+                | "ReqDex"
+                | "ReqInt"
+        ) {
+            continue;
+        }
         let parsed = n
             .attribute("value")
             .and_then(|s| s.trim().parse::<f64>().ok())
@@ -2234,6 +2265,30 @@ Increases and Reductions to Spell Damage also apply to Attacks
     }
 
     #[test]
+    fn review_stats_skip_character_damage_and_unknown_fields() {
+        let doc = Document::parse(
+            r#"<Build>
+              <PlayerStat stat="CombinedDPS" value="1234"/>
+              <PlayerStat stat="AverageHit" value="200"/>
+              <PlayerStat stat="UnknownStat" value="1"/>
+              <PlayerStat stat="Spirit" value="100"/>
+              <PlayerStat stat="ReqStr" value="101.5"/>
+              <PlayerStat stat="ArmourAppliesToLightningDamageTaken" value="20"/>
+            </Build>"#,
+        )
+        .unwrap();
+        let stats = player_stats(doc.root_element());
+        assert_eq!(
+            stats,
+            HashMap::from([
+                ("Spirit", 100),
+                ("ReqStr", 102),
+                ("ArmourAppliesToLightningDamageTaken", 20),
+            ])
+        );
+    }
+
+    #[test]
     fn conflicting_available_pools_cannot_fall_back_to_full_pools() {
         for key in ["LifeUnreserved", "EnergyShieldRecoveryCap"] {
             for values in [
@@ -2241,11 +2296,11 @@ Increases and Reductions to Spell Damage also apply to Attacks
                 format!(r#"value="1"/><PlayerStat stat="{key}" value="1.9""#),
             ] {
                 let xml = SAMPLE.replace("</Build>", &format!(
-                    r#"<PlayerStat stat="{key}" {values}/><PlayerStat stat="CombinedDPS" value="1234"/></Build>"#
+                    r#"<PlayerStat stat="{key}" {values}/><PlayerStat stat="TotalEHP" value="1234"/></Build>"#
                 ));
                 let report = import(&xml).unwrap();
                 assert!(report.defence.is_none(), "{key} {values}");
-                assert_eq!(report.pob.combined_dps, Some(1234.));
+                assert_eq!(report.pob.ehp, Some(1234.));
             }
         }
         let xml = SAMPLE.replace(
