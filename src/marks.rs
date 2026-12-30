@@ -549,6 +549,7 @@ impl Hud {
     }
 }
 impl App {
+    #[cfg(test)]
     pub(super) fn preview_marks(&mut self, path: &Path) {
         self.hud.rect = (0, 0, 1920, 1080);
         self.hud.prepare(&self.profile);
@@ -931,7 +932,11 @@ impl App {
             }
             c.text(node, (43, 74, 238, 31), 17, FG, 5);
             c.text(
-                "Hover the centre and press Ctrl+Alt+G.",
+                if host::display_chord("Ctrl+Alt+G") == "Unavailable" {
+                    "Inventory shortcut unavailable."
+                } else {
+                    "Hover the centre and press Ctrl+Alt+G."
+                },
                 (14, 108, 296, 23),
                 13,
                 GOLD,
@@ -1135,7 +1140,11 @@ impl App {
                     Act::Rescan,
                 );
             } else {
-                self.btn(c, (212, 148, 99, 31), "Align", false, Act::Align);
+                if host::display_chord("Ctrl+Alt+G") == "Unavailable" {
+                    c.text("Unavailable", (212, 148, 99, 31), 12, DUST, 5);
+                } else {
+                    self.btn(c, (212, 148, 99, 31), "Align", false, Act::Align);
+                }
             }
             if tree {
                 if self.hud.map.is_none()

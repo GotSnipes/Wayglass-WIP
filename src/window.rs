@@ -101,10 +101,6 @@ impl App {
                     std::ptr::from_ref(&value).cast(),
                     size_of_val(&value) as u32,
                 );
-                #[cfg(test)]
-                if self.test {
-                    eprintln!("Overlay frame set {attribute}: result={_hr}");
-                }
             }
         }
     }
@@ -145,7 +141,7 @@ impl App {
         self.release();
         self.scroll = 0;
         self.detail = None;
-        self.held = [key(VK_F6), key(VK_F7), key(VK_ESCAPE)];
+        self.held = [true; 3];
         self.entered = false;
         self.last_front_check = Instant::now();
         self.paused = false;
@@ -206,6 +202,10 @@ impl App {
         self.paint = Canvas::new(wid, hei, self.scale);
         self.visible = true;
         self.sync_waystone_keys();
+        if !self.test {
+            let inside = (x..x + wid).contains(&p.x) && (y..y + hei).contains(&p.y);
+            self.escape_edge(unsafe { GetForegroundWindow() }, inside, key);
+        }
         self.draw();
         unsafe {
             let mut style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
@@ -348,7 +348,8 @@ impl App {
                 self.entered = false;
             }
             if !self.test && !self.hwnd.is_null() {
-                self.held = [key(VK_F6), key(VK_F7), key(VK_ESCAPE)];
+                // The first eligible sample after a focus gap is a baseline.
+                self.held = [true; 3];
                 if self.hud.rect.2 != 0 {
                     self.hud.resume_keys();
                 }
@@ -429,12 +430,61 @@ impl App {
             && self.last.is_some()
             && matches!(self.page, Page::Card | Page::Stone)
     }
-    pub(super) fn sync_waystone_keys(&self) -> [bool; 2] {
+    fn waystone_registration(&self) -> [bool; 2] {
         if self.test {
             [false; 2]
         } else {
             host::waystone_keys(self.accepts_waystone_key())
         }
+    }
+    pub(super) fn sync_waystone_keys(&mut self) {
+        // A page change may occur between ticks. Seed the fallback keys
+        // without acting on a press that started on the previous page.
+        self.held[..2].fill(true);
+        if !self.test {
+            let registered = self.waystone_registration();
+            self.waystone_edges(unsafe { GetForegroundWindow() }, registered, key);
+        }
+    }
+    fn waystone_edges(
+        &mut self,
+        fg: HWND,
+        registered: [bool; 2],
+        mut read: impl FnMut(u16) -> bool,
+    ) -> [bool; 2] {
+        let eligible = self.accepts_waystone_key() && !fg.is_null() && fg == self.origin;
+        [0, 1].map(|i| {
+            if !eligible || registered[i] {
+                // Registered keys are delivered via WM_HOTKEY. When polling
+                // resumes, require release before accepting a fresh press.
+                self.held[i] = true;
+                return false;
+            }
+            let down = read([VK_F6, VK_F7][i]);
+            let edge = down && !self.held[i];
+            self.held[i] = down;
+            edge
+        })
+    }
+    fn escape_edge(&mut self, fg: HWND, inside: bool, read: impl FnOnce(u16) -> bool) -> bool {
+        let eligible = self.visible
+            && !self.paused
+            && !self.lost_focus
+            && !fg.is_null()
+            && (fg == self.hwnd
+                || if self.attached {
+                    fg == self.origin
+                } else {
+                    inside
+                });
+        if !eligible {
+            self.held[2] = true;
+            return false;
+        }
+        let down = read(VK_ESCAPE);
+        let edge = down && !self.held[2];
+        self.held[2] = down;
+        edge
     }
     pub(super) fn waystone_key(&mut self, index: usize) {
         if !self.accepts_waystone_key() || index > 1 {
@@ -455,6 +505,12 @@ impl App {
             return;
         }
         let fg = unsafe { GetForegroundWindow() };
+        // A pending tree scan can consume this tick. Escape must still
+        // dismiss the current layer before any sample is taken.
+        if self.attached && self.escape_edge(fg, false, key) {
+            self.escape_panel();
+            return;
+        }
         if self.rescan_tick(fg) {
             return;
         }
@@ -495,19 +551,15 @@ impl App {
             return;
         }
         let refresh = hud_refresh || reprice;
-        let keys = [key(VK_F6), key(VK_F7), key(VK_ESCAPE)];
-        let down = [0, 1, 2].map(|i| keys[i] && !self.held[i]);
-        self.held = keys;
-        if down[2] && (self.attached || inside || fg == self.hwnd) {
+        if !self.attached && self.escape_edge(fg, inside, key) {
             self.escape_panel();
             return;
         }
         let card = self.page == Page::Card;
-        let registered = self.sync_waystone_keys();
-        if self.accepts_waystone_key() && fg == self.origin && !waystone_modifier() {
-            // Poll only when registration failed. Consuming both paths
-            // would immediately close the panel after a single tap.
-            if let Some(i) = (0..2).find(|&i| down[i] && !registered[i]) {
+        let registered = self.waystone_registration();
+        let down = self.waystone_edges(fg, registered, key);
+        if let Some(i) = down.iter().position(|&pressed| pressed) {
+            if !waystone_modifier() {
                 self.waystone_key(i);
                 return;
             }
@@ -608,17 +660,31 @@ impl App {
         }
     }
     pub(crate) fn pressed(&mut self, p: (i32, i32)) -> bool {
+        // A map transition can resize and reposition the panel under this
+        // click. Remember where it landed on the desktop before dispatch.
+        let mut origin = POINT::default();
+        let screen =
+            if !self.hwnd.is_null() && unsafe { ClientToScreen(self.hwnd, &mut origin) } != 0 {
+                (
+                    origin.x + (f64::from(p.0) * self.scale).round() as i32,
+                    origin.y + (f64::from(p.1) * self.scale).round() as i32,
+                )
+            } else {
+                p
+            };
+        self.pressed_at(p, screen)
+    }
+    fn pressed_at(&mut self, p: (i32, i32), screen: (i32, i32)) -> bool {
         let initial_page = self.page;
         let now = Instant::now();
-        if matches!(self.page, Page::Check | Page::Swap | Page::Inspect)
-            && self.transition_press.take().is_some_and(|(at, t)| {
-                now.saturating_duration_since(t) < Duration::from_millis(350)
-                    && p.0.abs_diff(at.0) <= 5
-                    && p.1.abs_diff(at.1) <= 5
-            })
-        {
-            // A second press can hit Clear under Plan +, a slot under
-            // Compare, or Defaults under the return-to-prices button.
+        let tolerance = (self.scale * 5.).round().max(5.) as u32;
+        if self.transition_press.take().is_some_and(|(at, t)| {
+            now.saturating_duration_since(t) < Duration::from_millis(350)
+                && screen.0.abs_diff(at.0) <= tolerance
+                && screen.1.abs_diff(at.1) <= tolerance
+        }) {
+            // Consume one repeat before the new page can act on it, including
+            // map picks, clipboard access and trade links.
             return false;
         }
         self.hover = p;
@@ -697,26 +763,49 @@ impl App {
             _ => self.act(a),
         }
         if self.visible {
-            if (self.page == Page::Swap && initial_page == Page::Check)
-                || (a == Act::WeaponRef && self.using_reference())
-                || (self.page == Page::Check && a == Act::ReturnPrice)
-                || (self.page == Page::Inspect
-                    && matches!(
-                        a,
-                        Act::Path(
-                            marks::PathCmd::Include
-                                | marks::PathCmd::Owned
-                                | marks::PathCmd::Plan
-                                | marks::PathCmd::Pick
-                        )
-                    ))
-            {
-                self.transition_press = Some((p, now));
-            }
             if self.page != initial_page {
                 self.hot = Act::Noop;
             }
-            self.draw()
+            self.draw();
+            // Undo may repeat while it still removes a leg. Removing the
+            // start replaces its button with Back, Map or Rescan.
+            let undo_changed = a == Act::Path(marks::PathCmd::Undo) && self.target(p) != a;
+            // Back can repeat through history while the same button remains.
+            // Some views replace controls without changing the outer page:
+            // e.g. Clear prices uncovers a lookup, Remove shifts the next row.
+            let page_changed = self.page != initial_page
+                && !(a == Act::Previous && self.target(p) == Act::Previous);
+            if page_changed
+                || matches!(
+                    a,
+                    Act::WeaponRef
+                        | Act::ExchangeMode(_)
+                        | Act::ClearPrices
+                        | Act::RemovePlan(_)
+                        | Act::ClearPlan
+                )
+                || (self.page == Page::Inspect
+                    && (undo_changed
+                        || matches!(
+                            a,
+                            Act::Align
+                                | Act::ConfirmTree
+                                | Act::TreeMap
+                                | Act::Import
+                                | Act::Path(
+                                    marks::PathCmd::Back
+                                        | marks::PathCmd::Open
+                                        | marks::PathCmd::Include
+                                        | marks::PathCmd::Owned
+                                        | marks::PathCmd::Plan
+                                        | marks::PathCmd::Reset
+                                        | marks::PathCmd::Marks
+                                        | marks::PathCmd::Pick
+                                )
+                        )))
+            {
+                self.transition_press = Some((screen, now));
+            }
         }
         self.visible && !matches!(a, Act::Noop | Act::Drag | Act::Scale)
     }
@@ -920,10 +1009,10 @@ unsafe extern "system" fn procedure(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> 
             return DefWindowProcW(h, msg, w, l);
         }
         WM_KEYDOWN | WM_SYSKEYDOWN
-            if key(VK_CONTROL)
-                && key(VK_MENU)
-                && (w == VK_T as usize || w == VK_F8 as usize)
-                && GetForegroundWindow() == h =>
+            if (w == VK_T as usize || w == VK_F8 as usize)
+                && GetForegroundWindow() == h
+                && key(VK_CONTROL)
+                && key(VK_MENU) =>
         {
             let accepted = STATE.with(|v| {
                 let Ok(mut state) = v.try_borrow_mut() else {
@@ -1091,6 +1180,7 @@ unsafe extern "system" fn procedure(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> 
                         if (w == VK_F6 as usize || w == VK_F7 as usize)
                             && (l & (1 << 30)) == 0
                             && GetForegroundWindow() == h
+                            && a.accepts_waystone_key()
                             && !waystone_modifier() =>
                     {
                         a.waystone_key(usize::from(w == VK_F7 as usize));
@@ -1114,6 +1204,267 @@ unsafe extern "system" fn procedure(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn waystone_polling_only_reads_unbound_keys_on_the_focused_game_panel() {
+        let mut a = App::new(true);
+        a.origin = HWND_MESSAGE;
+        a.last = Some(stone::Stone::default());
+        a.attached = true;
+        a.visible = true;
+        let no_read = |_| panic!("unexpected global key read");
+        for page in [Page::Check, Page::Inspect, Page::Regex, Page::Setup] {
+            a.page = page;
+            assert_eq!(
+                a.waystone_edges(HWND_MESSAGE, [false; 2], no_read),
+                [false; 2]
+            );
+        }
+        a.page = Page::Card;
+        for fg in [null_mut(), HWND_BOTTOM] {
+            assert_eq!(a.waystone_edges(fg, [false; 2], no_read), [false; 2]);
+        }
+        a.preview = true;
+        assert_eq!(
+            a.waystone_edges(HWND_MESSAGE, [false; 2], no_read),
+            [false; 2]
+        );
+        a.preview = false;
+        assert_eq!(
+            a.waystone_edges(HWND_MESSAGE, [true; 2], no_read),
+            [false; 2]
+        );
+        for index in 0..2 {
+            let registered = [index != 0, index != 1];
+            let mut sample = |pressed| {
+                a.waystone_edges(HWND_MESSAGE, registered, |v| {
+                    assert_eq!(v, [VK_F6, VK_F7][index]);
+                    pressed
+                })
+            };
+            assert_eq!(sample(true), [false; 2]);
+            assert_eq!(sample(false), [false; 2]);
+            assert_eq!(sample(true), [index == 0, index == 1]);
+            assert_eq!(sample(true), [false; 2]);
+        }
+    }
+    #[test]
+    fn waystone_fallback_needs_a_new_press_after_page_or_focus_changes() {
+        let mut a = App::new(true);
+        a.origin = HWND_MESSAGE;
+        a.last = Some(stone::Stone::default());
+        a.attached = true;
+        a.visible = true;
+        a.page = Page::Card;
+        let sample =
+            |app: &mut App, down: bool| app.waystone_edges(HWND_MESSAGE, [false; 2], |_| down);
+        assert_eq!(sample(&mut a, false), [false; 2]);
+        assert_eq!(sample(&mut a, true), [true; 2]);
+        a.page = Page::Stone;
+        a.sync_waystone_keys();
+        assert_eq!(sample(&mut a, true), [false; 2]);
+        assert_eq!(sample(&mut a, false), [false; 2]);
+        a.page = Page::Regex;
+        a.sync_waystone_keys();
+        a.page = Page::Stone;
+        a.sync_waystone_keys();
+        assert_eq!(sample(&mut a, true), [false; 2]);
+        assert_eq!(sample(&mut a, false), [false; 2]);
+        assert_eq!(
+            a.waystone_edges(HWND_BOTTOM, [false; 2], |_| panic!()),
+            [false; 2]
+        );
+        assert_eq!(sample(&mut a, true), [false; 2]);
+        assert_eq!(sample(&mut a, false), [false; 2]);
+        assert_eq!(sample(&mut a, true), [true; 2]);
+    }
+    #[test]
+    fn escape_polling_respects_detached_hover_and_attached_rescan_focus() {
+        let mut a = App::new(true);
+        a.visible = true;
+        a.origin = HWND_MESSAGE;
+        let no_read = |_| panic!("unexpected global Escape read");
+        assert!(!a.escape_edge(HWND_BOTTOM, false, no_read));
+        assert!(!a.escape_edge(HWND_BOTTOM, true, |_| true));
+        assert!(!a.escape_edge(HWND_BOTTOM, true, |_| false));
+        assert!(a.escape_edge(HWND_BOTTOM, true, |_| true));
+        a.attached = true;
+        a.page = Page::Inspect;
+        a.hud.tree = true;
+        a.request_tree_scan();
+        assert!(!a.escape_edge(HWND_BOTTOM, true, no_read));
+        assert!(!a.escape_edge(null_mut(), true, no_read));
+        assert!(!a.escape_edge(HWND_MESSAGE, false, |_| true));
+        assert!(!a.escape_edge(HWND_MESSAGE, false, |_| false));
+        assert!(a.escape_edge(HWND_MESSAGE, false, |_| true));
+        assert!(!a.escape_edge(HWND_MESSAGE, false, |_| true));
+    }
+    #[test]
+    fn page_switch_does_not_copy_clear_or_open_trade_on_the_second_press() {
+        for (from, to, point, exposed) in [
+            (Page::Stone, Page::Regex, (180, 590), Act::Copy),
+            (Page::Stone, Page::Regex, (90, 590), Act::Clear),
+            (Page::Setup, Page::Stone, (70, 535), Act::Trade(0)),
+        ] {
+            let mut a = App::new(true);
+            a.visible = true;
+            a.page = from;
+            a.last = Some(stone::Stone::default());
+            a.mins[0] = 30;
+            a.paint = Canvas::new(488, 658, 1.);
+            a.draw();
+            assert_eq!(a.target(point), Act::Page(to));
+            assert!(a.pressed(point));
+            assert_eq!(a.page, to);
+            assert_eq!(a.target(point), exposed);
+            // Keep a failing regression safe: never dispatch a clipboard write.
+            if exposed == Act::Copy {
+                a.actions.retain(|(_, action)| *action != Act::Copy);
+                a.actions.push(((167, 573, 303, 36), Act::Clear));
+            }
+            a.transition_press.as_mut().unwrap().1 = Instant::now();
+            assert!(!a.pressed(point));
+            assert_eq!(a.mins[0], 30);
+            assert!(a.transition_press.is_none());
+        }
+    }
+    #[test]
+    fn page_guard_allows_movement_repeated_back_and_later_clicks() {
+        let mut a = App::new(true);
+        a.visible = true;
+        a.paint = Canvas::new(488, 658, 1.);
+        a.draw();
+        assert!(a.pressed((70, 535)));
+        assert!(a.pressed((90, 590)));
+        assert_eq!(a.page, Page::Regex);
+        for expected in [Page::Stone, Page::Setup] {
+            assert_eq!(a.target((377, 28)), Act::Previous);
+            assert!(a.pressed((377, 28)));
+            assert_eq!(a.page, expected);
+        }
+        assert!(a.pressed((70, 535)));
+        assert!(a.pressed((90, 590)));
+        a.mins[0] = 30;
+        a.transition_press.as_mut().unwrap().1 = Instant::now() - Duration::from_secs(1);
+        assert!(a.pressed((90, 590)));
+        assert_eq!(a.mins[0], 0);
+    }
+    #[test]
+    fn changing_price_controls_does_not_request_an_hourly_lookup() {
+        let mut a = App::new(true);
+        a.visible = true;
+        a.paint = Canvas::new(488, 658, 1.);
+        a.check_item("Item Class: Socketable Items\nRarity: Currency\nGreater Body Rune\n--------\nStack Size: 4/20");
+        a.page = Page::Check;
+        assert!(a.replace_prices(offers::parse("2/4 chaos")).is_empty());
+        a.draw();
+        for (point, first) in [
+            ((180, 420), Act::ClearPrices),
+            ((307, 590), Act::ExchangeMode(false)),
+        ] {
+            assert_eq!(a.target(point), first);
+            assert!(a.pressed(point));
+            assert_eq!(a.target(point), Act::Hourly);
+            a.transition_press.as_mut().unwrap().1 = Instant::now();
+            assert!(!a.pressed(point));
+            if a.page == Page::Check {
+                a.act(Act::Page(Page::Value));
+                a.draw();
+                assert!(a.exchange_open());
+            }
+        }
+    }
+    #[test]
+    fn plan_swap_does_not_clear_the_plan_and_remove_only_affects_one_row() {
+        let mut a = App::new(true);
+        a.visible = true;
+        a.paint = Canvas::new(488, 658, 1.);
+        a.profile.review = Some(passives::Review {
+            gear: ["Ring 1", "Ring 2"]
+                .map(|slot| passives::Gear {
+                    slot: slot.into(),
+                    name: "Ash Loop".into(),
+                    base: "Ruby Ring".into(),
+                    lines: vec!["+20% to Fire Resistance".into()],
+                    ..Default::default()
+                })
+                .into(),
+            ..Default::default()
+        });
+        let add = (410, 590);
+        for (index, name) in ["Winter Coil", "Storm Coil"].into_iter().enumerate() {
+            a.check_item(&format!(
+                "Item Class: Rings\nRarity: Rare\n{name}\nGold Ring\n--------\nItem Level: 82\n--------\n+25% to Cold Resistance"
+            ));
+            a.act(Act::Page(Page::Swap));
+            a.act(Act::SwapSlot(index));
+            a.draw();
+            assert_eq!(a.target(add), Act::PlanSlot);
+            assert!(a.pressed(add));
+            assert_eq!(a.target(add), Act::ClearPlan);
+            a.transition_press.as_mut().unwrap().1 = Instant::now();
+            assert!(!a.pressed(add));
+        }
+        let remove = (420, 306);
+        assert_eq!(a.target((420, 348)), Act::RemovePlan(1));
+        assert!(a.pressed(remove));
+        assert_eq!(a.target(remove), Act::RemovePlan(0));
+        a.transition_press.as_mut().unwrap().1 = Instant::now();
+        assert!(!a.pressed(remove));
+        assert_eq!(a.target(remove), Act::RemovePlan(0));
+    }
+    #[test]
+    fn compact_transitions_block_a_second_press_even_after_a_map_resize() {
+        for action in [
+            Act::Path(marks::PathCmd::Reset),
+            Act::Path(marks::PathCmd::Marks),
+            Act::Align,
+            Act::ConfirmTree,
+            Act::TreeMap,
+        ] {
+            let mut a = App::new(true);
+            a.visible = true;
+            a.page = Page::Inspect;
+            a.hud.tree = action != Act::Align;
+            a.hud.aligning = action == Act::Align;
+            a.hud.confirm = action == Act::ConfirmTree;
+            a.actions.push(((12, 181, 68, 31), action));
+            assert!(a.pressed_at((35, 197), (-453, 712)));
+            a.actions = vec![((110, 254, 60, 30), Act::Pin)];
+            let locked = a.locked;
+            a.transition_press.as_mut().unwrap().1 = Instant::now();
+            assert!(!a.pressed_at((134, 269), (-451, 713)));
+            assert_eq!(a.locked, locked);
+            assert!(a.pressed_at((134, 269), (-451, 713)));
+            assert_ne!(a.locked, locked);
+        }
+    }
+    #[test]
+    fn compact_undo_repeats_until_the_start_disappears() {
+        use marks::PathCmd as Cmd;
+        let mut a = App::new(true);
+        a.profile.review = Some(passives::Review {
+            tree: "1_0".into(),
+            active_nodes: vec![(703, "North".into()), (327, "South".into())],
+            ..Default::default()
+        });
+        a.visible = true;
+        a.page = Page::Inspect;
+        a.hud.tree = true;
+        a.paint = Canvas::new(324, 225, 1.);
+        for cmd in [Cmd::Open, Cmd::Plan, Cmd::Select(1207), Cmd::Select(6544)] {
+            a.act(Act::Path(cmd));
+        }
+        a.draw();
+        let point = (127, 195);
+        assert_eq!(a.target(point), Act::Path(Cmd::Undo));
+        assert!(a.pressed(point));
+        assert_eq!(a.target(point), Act::Path(Cmd::Undo));
+        assert!(a.transition_press.is_none());
+        assert!(a.pressed(point));
+        assert_eq!(a.target(point), Act::Rescan);
+        a.transition_press.as_mut().unwrap().1 = Instant::now();
+        assert!(!a.pressed(point));
+    }
     #[test]
     #[ignore = "Private hidden Win32 price controls, stationary pointer and focus transitions"]
     fn private_stationary_price_click() {
@@ -1142,7 +1493,6 @@ Sacrificial Regalia
                     size_of::<u32>() as u32,
                 )
             };
-            eprintln!("Overlay frame attribute {attribute}: result={result}, value={value}");
             if result >= 0 {
                 assert_eq!(value, DWMWCP_DONOTROUND as u32);
             }

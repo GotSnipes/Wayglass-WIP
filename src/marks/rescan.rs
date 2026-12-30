@@ -74,7 +74,7 @@ fn mouse_released(left: i16, middle: i16, right: i16) -> bool {
     left >= 0 && middle >= 0 && right >= 0
 }
 impl App {
-    pub(super) fn request_tree_scan(&mut self) {
+    pub(crate) fn request_tree_scan(&mut self) {
         self.end_pick();
         self.note.clear();
         self.hud.scan.begin(Instant::now());
@@ -91,6 +91,17 @@ impl App {
             && self.page == Page::Inspect
             && (fg.is_null() || fg == self.hwnd || fg == self.origin);
         let ready = fg == self.origin && host::game_active();
+        if eligible && ready {
+            let plain = self.editor.is_none()
+                && unsafe {
+                    GetAsyncKeyState(i32::from(VK_CONTROL)) >= 0
+                        && GetAsyncKeyState(i32::from(VK_MENU)) >= 0
+                };
+            if self.hud.close_edge(self.hud.close_down(), plain) {
+                self.hide();
+                return true;
+            }
+        }
         let released = unsafe {
             mouse_released(
                 GetAsyncKeyState(i32::from(VK_LBUTTON)),

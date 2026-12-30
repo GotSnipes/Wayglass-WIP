@@ -16,7 +16,7 @@ $TargetDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPS
 if ($ToolRoot) { $ToolRoot = (Resolve-Path -LiteralPath $ToolRoot).ProviderPath }
 $saved = @{}
 foreach ($key in 'PATH','RUSTUP_HOME','CARGO_HOME','RUSTUP_AUTO_INSTALL','RUSTFLAGS','RUSTC',
-                  'CARGO_ENCODED_RUSTFLAGS','CARGO_NET_OFFLINE','APPDATA','LOCALAPPDATA') {
+                  'CARGO_ENCODED_RUSTFLAGS','CARGO_NET_OFFLINE','APPDATA','LOCALAPPDATA','WAYGLASS_DOC_PREVIEWS') {
     $saved[$key] = [Environment]::GetEnvironmentVariable($key)
 }
 
@@ -83,8 +83,9 @@ try {
         $dir = Join-Path ([IO.Path]::GetTempPath()) ("Wayglass-preview-" + [guid]::NewGuid())
         $null = New-Item -Path $dir -ItemType Directory
         $env:APPDATA = $env:LOCALAPPDATA = $dir
-        $process = Start-Process -FilePath $exe -ArgumentList @('--render', ('"' + $dir + '"')) -WindowStyle Hidden -Wait -PassThru
-        if ($process.ExitCode) { throw "Preview failed with exit code $($process.ExitCode)" }
+        $env:WAYGLASS_DOC_PREVIEWS = $dir
+        & $cargo test @opts -- --ignored --exact view::render_documentation_panels
+        if ($LASTEXITCODE) { throw 'Documentation preview failed.' }
         $pages = @('Card','Check','Stone','Regex','Gear','Damage','Defence','Tree','Setup','Inspect','Swap','Value',
                    'Plan','Abyss','Corruption','Offers','Well','Import','TreeDetection')
         foreach ($page in $pages) {

@@ -327,3 +327,28 @@ fn reset_clears_selected_notable_and_returns_to_hover() {
     d.plan_cmd(&r, Cmd::Back).unwrap();
     assert_eq!(d.mode, Mode::Hover);
 }
+
+#[test]
+fn full_plan_reopens_for_undo_when_include_hits_the_limit() {
+    let r = build("1_0", &[6544]);
+    let mut d = planner(&r);
+    d.plan_cmd(&r, Cmd::Select(1207)).unwrap();
+    for _ in 0..32 {
+        d.plan_cmd(&r, Cmd::Select(38323)).unwrap();
+        d.plan_cmd(&r, Cmd::Select(1207)).unwrap();
+    }
+    d.plan_cmd(&r, Cmd::Shift(-1)).unwrap();
+    d.plan_cmd(&r, Cmd::Back).unwrap();
+    let route = routes::find(&r, 12412).unwrap();
+    d.selected = Some((12412, Ok(route)));
+    assert!(d.plan_cmd(&r, Cmd::Include).is_err());
+    assert_eq!(d.mode, Mode::Plan);
+    assert_eq!(
+        (d.plan.index, d.plan.legs.len(), d.plan.tail()),
+        (62, 64, Some(1207))
+    );
+    d.plan_cmd(&r, Cmd::Undo).unwrap();
+    assert_eq!(d.plan.legs.len(), 63);
+    d.plan_cmd(&r, Cmd::Include).unwrap();
+    assert_eq!(d.plan.tail(), Some(12412));
+}

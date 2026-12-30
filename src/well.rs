@@ -123,6 +123,9 @@ fn held(k: u16) -> bool {
 }
 impl App {
     pub(super) fn scan_well(&mut self) {
+        // A repeat shortcut invalidates the old choices immediately. The
+        // worker keeps its BUSY reservation until it finishes reading.
+        self.well.clear();
         if self.test || !host::game_active() {
             return;
         }
@@ -130,9 +133,6 @@ impl App {
         let Some(rect) = marks::game_rect(game) else {
             return;
         };
-        if self.well.waiting.is_some() {
-            return;
-        }
         self.hide();
         self.well.game = game as usize;
         self.well.screen = Some(rect);
@@ -432,6 +432,7 @@ fn draw(
     Some(c)
 }
 
+#[cfg(test)]
 pub(super) fn preview(path: &Path) {
     let mut c = Canvas::new(488, 658, 1.).unwrap();
     c.image("well-catalogue", (0, 0, 488, 658));
@@ -509,6 +510,17 @@ mod tests {
             .collect()
     }
     #[test]
+    fn rescan_discards_the_pending_answer_before_the_next_capture() {
+        let mut app = App::new(true);
+        let (tx, rx) = mpsc::channel();
+        app.well.waiting = Some(rx);
+        app.well.screen = Some((0, 0, 800, 600));
+        app.scan_well();
+        assert!(tx.send(Ok(rows(200))).is_err());
+        assert!(app.well.screen.is_none() && app.well.waiting.is_none());
+    }
+
+    #[test]
     fn long_ranges_fit_between_choices_in_a_small_window() {
         let mut hits = rows(175);
         for row in &mut hits {
@@ -580,13 +592,6 @@ mod tests {
             })
             .unwrap();
             let matched = well_match::match_lines(&lines);
-            eprintln!(
-                "Synthetic Well {h}p, lines {lines:?}, results {:?}",
-                matched
-                    .iter()
-                    .map(|m| (&m.text, &m.range, m.rect))
-                    .collect::<Vec<_>>()
-            );
             assert!(matched.len() >= 2, "at least two choices located at {h}");
             assert_eq!(places(&matched, w + 160, h).len(), matched.len());
         }

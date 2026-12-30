@@ -98,10 +98,7 @@ impl App {
         if self.page == Page::Check && self.detail.is_none() {
             let saved = self.craft.has_item();
             let eligible = self.item.as_ref().is_some_and(|item| {
-                item.identified
-                    && !item.is_gem()
-                    && matches!(item.rarity.as_str(), "Normal" | "Magic" | "Rare" | "Unique")
-                    && !matches!(item.category, "map" | "map.fragment")
+                craft::snapshot_item(item, &self.inspect_text)
                     && !matches!(
                         item.state_label(),
                         "Twice corrupted" | "Mirrored" | "Sanctified"
@@ -206,12 +203,12 @@ impl App {
             _ => "",
         };
         if !self.note.is_empty() {
-            c.text(&self.note, (23, 618, 442, 27), 12, GOLD, 1)
+            c.text(host::item_hint(&self.note), (23, 618, 442, 27), 12, GOLD, 1)
         } else if !hint.is_empty() {
-            c.text(hint, (20, 618, 448, 27), 12, GOLD, 1);
+            c.text(host::item_hint(hint), (20, 618, 448, 27), 12, GOLD, 1);
         } else {
             let help=match self.page{
- Page::Inspect|Page::Card=>"",Page::Stone if !self.attached=>"Ctrl+F on a Waystone in game   ·   Wheel to scroll   ·   Esc to close",
+ Page::Inspect|Page::Card=>"",Page::Stone if !self.attached || self.last.is_none()=>"Ctrl+F on a Waystone in game   ·   Wheel to scroll   ·   Esc to close",
  Page::Stone=>"F7   Similar listings     ·     F6   Close     ·     Wheel   Scroll modifiers",
  Page::Regex=>"Zero ignores a field. Use the arrow buttons or type a value.",
 Page::Check=>"Filters apply to the trade search   ·   View matches opens trade",
@@ -229,7 +226,7 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
  Page::Tree|Page::Gear|Page::Defence=>"Local PoB2 snapshot   ·   Import again after changing your build",
  };
             c.text(
-                help,
+                host::item_hint(help),
                 (20, 618, 448, 27),
                 if self.page == Page::Setup { 11 } else { 12 },
                 DUST,
@@ -656,7 +653,7 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
         } else {
             c.text("Waystones", (21, 106, 220, 32), 20, GOLD, 4);
             c.text(
-                "Hover an identified Waystone and press Ctrl+F.",
+                host::item_hint("Hover an identified Waystone and press Ctrl+F."),
                 (21, 137, 444, 22),
                 13,
                 DUST,
@@ -982,13 +979,13 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
 
     fn check(&mut self, c: &mut Canvas) {
         let Some(item) = self.item.as_ref() else {
-            self.band(c, 120, "ITEM CHECK", "Ctrl+F");
+            self.band(c, 120, "ITEM CHECK", host::item_shortcut());
             c.text(
-                if self.status.is_empty() {
+                host::item_hint(if self.status.is_empty() {
                     "Hover an item and press Ctrl+F."
                 } else {
                     &self.status
-                },
+                }),
                 (36, 176, 416, 76),
                 15,
                 FG,
@@ -1350,9 +1347,17 @@ fn sample_stone() -> stone::Stone {
     });
     S.clone()
 }
+#[cfg(test)]
 const RARE:&str="Item Class: Amulets\nRarity: Rare\nVortex Scarab\nJade Amulet\n--------\nItem Level: 82\n--------\n+32 to Spirit\n+46 to maximum Life\n+24% to Lightning Resistance";
 
-pub fn render(path: &Path) {
+#[test]
+#[ignore = "render synthetic documentation panels into an explicit directory"]
+fn render_documentation_panels() {
+    let Some(folder) = std::env::var_os("WAYGLASS_DOC_PREVIEWS").filter(|p| !p.is_empty()) else {
+        return;
+    };
+    let path = Path::new(&folder);
+    assert!(path.is_absolute());
     std::fs::create_dir_all(path).unwrap();
     let mut app = App::new(true);
     app.last = Some(sample_stone());
@@ -1369,12 +1374,6 @@ pub fn render(path: &Path) {
     let mut empty = Canvas::new(488, 658, 1.).unwrap();
     app.render(&mut empty);
     empty.save(&path.join("Import.png"));
-    if let Ok(code) = std::fs::read_to_string(path.join("test.xml")) {
-        if app.import(&code).is_ok() && app.profile.review.is_some() {
-            // Keep documentation fixtures deterministic between builds.
-            app.profile.updated = "22 Mar 2026, 16:30".into();
-        }
-    }
     for page in [
         Page::Card,
         Page::Stone,

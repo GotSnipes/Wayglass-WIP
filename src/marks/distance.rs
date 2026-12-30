@@ -758,6 +758,8 @@ impl App {
                         "Destination outside this view".into()
                     } else if d.plan.has_stop(*id) {
                         "Already in plan  ·  Resume to add stops".into()
+                    } else if d.plan.ready() {
+                        "Plan + adds this stop to your plan".into()
                     } else if hover {
                         "Plan + keeps this stop and adds more".into()
                     } else {
@@ -890,6 +892,7 @@ impl App {
             c.text(&self.note, (17, 131, 290, 42), 12, GOLD, 17);
         }
     }
+    #[cfg(test)]
     pub(super) fn distance_previews(&mut self, folder: &Path, c: &mut Canvas) {
         let Some(r) = &self.profile.review else {
             return;

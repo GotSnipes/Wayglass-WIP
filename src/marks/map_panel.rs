@@ -203,11 +203,16 @@ impl App {
         let Some((from, pressed)) = m.down.take() else {
             return;
         };
-        if m.pan.take().is_some()
-            || from.0.abs_diff(p.0) > 4
-            || from.1.abs_diff(p.1) > 4
-            || !hit(chart::AREA, p)
-        {
+        let pan = m.pan.take();
+        let drag = pan.is_some() || from.0.abs_diff(p.0) > 4 || from.1.abs_diff(p.1) > 4;
+        if drag || !hit(chart::AREA, p) {
+            if drag {
+                let last = pan.unwrap_or(from);
+                m.chart.pan(p.0 - last.0, p.1 - last.1);
+            }
+            if self.map_motion(p) || drag {
+                self.draw();
+            }
             return;
         }
         if let Some(id) = pressed.filter(|id| Some(*id) == m.chart.at(p)) {
@@ -296,10 +301,11 @@ impl App {
             .unwrap_or(11);
         let chosen = target.is_some() && active == target;
         c.text(name, area, fs, if chosen { GOLD } else { FG }, 4);
-        local.chart.draw(c, &spots, &plan.edges(), &focus, local.highlight);
+        local
+            .chart
+            .draw(c, &spots, &plan.edges(), &focus, local.highlight);
         let n = plan.legs.len();
-        let (segment, travel) =
-            selected.map_or((0, 0), |l| (l.route.path.len(), l.route.travel));
+        let (segment, travel) = selected.map_or((0, 0), |l| (l.route.path.len(), l.route.travel));
         let index = plan.index;
         let leg_label = if n > 0 {
             format!("Leg {}/{}", index + 1, n)
@@ -311,6 +317,8 @@ impl App {
             self.note.clone()
         } else if !ready {
             "Drag to pan   ·   Wheel to zoom   ·   Click nodes to plan".into()
+        } else if plan.tail().is_none() {
+            "First stop starts from the nearest allocated node".into()
         } else if branch {
             "Branch from the nearest allocated or planned node".into()
         } else {
@@ -319,7 +327,11 @@ impl App {
         c.image("row1", (14, 442, 612, 29));
         for (j, label, ink) in [
             (0, leg_label, GOLD),
-            (1, format!("{segment} {}", if segment == 1 { "step" } else { "steps" }), FG),
+            (
+                1,
+                format!("{segment} {}", if segment == 1 { "step" } else { "steps" }),
+                FG,
+            ),
             (2, format!("{travel} travel"), STEP_INK),
             (3, format!("Plan  +{count}"), GOLD),
         ] {

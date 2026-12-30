@@ -12,6 +12,46 @@ const INCOMPLETE: &str = "Copy a complete English item tooltip with Ctrl+F.";
 const HIDDEN: &str = "Unidentified rolls are hidden. Earlier values cannot be inferred.";
 const LIMIT: &str = "This tooltip is too long for a reliable comparison.";
 
+pub(super) fn tooltip_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.trim_start_matches('\u{feff}')
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .take_while(|line| {
+            !["Note:", "~price", "~b/o"].iter().any(|prefix| {
+                line.get(..prefix.len())
+                    .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
+            })
+        })
+}
+
+// Use the same eligibility check for the camera and the actual snapshot.
+pub(super) fn snapshot_item(item: &trade::Item, text: &str) -> bool {
+    let normalized;
+    let text = if text.contains(['\u{200b}', '\u{feff}', '\u{a0}', '\u{202f}']) {
+        normalized = text
+            .replace(['\u{200b}', '\u{feff}'], "")
+            .replace(['\u{a0}', '\u{202f}'], " ");
+        normalized.as_str()
+    } else {
+        text
+    };
+    item.identified
+        && matches!(item.rarity.as_str(), "Normal" | "Magic" | "Rare" | "Unique")
+        && !item.is_gem()
+        && !matches!(item.class, "SoulCore" | "Currency")
+        && !matches!(item.category, "map" | "map.fragment")
+        && !tooltip_lines(text).any(|s| {
+            s.starts_with("Stack Size:")
+                || matches!(
+                    s,
+                    "Item Class: Socketable Items"
+                        | "Item Class: Stackable Currency"
+                        | "Item Class: Currency"
+                )
+        })
+}
+
 #[derive(Default)]
 pub(super) struct Memory {
     before: Option<Snapshot>,
@@ -292,32 +332,16 @@ impl Snapshot {
         if !item.identified {
             return Err(HIDDEN.into());
         }
-        if !matches!(item.rarity.as_str(), "Normal" | "Magic" | "Rare" | "Unique")
-            || item.is_gem()
-            || matches!(item.category, "map" | "map.fragment")
-            || text.lines().any(|s| {
-                s.trim().starts_with("Stack Size:")
-                    || matches!(
-                        s.trim(),
-                        "Item Class: Socketable Items"
-                            | "Item Class: Stackable Currency"
-                            | "Item Class: Currency"
-                    )
-            })
-        {
-            return Err("Check identified equipment, a jewel or a tablet.".into());
-        }
         let clean = text
             .trim()
             .trim_start_matches('\u{feff}')
             .replace(['−', '–'], "-")
             .replace('\u{200b}', "")
             .replace('\u{a0}', " ");
-        let mut lines = clean
-            .lines()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .peekable();
+        if !snapshot_item(&item, &clean) {
+            return Err("Check identified equipment, a jewel or a tablet.".into());
+        }
+        let mut lines = tooltip_lines(&clean).peekable();
         if lines.peek().is_some_and(|s| s.starts_with("Item Class:")) {
             lines.next();
         }
@@ -349,15 +373,20 @@ impl Snapshot {
                 group += 1;
                 continue;
             }
-            if raw.starts_with("Note:") || raw.starts_with("~price ") || raw.starts_with("~b/o ") {
-                break;
-            }
             // A property or metadata line cannot complete a dangling
             // advanced modifier. Preserve the last usable snapshot instead.
             if pending
                 && [
-                    "Item Level:", "Requirements:", "Requires:", "Sockets:", "Quality:",
-                    "Quality (", "Level:", "Str:", "Dex:", "Int:",
+                    "Item Level:",
+                    "Requirements:",
+                    "Requires:",
+                    "Sockets:",
+                    "Quality:",
+                    "Quality (",
+                    "Level:",
+                    "Str:",
+                    "Dex:",
+                    "Int:",
                 ]
                 .iter()
                 .any(|key| raw.starts_with(*key))
@@ -406,10 +435,13 @@ impl Snapshot {
             }
             let shown = trade::display_text(raw);
             if let Some(line) = Line::parse(&shown, header, group) {
+                if pending && line.origin == "Property" {
+                    return Err(INCOMPLETE.into());
+                }
                 pending = false;
                 parts.push(line);
-            } else if pending && !header.is_empty() && shown.contains(':') {
-                pending = false;
+            } else if pending && shown.contains(':') {
+                return Err(INCOMPLETE.into());
             }
         }
         let lines = modifiers(parts)?;
@@ -719,11 +751,11 @@ fn summary(c: &mut Canvas, slot: &str, item: Option<&Snapshot>, x: i32, first: b
         );
     } else {
         c.text(
-            if first {
+            host::item_hint(if first {
                 "Save a snapshot before corrupting this item."
             } else {
                 "Check a complete item with Ctrl+F."
-            },
+            }),
             (x + 17, 143, 185, 53),
             13,
             DUST,
@@ -811,7 +843,7 @@ impl App {
                 5,
             );
             self.line(c, 344);
-            c.text(msg, (45, 366, 398, 93), 15, CREAM, 17);
+            c.text(host::item_hint(msg), (45, 366, 398, 93), 15, CREAM, 17);
         } else if panel.rows.is_empty() {
             c.text(
                 "No modifier lines to show.",
@@ -887,7 +919,8 @@ impl App {
         let size = fit(c, &hint, area, 13, 5);
         relief(c, &hint, area, size, BRONZE, 5);
         let area = (31, 524, 426, 39);
-        let size = fit(c, prompt, area, 13, 17);
+        let prompt = host::item_hint(prompt);
+        let size = fit(c, &prompt, area, 13, 17);
         c.text(prompt, area, size, CREAM, 17);
         if n > ROWS {
             self.btn(
@@ -1115,8 +1148,19 @@ mod tests {
         let original = ring("+26 to Intelligence");
         let mut memory = Memory::default();
         memory.remember(&original).unwrap();
-        for metadata in ["Item Level: 82", "Sockets: S", "Quality: +20%", "Dex: 42"] {
-            let malformed = ring(&format!("+27 to Intelligence\n{{ Prefix Modifier }}\n{metadata}"));
+        for metadata in [
+            "Item Level: 82",
+            "Sockets: S",
+            "Quality: +20%",
+            "Dex: 42",
+            "[Quality]: +20%",
+            "[Sockets]: S",
+            "Armour: 125",
+            "Physical Damage: 10-20",
+        ] {
+            let malformed = ring(&format!(
+                "+27 to Intelligence\n{{ Prefix Modifier }}\n{metadata}"
+            ));
             assert!(memory.remember(&malformed).is_err(), "{metadata}");
             assert_eq!(memory.panel(&original).rows[0].mark, Mark::Same);
             let post = format!("{malformed}\n--------\nCorrupted");
@@ -1124,6 +1168,37 @@ mod tests {
         }
         let valid = ring("+27 to Intelligence\n--------\nCorrupted");
         assert!(memory.after_corruption(trade::parse(&valid).ok().as_ref(), &valid));
+    }
+
+    #[test]
+    fn camera_and_snapshot_ignore_note_continuations_and_reject_runes() {
+        let mut app = App::new(true);
+        app.change(Page::Check);
+        let mut c = Canvas::new(488, 658, 1.).unwrap();
+        let base = ring("+20 to Strength");
+        for note in [
+            "N\u{200b}ote: test",
+            "Note: test",
+            "nOtE:\tprivate",
+            "~PRICE\t1 divine",
+            "~B/o\t2 chaos",
+        ] {
+            let raw =
+                format!("{base}\n--------\n{note}\nStack Size: 4/20\n+50 to Dexterity\nCorrupted");
+            app.check_item(&raw);
+            app.render(&mut c);
+            assert!(app.actions.iter().any(|r| r.1 == Act::Remember));
+            let rows = changes(&base, &raw);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].mark, Mark::Same);
+        }
+        for body in ["Stack Size: 3/20", "Item Level: 82"] {
+            let raw = format!("Item Class: Runes\nRarity: Normal\nIron Rune\n--------\n{body}");
+            app.check_item(&raw);
+            app.render(&mut c);
+            assert!(!app.actions.iter().any(|r| r.1 == Act::Remember));
+            assert!(app.craft.remember(&raw).is_err());
+        }
     }
 
     #[test]

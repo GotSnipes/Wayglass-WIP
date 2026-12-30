@@ -5,8 +5,8 @@
 <p align="center">Check an item’s price, plan a passive route and see how your armour handles a hit.</p>
 
 <p align="center">
-  <a href="https://github.com/GotSnipes/Wayglass-WIP/releases/download/v2.0.12/Wayglass-2.0.12-Standard-Windows-x64.zip"><strong>Standard for Windows x64</strong></a> (recommended) ·
-  <a href="https://github.com/GotSnipes/Wayglass-WIP/releases/download/v2.0.12/Wayglass-2.0.12-Live-Listings-Windows-x64.zip"><strong>Live Listings for Windows x64</strong></a> (optional)
+  <a href="https://github.com/GotSnipes/Wayglass-WIP/releases/download/v2.0.14/Wayglass-2.0.14-Standard-Windows-x64.zip"><strong>Standard for Windows x64</strong></a> (recommended) ·
+  <a href="https://github.com/GotSnipes/Wayglass-WIP/releases/download/v2.0.14/Wayglass-2.0.14-Live-Listings-Windows-x64.zip"><strong>Live Listings for Windows x64</strong></a> (optional)
 </p>
 
 <p align="center">
@@ -40,6 +40,14 @@
 | [Build damage](docs/Damage.png) | [Well of Souls](docs/Well.png) | [Measure distance](docs/Distance.png) |
 
 </details>
+
+## What changed in 2.0.14
+
+- **Compare** remembers your selected ring or weapon through navigation and warns when a new build no longer has that slot.
+- **Passive routes** keep the final position after a drag. A second click on a changing menu no longer removes a stop or opens a different control.
+- **Live Listings** handles more guest searches that previously returned HTTP 400. It also distinguishes ordinary buyouts from bulk offers.
+
+Neither edition writes an activity or error log. Errors appear in the overlay. [Read the full changelog](CHANGELOG.md).
 
 ## Start playing
 
@@ -103,7 +111,7 @@ The Windows download uses currency names. [Optional local icons](GUIDE.md#option
 
 ## Build from source
 
-The `main` branch builds Standard. For the optional edition use the [Live Listings source](https://github.com/GotSnipes/Wayglass-WIP/tree/live-listings-2.0.12).
+The `main` branch builds Standard. For the optional edition use the [Live Listings source](https://github.com/GotSnipes/Wayglass-WIP/tree/live-listings-2.0.14).
 
 Wayglass is written in Rust. Install [rustup](https://rustup.rs/) and x64 MinGW-w64 with MSVCRT. Put `gcc.exe` and GNU `windres.exe` on your PATH. Open PowerShell in the repository root and fetch the locked dependencies.
 

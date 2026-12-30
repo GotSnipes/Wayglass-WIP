@@ -408,7 +408,8 @@ impl App {
     }
 
     pub(super) fn loadout_tabs(&mut self, c: &mut Canvas) {
-        let has_build = self.profile.review.is_some() || self.page == Page::Plan;
+        let has_build = self.profile.review.is_some();
+        let compact = has_build || self.page == Page::Plan;
         let mut x = 20;
         for (page, full, short, width) in [
             (Page::Gear, "Equipment", "Gear", 61),
@@ -416,10 +417,10 @@ impl App {
             (Page::Damage, "Damage", "DPS", 74),
             (Page::Plan, "Gear plan", "Plan", 55),
         ] {
-            if matches!(page, Page::Plan | Page::Damage) && !has_build {
+            if (page == Page::Plan && !compact) || (page == Page::Damage && !has_build) {
                 continue;
             }
-            let w = if has_build { width } else { 105 };
+            let w = if compact { width } else { 105 };
             let bounds = (x, 112, w, 31);
             let label = if c.fits(full, (x + 8, 112, w - 16, 31), 13, 5) {
                 full
@@ -519,7 +520,14 @@ impl App {
             }
             forge::band(c, 382, "SHOW MARKERS", "In Path of Exile 2");
             for (i, (key, action)) in [
-                ("Ctrl+Alt+G", "Open your inventory to inspect marked items."),
+                (
+                    host::display_chord("Ctrl+Alt+G"),
+                    if host::display_chord("Ctrl+Alt+G") == "Unavailable" {
+                        "Inventory shortcut unavailable. Check Settings."
+                    } else {
+                        "Open your inventory to inspect marked items."
+                    },
+                ),
                 (
                     host::tree_shortcut(),
                     if host::tree_unavailable() {
@@ -1301,7 +1309,8 @@ impl App {
                     .unwrap_or("No matching equipped item in this build.")
             };
             let area = (36, 258, 416, 86);
-            let size = fitted(c, why, area, 15, 17);
+            let why = host::item_hint(why);
+            let size = fitted(c, &why, area, 15, 17);
             c.text(why, area, size, FG, 17);
             if needs_build {
                 self.btn(c, (148, 388, 192, 37), "Open poe.ninja", true, Act::Open);
@@ -1390,9 +1399,14 @@ impl App {
             return;
         }
         forge::bar(c, (19, 224, 450, 25));
+        let first = if self.using_reference() {
+            "Saved"
+        } else {
+            "Equipped"
+        };
         for (label, x, w) in [
             ("RESISTANCE", 51, 104),
-            ("Equipped", 155, 88),
+            (first, 155, 88),
             ("New item", 244, 89),
             ("Change", 333, 136),
         ] {
@@ -1542,31 +1556,32 @@ impl App {
             17,
         );
     }
+    fn imported_armour_label(review: &Review) -> (String, u32) {
+        let source = &review.armour_source;
+        if review.armour_partial {
+            (format!("Partial armour estimate  ·  {source}"), BRONZE)
+        } else if review.armour_estimated {
+            (format!("Armour estimate  ·  {source}"), BRONZE)
+        } else if let Some(amount) = source.strip_prefix("Export ") {
+            (format!("Armour to elements   ·   {amount} from PoB2"), GOLD)
+        } else {
+            (format!("Imported armour  ·  {source}"), GOLD)
+        }
+    }
     fn armour_source(&mut self, c: &mut Canvas) {
         let review = self
             .profile
             .review
             .as_ref()
             .filter(|r| !r.armour_source.is_empty());
-        let restore = self.profile.armour_manual && review.is_some();
+        let restore = self.profile.armour_manual && self.profile.review.is_some();
         let (source, ink) = if self.profile.armour_manual {
             (
                 "Manual armour share applies to all three elements.".to_owned(),
                 BRONZE,
             )
         } else if let Some(review) = review {
-            let (kind, ink) = if review.armour_partial {
-                ("Partial armour estimate", BRONZE)
-            } else if review.armour_estimated {
-                ("Armour estimate", BRONZE)
-            } else {
-                ("Imported armour", GOLD)
-            };
-            if let Some(amount) = review.armour_source.strip_prefix("Export ") {
-                (format!("Armour to elements   ·   {amount} from PoB2"), ink)
-            } else {
-                (format!("{kind}  ·  {}", review.armour_source), ink)
-            }
+            Self::imported_armour_label(review)
         } else if self.profile.review.is_some() {
             (
                 "Enter the percentage of armour that applies to elemental hits.".into(),
@@ -1591,7 +1606,7 @@ impl App {
     fn defences(&mut self, c: &mut Canvas) {
         let stats = self.profile.stats;
         let ci = stats[9] == 1;
-        let valid = stats[0] > 0 || ci;
+        let valid = DefenceHits::local_valid(&self.profile);
         forge::plate(c, (19, 146, 450, 106), 1);
         for x in [134, 244, 354] {
             c.fill((x - 1, 152, 1, 94), 0x0b0e12);
@@ -1651,6 +1666,8 @@ impl App {
             format!("PoB2 EHP   {}", DefenceHits::display(ehp))
         } else if imported {
             "PoB2 snapshot".to_owned()
+        } else if !valid && ci {
+            "Incomplete defences".to_owned()
         } else {
             "Red means lethal".to_owned()
         };
@@ -1761,7 +1778,9 @@ impl App {
             let ink = if max.is_some() { GOLD } else { DUST };
             c.text(value, area, size, ink, 6);
         }
-        let hint = if !valid && (imported || hits.ehp.is_some()) {
+        let hint = if !valid && ci {
+            "CI blocks chaos. The build lacks complete defences.\nEnter energy shield and defences to switch to local estimates."
+        } else if !valid && (imported || hits.ehp.is_some()) {
             "PoB2 values use your exported build settings.\nEnter life and shield to estimate local losses. Edits switch to local."
         } else if !valid {
             "Enter available life and energy shield or import a PoB2 build. Extra physical DR excludes armour and defaults to 0."
@@ -1791,6 +1810,15 @@ struct DefenceHits {
 }
 
 impl DefenceHits {
+    fn local_valid(profile: &Profile) -> bool {
+        // An import can restore the CI keystone even when the defence block
+        // is missing. In that case zero ES is a placeholder, not a measured pool.
+        profile.stats[0] > 0
+            || (profile.stats[9] == 1
+                && ((profile.manual && profile.stats[1] > 0)
+                    || profile.review.as_ref().is_none_or(|r| r.defence.is_some())))
+    }
+
     fn new(profile: &Profile) -> Self {
         let snapshot = profile
             .review
@@ -1807,7 +1835,10 @@ impl DefenceHits {
             maximum[4] = None;
         }
         let from_pob = maximum.map(|v| v.is_some());
-        if profile.stats[0] > 0 || ci {
+        if ci {
+            maximum[4] = Some(i64::MAX);
+        }
+        if Self::local_valid(profile) {
             let model = protection(profile);
             for (kind, hit) in maximum.iter_mut().enumerate() {
                 hit.get_or_insert_with(|| defence::max_hit(model, kind));
@@ -1889,6 +1920,40 @@ mod tests {
         let partial = DefenceHits::new(&profile);
         assert_eq!(partial.maximum, [Some(6000), None, None, None, None]);
         assert!(!partial.mixed());
+        let review = profile.review.as_mut().unwrap();
+        review.keystones.push("Chaos Inoculation".into());
+        profile.stats = crate::imported_defences(review);
+        assert_eq!(profile.stats[9], 1);
+        let partial_ci = DefenceHits::new(&profile);
+        assert!(!DefenceHits::local_valid(&profile));
+        assert_eq!(
+            partial_ci.maximum,
+            [Some(6000), None, None, None, Some(i64::MAX)]
+        );
+        assert_eq!(partial_ci.from_pob, [true, false, false, false, false]);
+        profile.review.as_mut().unwrap().pob.max_hits = [None; 5];
+        let missing = DefenceHits::new(&profile);
+        assert_eq!(missing.maximum, [None, None, None, None, Some(i64::MAX)]);
+        assert!(!missing.lethal(0, 500) && !missing.lethal(1, 500));
+        profile.armour_manual = true;
+        profile.stats[8] = 20;
+        profile.refresh_manual();
+        assert!(!DefenceHits::local_valid(&profile));
+        let edited = DefenceHits::new(&profile);
+        assert_eq!(edited.maximum, [None, None, None, None, Some(i64::MAX)]);
+        assert!(!edited.lethal(0, 500));
+        profile.stats[8] = 0;
+        profile.armour_manual = false;
+        profile.stats[1] = 7300;
+        profile.refresh_manual();
+        assert!(DefenceHits::local_valid(&profile));
+        let manual = DefenceHits::new(&profile);
+        assert_eq!(manual.maximum, [7300, 7300, 7300, 7300, i64::MAX].map(Some));
+        assert!(!manual.lethal(0, 7300) && manual.lethal(0, 7301));
+        let review = profile.review.as_mut().unwrap();
+        review.keystones.clear();
+        profile.stats = crate::imported_defences(review);
+        profile.refresh_manual();
         profile.review.as_mut().unwrap().pob.max_hits = [Some(8000.); 5];
         let full = DefenceHits::new(&profile);
         assert!(full.has_pob_hits() && !full.mixed());
@@ -1926,6 +1991,73 @@ mod tests {
         let mut c = Canvas::new(488, 658, 1.).unwrap();
         app.render(&mut c);
         assert!(app.actions.iter().any(|a| a.1 == Act::Edit(Field::Stat(0))));
+    }
+
+    #[test]
+    fn restore_recovers_exported_hit_limits_without_an_armour_share_label() {
+        let mut app = App::new(true);
+        app.import(
+            r#"<PathOfBuilding2>
+            <Build className="Ranger" level="70">
+                <PlayerStat stat="Life" value="1000"/>
+                <PlayerStat stat="PhysicalMaximumHitTaken" value="6000"/>
+            </Build>
+            <Tree><Spec treeVersion="1_0" nodes="36478"/></Tree>
+        </PathOfBuilding2>"#,
+        )
+        .unwrap();
+        app.change(Page::Defence);
+        app.visible = true;
+        assert!(app
+            .profile
+            .review
+            .as_ref()
+            .unwrap()
+            .armour_source
+            .is_empty());
+        assert_eq!(app.profile.stats[8], 0);
+        assert_eq!(DefenceHits::new(&app.profile).maximum[0], Some(6000));
+        for value in ["20", "0"] {
+            app.editor = Some(Editor {
+                field: Field::Stat(8),
+                text: value.into(),
+                initial: false,
+            });
+            assert!(app.commit());
+            assert!(app.profile.armour_manual);
+            assert!(!DefenceHits::new(&app.profile).from_pob[0]);
+        }
+        let mut c = Canvas::new(488, 658, 1.).unwrap();
+        app.render(&mut c);
+        let ((x, y, w, h), _) = *app.actions.iter().find(|a| a.1 == Act::ArmourAuto).unwrap();
+        assert!(app.pressed((x + w / 2, y + h / 2)));
+        assert!(!app.profile.armour_manual && !app.profile.manual);
+        let restored = DefenceHits::new(&app.profile);
+        assert!(restored.from_pob[0]);
+        assert_eq!(restored.maximum[0], Some(6000));
+        app.render(&mut c);
+        assert!(!app.actions.iter().any(|a| a.1 == Act::ArmourAuto));
+    }
+
+    #[test]
+    fn mixed_and_partial_armour_sources_do_not_claim_full_pob_export() {
+        let mut review = Review {
+            armour_source: "Export 35% · Cold +20%".into(),
+            armour_estimated: true,
+            ..Review::default()
+        };
+        let caption = App::imported_armour_label(&review).0;
+        assert!(caption.starts_with("Armour estimate") && caption.contains("Cold +20%"));
+        review.armour_partial = true;
+        review.armour_estimated = false;
+        assert!(App::imported_armour_label(&review)
+            .0
+            .starts_with("Partial armour estimate"));
+        review.armour_partial = false;
+        review.armour_source = "Export 35%".into();
+        assert!(App::imported_armour_label(&review)
+            .0
+            .ends_with("35% from PoB2"));
     }
 
     #[test]

@@ -52,7 +52,6 @@ pub struct Settings {
     pub listing: String,
     pub currency: String,
     pub collapse: bool,
-    pub restore: bool,
 }
 
 pub fn settings() -> Settings {
@@ -61,7 +60,6 @@ pub fn settings() -> Settings {
         listing: "securable".into(),
         currency: String::new(),
         collapse: true,
-        restore: false,
     }
 }
 
@@ -206,14 +204,12 @@ thread_local! {
     static ACTIVE: Cell<HWND> = const { Cell::new(null_mut()) };
     static CAPTURE: RefCell<Capture> = RefCell::new(Capture::default());
     static RELEASE: RefCell<ReleaseGate> = RefCell::new(ReleaseGate::default());
-    static SHOW_ITEM: Cell<bool> = const { Cell::new(false) };
     static OBSERVED: Cell<HWND> = const { Cell::new(null_mut()) };
     static BINDINGS: Cell<Bindings> = const { Cell::new(Bindings::EMPTY) };
     static WAYSTONE: Cell<WaystoneKeys> = Cell::new(WaystoneKeys::default());
     static CONFLICT: Cell<(u8, bool)> = const { Cell::new((0, false)) };
     static TASKBAR: Cell<u32> = const { Cell::new(0) };
     static RATING: Cell<bool> = const { Cell::new(true) };
-    static RESTORE: Cell<bool> = const { Cell::new(false) };
     static IN_CALLBACK: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -242,7 +238,8 @@ fn pid(hwnd: HWND) -> u32 {
     }
     id
 }
-fn is_game_exe(path: &str, title: &str) -> bool {
+// Query the title only for ambiguous legacy client names.
+fn is_game_exe(path: &str, title: impl FnOnce() -> String) -> bool {
     let exe = path
         .rsplit(['\\', '/'])
         .next()
@@ -265,7 +262,7 @@ fn is_game_exe(path: &str, title: &str) -> bool {
             | "_x64epic"
             | "kakaogames"
             | "_x64kakaogames"
-    ) && (stem.starts_with('2') || title.trim().eq_ignore_ascii_case("Path of Exile 2"))
+    ) && (stem.starts_with('2') || title().trim().eq_ignore_ascii_case("Path of Exile 2"))
 }
 unsafe fn game_window() -> HWND {
     let hwnd = GetForegroundWindow();
@@ -284,12 +281,12 @@ unsafe fn game_window() -> HWND {
     if ok == 0 {
         return null_mut();
     }
-    let mut title = [0u16; 128];
-    let count = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32).max(0) as usize;
-    if is_game_exe(
-        &String::from_utf16_lossy(&path[..length as usize]),
-        &String::from_utf16_lossy(&title[..count]),
-    ) {
+    let path = String::from_utf16_lossy(&path[..length as usize]);
+    if is_game_exe(&path, || {
+        let mut title = [0u16; 128];
+        let count = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32).max(0) as usize;
+        String::from_utf16_lossy(&title[..count])
+    }) {
         hwnd
     } else {
         null_mut()
@@ -339,6 +336,30 @@ pub fn display_chord(chord: &'static str) -> &'static str {
     }
     chord
 }
+pub fn item_shortcut() -> &'static str {
+    if display_chord("Ctrl+F") == "Unavailable" {
+        display_chord("Ctrl+Alt+F")
+    } else {
+        "Ctrl+F"
+    }
+}
+pub fn item_hint(text: &str) -> std::borrow::Cow<'_, str> {
+    // A conflict report names the failed registration, not a suggested key.
+    if text.contains("Unavailable: ") {
+        return text.into();
+    }
+    if text.contains("Ctrl+F") {
+        match item_shortcut() {
+            "Unavailable" => return "Item shortcuts unavailable. Check Settings.".into(),
+            "Ctrl+Alt+F" => return text.replace("Ctrl+F", "Ctrl+Alt+F").into(),
+            _ => {}
+        }
+    }
+    if text.contains("Ctrl+Alt+E") && display_chord("Ctrl+Alt+E") == "Unavailable" {
+        return "Well shortcut unavailable. Check Settings.".into();
+    }
+    text.into()
+}
 pub fn tree_shortcut() -> &'static str {
     let (missing, fallback) = last_bindings();
     if missing & (1 << (TREE_ID - 1)) == 0 {
@@ -350,24 +371,14 @@ pub fn tree_shortcut() -> &'static str {
     }
 }
 
-/// A newer panel action takes precedence over a pending item result. If the
-/// game has already been asked to copy, let the existing guarded read finish
-/// so that restoring the previous clipboard still works.
+/// Navigation cancels both deferred input and pending clipboard reads.
 pub fn dismiss_item_result() {
     RELEASE.set(ReleaseGate::default());
-    SHOW_ITEM.set(false);
-}
-fn cancel() {
-    dismiss_item_result();
     CAPTURE.set(Capture::default());
 }
 pub fn copy_regex(text: &str) -> Result<(), String> {
-    if text.is_empty() || text.contains('\0') || text.encode_utf16().count() > 250 {
-        return Err("Stash regex must be 1–250 characters.".into());
-    }
-    clipboard::write(WINDOW.load(Ordering::Relaxed), text)?;
-    cancel();
-    Ok(())
+    dismiss_item_result();
+    clipboard::write(WINDOW.load(Ordering::Relaxed), text).map_err(String::from)
 }
 pub fn quit() {
     let hwnd = WINDOW.load(Ordering::Relaxed);
@@ -403,7 +414,7 @@ unsafe fn deactivate(hwnd: HWND) {
                 UnregisterHotKey(hwnd, id as i32);
             }
         }
-        cancel();
+        dismiss_item_result();
     }
 }
 unsafe fn bind_missing(hwnd: HWND) {
@@ -444,7 +455,7 @@ unsafe fn update_focus(hwnd: HWND) {
         return;
     }
     ACTIVE.set(game);
-    cancel();
+    dismiss_item_result();
     bind_missing(hwnd);
 }
 
@@ -530,7 +541,7 @@ unsafe fn current_target() -> Option<Target> {
         sequence: GetClipboardSequenceNumber(),
     })
 }
-unsafe fn request_item(hwnd: HWND, route: Route) {
+unsafe fn request_item(route: Route) {
     if CAPTURE.with_borrow(|c| c.busy()) {
         return;
     }
@@ -542,55 +553,39 @@ unsafe fn request_item(hwnd: HWND, route: Route) {
         .with_borrow_mut(|g| g.begin(route, target, alt, Instant::now()))
         .is_some()
     {
-        copy_item(hwnd, target, route);
+        copy_item(target, route);
     }
 }
-unsafe fn copy_item(hwnd: HWND, target: Target, route: Route) {
-    let saved = if RESTORE.get() {
-        match clipboard::read(hwnd, None) {
-            Ok(s) => Some(s.into_text()),
-            Err(e) => {
-                emit(Event::Error(e.message().into()));
-                return;
-            }
-        }
-    } else {
-        None
-    };
-
+unsafe fn copy_item(target: Target, route: Route) {
     if current_target() != Some(target) || alt_state() != 0 || down(VK_MENU) {
         return;
     }
     let plan = copy_plan(down(VK_CONTROL));
-    arm_capture(target, route, saved);
+    arm_capture(target, route);
     let sent = send(&plan);
     if sent < plan.len() {
         send(&recovery_keys(&plan[..sent]));
-        cancel();
+        dismiss_item_result();
         emit(Event::Error(
             "Windows blocked the item copy. Check the game’s privilege level.".into(),
         ));
     }
 }
-fn arm_capture(target: Target, route: Route, saved: Option<String>) {
-    CAPTURE
-        .with_borrow_mut(|c| c.request(target.game, target.sequence, route, saved, Instant::now()));
-    SHOW_ITEM.set(true);
+fn arm_capture(target: Target, route: Route) {
+    CAPTURE.with_borrow_mut(|c| c.request(target.game, target.sequence, route, Instant::now()));
 }
-fn finish_capture(text: &str) -> Option<(Option<Route>, Option<String>)> {
-    let show = SHOW_ITEM.replace(false);
-    let (route, previous) = CAPTURE.with_borrow_mut(|c| c.finish(text))?;
-    Some((show.then_some(route), previous))
+fn finish_capture(text: &str) -> Option<Route> {
+    CAPTURE.with_borrow_mut(|c| c.finish(text))
 }
 unsafe fn poll(hwnd: HWND) {
     if RELEASE.with_borrow(|g| g.pending()) {
         let Some(target) = current_target() else {
-            cancel();
+            dismiss_item_result();
             return;
         };
         let alt = alt_state();
         if let Some(route) = RELEASE.with_borrow_mut(|g| g.observe(target, alt, Instant::now())) {
-            copy_item(hwnd, target, route);
+            copy_item(target, route);
         }
         return;
     }
@@ -599,12 +594,12 @@ unsafe fn poll(hwnd: HWND) {
     }
     let game = ACTIVE.get();
     if game.is_null() || game != GetForegroundWindow() {
-        cancel();
+        dismiss_item_result();
         return;
     }
     let seq = GetClipboardSequenceNumber();
     if !CAPTURE.with_borrow_mut(|c| c.ready(game as isize, seq, Instant::now())) {
-        if !CAPTURE.with_borrow(|c| c.busy()) && SHOW_ITEM.replace(false) && game_active() {
+        if !CAPTURE.with_borrow(|c| c.busy()) && game_active() {
             tray::notice(
                 hwnd,
                 "No item was copied. Hover an item in PoE 2 and try again.",
@@ -612,34 +607,29 @@ unsafe fn poll(hwnd: HWND) {
         }
         return;
     }
-    let reading = match clipboard::read(hwnd, Some(game)) {
+    let text = match clipboard::read(hwnd, game, seq) {
         Ok(s) => s,
         Err(clipboard::ReadError::Busy) => return,
         Err(err) => {
-            let notify = SHOW_ITEM.replace(false) && game_active();
-            cancel();
+            let notify = CAPTURE.with_borrow(|c| c.busy()) && game_active();
+            dismiss_item_result();
             if notify {
                 tray::notice(hwnd, err.message());
             }
             return;
         }
     };
+    // Delayed clipboard rendering can run past the deadline or change focus.
     if CLOSING.load(Ordering::Acquire)
         || seq != GetClipboardSequenceNumber()
-        || game != GetForegroundWindow()
+        || foreground_game() != Some(game)
+        || !CAPTURE.with_borrow_mut(|c| c.ready(game as isize, seq, Instant::now()))
     {
-        cancel();
+        dismiss_item_result();
         return;
     }
-    if let Some((route, saved)) = finish_capture(&reading.text) {
-        let error = saved.as_ref().and_then(|s| reading.restore(s, seq).err());
-        let text = reading.into_text();
-        if let Some(msg) = error {
-            tray::notice(hwnd, msg);
-        }
-        if let Some(route) = route.filter(|_| game == GetForegroundWindow()) {
-            deliver(route, text);
-        }
+    if let Some(route) = finish_capture(&text) {
+        deliver(route, text);
     }
 }
 
@@ -667,7 +657,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) 
     match msg {
         WM_CLOSE => {
             CLOSING.store(true, Ordering::Release);
-            cancel();
+            dismiss_item_result();
             PostQuitMessage(0);
         }
         _ if CLOSING.load(Ordering::Acquire) => return DefWindowProcW(hwnd, msg, w, l),
@@ -701,7 +691,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) 
             RELEASE.set(ReleaseGate::default());
             let game = ACTIVE.get();
             if !game.is_null() && game == game_window() {
-                dispatch(id, |route| request_item(hwnd, route))
+                dispatch(id, |route| request_item(route))
             }
         }
         tray::NOTIFY => match l as u32 {
@@ -825,7 +815,6 @@ pub fn run(callback: fn(Event)) -> Result<(), String> {
             CALLBACK.set(Some(callback));
             RATING.set(true);
             CONFLICT.set((0, false));
-            RESTORE.set(settings().restore);
             TASKBAR.set(RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()));
             let outcome = pump(hwnd);
             CLOSING.store(true, Ordering::Release);
@@ -900,7 +889,7 @@ mod tests {
         assert_eq!(waystone_keys(true), [false, false]);
     }
     #[test]
-    fn newer_navigation_disarms_item_delivery_without_losing_restore() {
+    fn newer_navigation_cancels_deferred_input_and_pending_reads() {
         let target = Target {
             game: 44,
             cursor: (10, 25),
@@ -920,34 +909,28 @@ mod tests {
             navigate();
             assert!(!RELEASE.with_borrow(|g| g.pending()));
             for route in [Route::Price, Route::LockedPrice] {
-                arm_capture(target, route, Some("original".into()));
+                arm_capture(target, route);
                 navigate();
-                assert!(!SHOW_ITEM.get());
-                assert!(!CAPTURE.with_borrow_mut(|c| c.ready(44, 9, Instant::now())));
-                assert!(CAPTURE.with_borrow_mut(|c| c.ready(44, 10, Instant::now())));
-                assert_eq!(
-                    finish_capture("Item Class: Test"),
-                    Some((None, Some("original".into())))
-                );
+                assert!(!CAPTURE.with_borrow(|c| c.busy()));
+                assert!(!CAPTURE.with_borrow_mut(|c| c.ready(44, 10, Instant::now())));
                 assert_eq!(finish_capture("Item Class: Test"), None);
-                arm_capture(target, route, None);
-                assert_eq!(finish_capture("Item Class: New"), Some((Some(route), None)));
+                arm_capture(target, route);
+                assert!(CAPTURE.with_borrow_mut(|c| c.ready(44, 10, Instant::now())));
+                assert_eq!(finish_capture("Item Class: New"), Some(route));
+                assert_eq!(finish_capture("Item Class: New"), None);
             }
         }
     }
     #[test]
-    fn dismissed_item_cannot_restore_after_focus_loss_or_unrelated_copy() {
+    fn dismissal_during_a_read_discards_the_result() {
         let target = Target {
             game: 55,
             cursor: (0, 0),
             sequence: 19,
         };
-        arm_capture(target, Route::LockedPrice, Some("previous".into()));
+        arm_capture(target, Route::LockedPrice);
+        assert!(CAPTURE.with_borrow_mut(|c| c.ready(55, 20, Instant::now())));
         dismiss_item_result();
-        assert_eq!(finish_capture("other clipboard text"), None);
-        arm_capture(target, Route::Price, Some("previous".into()));
-        dismiss_item_result();
-        cancel();
         assert_eq!(finish_capture("Item Class: Test"), None);
         assert!(!CAPTURE.with_borrow(|c| c.busy()));
     }
@@ -984,6 +967,17 @@ mod tests {
         let previous = CONFLICT.replace((0, false));
         let tree = 1 << (TREE_ID - 1);
         assert_eq!(tree_shortcut(), "Ctrl+Alt+T");
+        CONFLICT.set((1, false));
+        assert_eq!(item_hint("Press Ctrl+F"), "Press Ctrl+Alt+F");
+        for report in [
+            "Unavailable: Ctrl+F.",
+            "Use Ctrl+Alt+F8 for passives. Unavailable: Ctrl+F.",
+        ] {
+            assert_eq!(item_hint(report), report);
+        }
+        CONFLICT.set((3 | (1 << 5), false));
+        assert!(!item_hint("Press Ctrl+F").contains("Ctrl"));
+        assert!(!item_hint("Press Ctrl+Alt+E").contains("Ctrl"));
         CONFLICT.set((tree, true));
         assert_eq!(tree_shortcut(), "Ctrl+Alt+F8");
         CONFLICT.set((tree, false));
@@ -1075,18 +1069,21 @@ mod tests {
         let s = settings();
         assert_eq!(s.league, "Standard");
         assert_eq!(s.listing, "securable");
-        assert!(s.currency.is_empty() && s.collapse && !s.restore);
+        assert!(s.currency.is_empty() && s.collapse);
     }
     #[test]
     fn executable_and_window_gate() {
-        assert!(is_game_exe(
-            r"D:\game\PathOfExileSteam.exe",
-            "Path of Exile 2"
-        ));
-        assert!(is_game_exe("PathOfExile2_x64.exe", "Path of Exile 2"));
-        assert!(!is_game_exe("PathOfExile.exe", "Path of Exile"));
-        assert!(!is_game_exe("PathOfExile2Launcher.exe", "Path of Exile 2"));
-        assert!(!is_game_exe("Notepad.exe", "Path of Exile 2"));
+        assert!(is_game_exe(r"D:\game\PathOfExileSteam.exe", || {
+            "Path of Exile 2".into()
+        }));
+        assert!(!is_game_exe("PathOfExile.exe", || "Path of Exile".into()));
+    }
+    #[test]
+    fn only_ambiguous_clients_need_a_window_title() {
+        let no_title = || -> String { panic!("unexpected window title lookup") };
+        assert!(is_game_exe("PathOfExile2_x64.exe", no_title));
+        assert!(!is_game_exe("PathOfExile2Launcher.exe", no_title));
+        assert!(!is_game_exe("Notepad.exe", no_title));
     }
     #[test]
     fn invalid_regex_rejected_before_clipboard_access() {

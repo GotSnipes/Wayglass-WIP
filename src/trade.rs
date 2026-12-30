@@ -169,9 +169,11 @@ static BASES: LazyLock<Bases> = LazyLock::new(|| {
         let tag = p.next().unwrap();
         let canonical = p.next().filter(|s| !s.is_empty()).unwrap_or(name);
         if namespace == "UNIQUE" {
-            if !name.is_empty() {
+            // A unique can have distinct display and English reference names.
+            // Apply the same ambiguity check to both spellings.
+            for title in [name, canonical].into_iter().filter(|s| !s.is_empty()) {
                 data.uniques
-                    .entry(name)
+                    .entry(title)
                     .and_modify(|old| {
                         if *old != Some(class) {
                             *old = None;
@@ -644,7 +646,8 @@ fn canonical(name: &str, magic: bool) -> Base {
     if magic {
         let mut best = Base::default();
         for (key, base) in &BASES.items {
-            if key.len() <= best.name.len() || base.category.is_empty() {
+            // Relics have no category filter, but their base type is searchable.
+            if key.len() <= best.name.len() || (base.category.is_empty() && base.class != "Relic") {
                 continue;
             }
             if let Some((prefix, suffix)) = name.split_once(key) {
@@ -955,6 +958,34 @@ fn push_row(item: &mut Item, row: Row) -> Result<(), String> {
     Ok(())
 }
 
+// Both the display title and the base can reach a trade query verbatim.
+// A clipped tooltip can put an ID, property or modifier in either position.
+// Allow exact dictionary exceptions such as Zarokh's Reliquary Key: Temporalis.
+fn item_heading(name: &str) -> bool {
+    let plain = name.strip_prefix("Superior ").unwrap_or(name);
+    if BASES.items.contains_key(plain) || BASES.uniques.contains_key(name) {
+        return true;
+    }
+    !matches!(
+        name,
+        "Unidentified"
+            | "Corrupted"
+            | "Twice Corrupted"
+            | "Double Corrupted"
+            | "Sanctified"
+            | "Mirrored"
+            | "Split"
+    ) && !name.starts_with("Unidentified (Tier ")
+        && name.chars().any(char::is_alphabetic)
+        && name.chars().all(|c| {
+            c.is_alphanumeric()
+                || matches!(
+                    c,
+                    ' ' | '\'' | '’' | '-' | '—' | ',' | '.' | '(' | ')' | '&'
+                )
+        })
+}
+
 pub fn parse(text: &str) -> Result<Item, String> {
     if text.len() > 128 * 1024 || text.contains('\0') {
         return Err("Item text is too large or invalid.".into());
@@ -1012,14 +1043,22 @@ pub fn parse(text: &str) -> Result<Item, String> {
     }
     let title = lines[heading];
     let names = &lines[heading..end];
-    if title.len() > 200 || names.len() > 4 || names.iter().any(|n| n.len() > 240) {
+    // Compact gem copies can have Level: and Quality: before the first rule.
+    // Validate only the fields used as names, leaving those rows to the gem parser.
+    let paired = names.len() > 1 && matches!(rarity, "Unique" | "Rare");
+    if title.len() > 200
+        || names.len() > 4
+        || names.iter().any(|n| n.len() > 240)
+        || !item_heading(title)
+        || (paired && !item_heading(names[1]))
+    {
         return Err("Unrecognized item heading.".into());
     }
     let identified = !lines
         .iter()
         .any(|s| *s == "Unidentified" || s.starts_with("Unidentified (Tier "));
     let unique = rarity == "Unique";
-    let mut base_name = if names.len() > 1 && matches!(rarity, "Unique" | "Rare") {
+    let mut base_name = if paired {
         names[1]
     } else if unique && identified {
         BASES
@@ -1161,6 +1200,13 @@ pub fn parse(text: &str) -> Result<Item, String> {
                     section
                 },
             );
+            // The tooltip presents relic rolls as ordinary affixes. Trade
+            // indexes them in the Sanctum domain, including shared stat IDs.
+            let eff_kind = if item.class == "Relic" && eff_kind == "explicit" {
+                "sanctum"
+            } else {
+                eff_kind
+            };
             if !identified && eff_kind != "implicit" {
                 break;
             }
@@ -1446,6 +1492,50 @@ mod tests {
         }
     }
     #[test]
+    fn metadata_is_never_an_item_name_or_trade_type() {
+        for invalid in [
+            "Unique ID: private-1234",
+            "Item Level: 82",
+            "Account: Example",
+            "https://example.invalid/path",
+            "private@example.invalid",
+            "{ Prefix Modifier }",
+            "~private",
+            "Unidentified (Tier 3)",
+            "+30% to Fire Resistance",
+            "Hidden\ttext",
+        ] {
+            for input in [
+                format!("Rarity: Normal\n{invalid}"),
+                format!("Rarity: Unique\n{invalid}\nHeavy Belt\n--------\nItem Level: 82"),
+                format!("Rarity: Unique\nHeadhunter\n{invalid}"),
+                format!("Rarity: Rare\nVortex Scarab\n{invalid}"),
+            ] {
+                let err = parse(&input).unwrap_err();
+                assert!(!err.contains(invalid), "{input}");
+            }
+        }
+    }
+
+    #[test]
+    fn dictionary_punctuation_and_compact_gem_headers_stay_usable() {
+        for name in BASES.items.keys().chain(BASES.uniques.keys()) {
+            assert!(item_heading(name), "{name}");
+        }
+        for name in [
+            "Zarokh's Reliquary Key: Against the Darkness",
+            "Zarokh's Reliquary Key: Temporalis",
+        ] {
+            let item = parse(&format!("Rarity: Normal\n{name}")).unwrap();
+            assert_eq!(request(&item)["query"]["type"], name);
+        }
+        let item = parse("Rarity: Gem\nArc\nLevel: 19\nQuality: +8%").unwrap();
+        assert_eq!(item.base, "Arc");
+        assert_eq!(item.rows.len(), 2);
+        let item = parse("Rarity: Rare\nOisín's Mark\nNew Type of Boots").unwrap();
+        assert_eq!(item.base, "New Type of Boots");
+    }
+    #[test]
     fn jade_exact_implicit_and_no_private_text() {
         let input = format!("{RARE}\n--------\nNote: ~b/o 7 divine");
         let mut item = enabled(&input);
@@ -1602,6 +1692,15 @@ mod tests {
     }
     #[test]
     fn dictionary_aliases_and_signed_placeholders() {
+        for (title, base) in [("Brynabas", "Wide Belt"), ("The Immortan", "Raider Plate")] {
+            let raw = format!("Rarity: Unique\n{title}\n--------\nItem Level: 82");
+            let q = request(&parse(&raw).unwrap());
+            assert_eq!(q["query"]["name"], title);
+            assert_eq!(q["query"]["type"], base);
+        }
+        for title in ["Splinter of Lorrata", "Splinter of Loratta"] {
+            assert!(parse(&format!("Rarity: Unique\n{title}")).is_err());
+        }
         let ambiguous = "Rarity: Unique\nAb Aeterno\n--------\nItem Level: 82";
         assert!(parse(ambiguous).is_err());
         for base in ["Grand Cuisses", "Runemastered Grand Cuisses"] {
@@ -1635,6 +1734,19 @@ mod tests {
             "skill.byrnabas_tornado_lightning",
         ] {
             assert_eq!(find(&q, id)["min"], 18);
+        }
+    }
+    #[test]
+    fn magic_relics_use_the_exact_base_and_sanctum_stats() {
+        for base in ["Amphora Relic", "Seal Relic", "Tapestry Relic"] {
+            let raw = format!(
+                "Item Class: Relics\nRarity: Magic\nStalwart {base} of Honour\n--------\n20% increased maximum Honour\n{{ Suffix Modifier }}\nMonsters have 10% increased Attack, Cast and Movement Speed"
+            );
+            let q = request(&enabled(&raw));
+            assert_eq!(q["query"]["type"], base);
+            assert_eq!(find(&q, "sanctum.stat_3970123360")["min"], 18);
+            assert_eq!(find(&q, "sanctum.stat_3909654181")["min"], 9);
+            assert!(!q.to_string().contains("explicit.stat_3909654181"));
         }
     }
     #[test]

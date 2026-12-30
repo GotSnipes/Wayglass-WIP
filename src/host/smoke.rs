@@ -44,7 +44,7 @@ unsafe extern "system" fn harness(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
         WM_HOTKEY => dispatch(w, |route| {
             CAPTURE.with_borrow_mut(|state| {
                 if !state.busy() {
-                    state.request(hwnd as isize, 10, route, None, Instant::now());
+                    state.request(hwnd as isize, 10, route, Instant::now());
                 }
             });
         }),
@@ -56,11 +56,11 @@ unsafe extern "system" fn harness(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
                     None
                 }
             });
-            if let Some((route, _)) = result {
+            if let Some(route) = result {
                 deliver(route, "Item Class: Test".into());
             }
         }
-        FOCUS => cancel(),
+        FOCUS => dismiss_item_result(),
         WM_CLOSE => return procedure(hwnd, msg, w, l),
         _ => return DefWindowProcW(hwnd, msg, w, l),
     }
@@ -122,7 +122,10 @@ fn private_win32_smoke() {
             SendMessageW(h, FOCUS, 0, 0);
             SendMessageW(h, WM_TIMER, 11, 1);
             for id in [3, TREE_ID, GEAR_ID, WELL_ID] {
+                SendMessageW(h, WM_HOTKEY, 1, 0);
                 SendMessageW(h, WM_HOTKEY, id, 0);
+                assert!(!CAPTURE.with_borrow(|c| c.busy()));
+                SendMessageW(h, WM_TIMER, 11, 1);
             }
             SendMessageW(h, WM_HOTKEY, 2, 0);
             quit();

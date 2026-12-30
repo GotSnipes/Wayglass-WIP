@@ -738,6 +738,17 @@ fn draw_row(c: &mut Canvas, row: &Row, i: usize) {
 }
 
 impl App {
+    fn abyss_return_label(&self) -> &'static str {
+        // ReturnPrice restores a parked check before looking at the last stone.
+        if self.saved_check.is_some() || (self.item.is_some() && !self.inspect_text.is_empty()) {
+            "‹  Price check"
+        } else if self.last.is_some() {
+            "‹  Waystone"
+        } else {
+            "‹  Settings"
+        }
+    }
+
     fn abyss_filter(&self) -> &str {
         self.editor
             .as_ref()
@@ -836,11 +847,7 @@ impl App {
             ((388, 136, 78, 36), "Clear", Act::ClearAbyss, !filter_blank),
             (
                 (22, 572, 135, 36),
-                if has_item {
-                    "‹  Price check"
-                } else {
-                    "‹  Settings"
-                },
+                self.abyss_return_label(),
                 Act::ReturnPrice,
                 true,
             ),
@@ -873,6 +880,27 @@ mod tests {
 
     const HEART: &str =
         "Item Class: Jewels\nRarity: Unique\nHeart of the Well\nDiamond\n--------\n";
+
+    #[test]
+    fn abyss_return_label_tracks_parked_prices_and_waystones() {
+        let mut app = App::new(true);
+        let check = |app: &mut App, label, page| {
+            app.change(Page::Abyss);
+            assert_eq!(app.abyss_return_label(), label);
+            app.act(Act::ReturnPrice);
+            assert_eq!(app.page, page);
+        };
+        check(&mut app, "‹  Settings", Page::Setup);
+        app.last = Some(stone::Stone::default());
+        app.set_candidate("Rarity: Normal\nWaystone (Tier 1)");
+        check(&mut app, "‹  Waystone", Page::Stone);
+        app.check_item("Rarity: Normal\nGold Ring");
+        check(&mut app, "‹  Price check", Page::Check);
+        app.check_item("unrecognized copy");
+        assert!(app.item.is_none() && app.inspect_text.is_empty());
+        check(&mut app, "‹  Price check", Page::Check);
+        assert_eq!(app.item.as_ref().unwrap().base, "Gold Ring");
+    }
 
     #[test]
     fn complete_public_stat_coverage() {
@@ -946,12 +974,17 @@ mod tests {
     fn unusable_item_warning_does_not_hide_the_unique_pool() {
         let warning = "You cannot use this item. Its stats will be ignored.\n--------\n";
         let header = HEART.replace("Heart of the Well", &format!("{warning}Heart of the Well"));
-        let rows = copied(&format!("{header}11% increased Cooldown Recovery Rate (desecrated)"));
+        let rows = copied(&format!(
+            "{header}11% increased Cooldown Recovery Rate (desecrated)"
+        ));
         assert_eq!(rows[0].tag, "Possible");
         assert_eq!(rows[0].pos, Some(0.125));
         assert!(rows.iter().all(|row| row.title.contains("Heart")));
         let other = header.replace("Heart of the Well", "Other Jewel");
-        assert_eq!(item_scope(&format!("{other}Heart of the Well")), Some("Unknown unique"));
+        assert_eq!(
+            item_scope(&format!("{other}Heart of the Well")),
+            Some("Unknown unique")
+        );
     }
 
     #[test]

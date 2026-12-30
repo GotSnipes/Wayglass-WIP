@@ -74,13 +74,14 @@ fn labelled(line: &str) -> Option<&str> {
     LABELS.contains(&name.trim_end()).then(|| rest.trim_start())
 }
 
-fn fragment(line: &str) -> bool {
+pub(super) fn fragment(line: &str) -> bool {
     // A wrapped denominator would turn a bulk ask into a false single price.
     let slash = ['/', '⁄', '∕', '／'];
     // A wrapped "for 20 items" or "×20" is as ambiguous as "/20".
     // Reject the selection instead of silently pricing one item at lot cost.
     let quantity = line
-        .strip_prefix("for ")
+        .strip_prefix("for")
+        .filter(|tail| tail.starts_with(char::is_whitespace))
         .or_else(|| line.strip_prefix(['x', '×']))
         .is_some_and(|tail| {
             let mut words = tail.split_whitespace();
@@ -91,7 +92,16 @@ fn fragment(line: &str) -> bool {
                 )
                 && words.next().is_none()
         });
+    let mut words = line.split_whitespace();
+    let count_first = words.next().is_some_and(digits)
+        && matches!(
+            words.next(),
+            Some("item" | "items" | "unit" | "units" | "x" | "×")
+        )
+        && words.next().is_none();
     quantity
+        || count_first
+        || line.strip_suffix(['x', '×']).is_some_and(digits)
         || line.starts_with(slash)
         || line.ends_with(slash)
         || matches!(line, "orb" | "orbs")
@@ -320,6 +330,10 @@ mod tests {
             "1 ex\n1 divine\nfor 20",
             "1 ex\n1 divine\n×20",
             "1 ex\n1 divine\nx 20",
+            "1 ex\n1 divine\nfor\u{a0}20 items",
+            "1 ex\n1 divine\n20 items",
+            "1 ex\n1 divine\n20 ×",
+            "1 ex\n1 divine\n20x",
         ] {
             assert!(parse(text).is_err(), "{text}");
         }

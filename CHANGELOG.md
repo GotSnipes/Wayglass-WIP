@@ -2,6 +2,25 @@
 
 Changes since the published [2.0.6 release](https://github.com/GotSnipes/Wayglass-WIP/releases/tag/v2.0.6). See the [player guide](GUIDE.md) for current controls.
 
+## 2.0.14 — Standard and Live Listings
+
+- Removed routine activity and diagnostic logs. Errors appear in the overlay. Moved documentation screenshot generation into the test build.
+- Limited clipboard reads during item checks, stopped reading previous clipboard text when copying a filter, and narrowed shortcut polling.
+- Protected unreadable profiles from accidental replacement. Incomplete equipped item references now produce an import error. Seller notes are excluded from item comparisons and new gear imports.
+- Fixed stale exchange quotes and ambiguous listing quantities. Live searches have a response deadline and respect longer server cooldowns.
+- Preserved the selected ring through build imports and Back navigation. Corrected block and accuracy comparisons, uncertain rolls, and incomplete Chaos Inoculation defences.
+- Fixed accidental double-click actions, planner recovery at the stop limit and the final drag position on the saved map. Escape and the passive-tree shortcut can dismiss a pending scan.
+- Rejected pasted profile URLs with trailing prose and invalid item headings. Kept seller notes out of stack quantities and corruption snapshots.
+- Fixed overlapping pasted-price clicks and stale hints after switching modes. Unavailable shortcuts now show a working fallback when available. Rapid clicks no longer trigger newly exposed actions on another panel.
+- Kept the selected hand when clearing a temporary weapon reference. Saved weapons use the full copied tooltip limit, and unfinished modifier headers no longer count as complete gear.
+- Rejected out-of-range Waystone filter entries instead of silently copying a different value. Corrected unidentified Waystone handling, shield estimates and stale Well results.
+
+## 2.0.13 — Live Listings search fix (included in 2.0.14)
+
+- Reduced the number of filters sent by **Live prices** and **Refresh**. The trade site had begun rejecting some ordinary item checks as too complex for guest searches (HTTP 400).
+- Kept the selected roll thresholds in the search. Wayglass checks common exclusions and groups sellers locally before calculating prices. The panel counts the sampled asks used for the median. A sample can contain fewer than ten eligible offers.
+- Added guidance when the trade site still rejects a complex search. **View matches** keeps the complete filter set. This fix first shipped locally and is included in the public 2.0.14 Live Listings download.
+
 ## 2.0.12 — Currency exchange and two Windows editions
 
 **Standard** includes local rare-item estimates, **View matches** in your browser and hourly currency returns. **Live Listings** adds current asking prices inside Price Check. Choose Standard if you prefer to avoid direct requests to the trade website’s undocumented search and fetch endpoints. Both editions use the same local profile. Exit Wayglass before switching editions.

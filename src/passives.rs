@@ -343,6 +343,9 @@ fn parse_line(s: &str, selected: Option<&str>, catalyst: bool, display: bool) ->
     let extra = display && comparison_property(text);
     // Skip PoB metadata, internal IDs, item provenance, custom notes and tags.
     if let Some((key, value)) = text.split_once(':') {
+        if value.contains(':') {
+            return None;
+        }
         if !original_property(key) && key != "Bonded" && !extra && (!condition || !value.is_empty())
         {
             return None;
@@ -361,7 +364,14 @@ fn parse_line(s: &str, selected: Option<&str>, catalyst: bool, display: bool) ->
         return Some(format!("(unresolved) {text}"));
     }
     if selection_unknown && !resistance && !condition {
-        if armour_mod {
+        let ambiguous_attribute = display
+            && text.split_once(" to ").is_some_and(|(_, target)| {
+                target == "all Attributes"
+                    || target
+                        .split(" and ")
+                        .all(|a| matches!(a, "Strength" | "Dexterity" | "Intelligence"))
+            });
+        if armour_mod || ambiguous_attribute {
             return Some(format!("(unresolved) {text}"));
         }
         return None;
@@ -478,12 +488,42 @@ fn parse_line(s: &str, selected: Option<&str>, catalyst: bool, display: bool) ->
     Some(text.to_owned())
 }
 
+// A note can span multiple lines, including text indistinguishable from
+// item modifiers. Bound every item reader to the same pre-note text.
+fn gear_body(text: &str) -> &str {
+    let invisible = |c: char| matches!(c, '\u{feff}' | '\u{200b}'..='\u{200d}' | '\u{2060}');
+    let trim = |c: char| c.is_whitespace() || invisible(c);
+    let mut end = 0;
+    for raw in text.split_inclusive(['\r', '\n']) {
+        let mut line = raw.trim_start_matches(trim);
+        while let Some((_, tail)) = line.strip_prefix('{').and_then(|s| s.split_once('}')) {
+            line = tail.trim_start_matches(trim);
+        }
+        // Match only the marker through invisible clipboard separators.
+        // Retain original byte offsets and all prior item text verbatim.
+        let visible = line
+            .chars()
+            .filter(|&c| !invisible(c))
+            .map(|c| c.to_ascii_lowercase());
+        if ["note:", "~price", "~b/o"]
+            .iter()
+            .any(|prefix| visible.clone().take(prefix.len()).eq(prefix.chars()))
+        {
+            break;
+        }
+        end += raw.len();
+    }
+    &text[..end]
+}
+
 // A malformed explicit choice must never hide every variant-specific roll.
 // Unselected items in other sets are intentionally ignored.
-fn selected_variant<'a>(item: Node<'a, '_>) -> Result<Option<&'a str>, &'static str> {
+fn selected_variant<'a>(
+    text: &'a str,
+    attribute: Option<&'a str>,
+) -> Result<Option<&'a str>, &'static str> {
     const INVALID: &str = "Invalid item variant. Select it in PoB2 and export again.";
-    let mut choice = item.attribute("variant").map(str::trim);
-    let text = item.text().unwrap_or_default();
+    let mut choice = attribute.map(str::trim);
     let mut declared = 0usize;
     for line in text.lines().map(str::trim) {
         if line.starts_with("Variant:") {
@@ -520,17 +560,19 @@ fn selected_variant<'a>(item: Node<'a, '_>) -> Result<Option<&'a str>, &'static 
     Ok(Some(value))
 }
 
-fn read_gear(slot: &str, item: Node<'_, '_>, variant: Option<&str>) -> Option<(Gear, Vec<String>)> {
-    let mut raw = item
-        .text()?
-        .lines()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+fn read_gear(slot: &str, text: &str, variant: Option<&str>) -> Option<(Gear, Vec<String>)> {
+    let mut raw = text.lines().map(str::trim).filter(|s| !s.is_empty());
     let first = raw.next()?;
     let rarity = first.strip_prefix("Rarity: ")?.to_ascii_uppercase();
-    let name = clean_label(raw.next()?);
+    // A clipped rare can put "Unique ID:" or "Note:" where its base belongs.
+    // Never let metadata reach the persisted profile via a header field.
+    let label = |raw: &str| {
+        let value = clean_label(raw);
+        (!value.is_empty() && !raw.contains(':') && !raw.starts_with('~')).then_some(value)
+    };
+    let name = label(raw.next()?)?;
     let base = if matches!(rarity.as_str(), "UNIQUE" | "RARE" | "RELIC") {
-        clean_label(raw.next()?)
+        label(raw.next()?)?
     } else if BASES.contains_key(name.as_str()) {
         name.clone()
     } else {
@@ -723,16 +765,22 @@ fn equipment(
         if id == "0" {
             continue;
         }
-        if equipped.insert(id) {
-            let Some(&entry) = defs.get(id) else { continue };
-            let node =
-                entry.ok_or("Duplicate equipped item ID. Export the active item set again.")?;
-            if let Some((item, lines)) = read_gear(slot, node, selected_variant(node)?) {
-                redirected |= node.text().is_some_and(redirects_bonus);
-                gear.push(item);
-                display.push(lines);
-            }
+        if !equipped.insert(id) {
+            return Err(
+                "One item is assigned to multiple active slots. Export the active item set again.",
+            );
         }
+        let entry = defs
+            .get(id)
+            .ok_or("Missing equipped item. Export the active item set again.")?;
+        let node = entry.ok_or("Duplicate equipped item ID. Export the active item set again.")?;
+        let text = gear_body(node.text().unwrap_or_default());
+        let variant = selected_variant(text, node.attribute("variant"))?;
+        let (item, lines) = read_gear(slot, text, variant)
+            .ok_or("Incomplete equipped item. Export the active item set again.")?;
+        redirected |= redirects_bonus(text);
+        gear.push(item);
+        display.push(lines);
     }
     Ok((gear, weapon_set, redirected))
 }
@@ -1400,6 +1448,40 @@ Recurve Bow
     </PathOfBuilding2>"#;
 
     #[test]
+    fn multiline_item_notes_never_reach_the_saved_review_or_gear_checks() {
+        let stat = "10% increased Attack Speed";
+        let clean = import(SAMPLE).unwrap();
+        for marker in [
+            "nOtE: test",
+            "  ~PrIcE 12 ex",
+            "\u{feff}~B/O 1 div",
+            "{crafted}Note:",
+            "N\u{200b}ote: x",
+            "~pri\u{feff}ce 5 chaos",
+            "~b/\u{2060}o 7 div",
+        ] {
+            let note = format!("{stat}\n{marker}\nprivate 987\n+99% to Fire Resistance");
+            let xml = SAMPLE.replace(stat, &note);
+            let review = import(&xml).unwrap();
+            let saved = serde_json::to_string(&review).unwrap();
+            assert!(!saved.contains("private 987") && !saved.contains("+99% to Fire Resistance"));
+            assert_eq!(review.gear[0].lines, clean.gear[0].lines);
+            let extra = format!("{note}\nSelected Variant: 1\nCatalystQuality: 20\nSpell Damage also applies to Attacks");
+            let xml = SAMPLE.replace(stat, &extra);
+            let doc = Document::parse(&xml).unwrap();
+            let mut shown = Vec::new();
+            let (_, _, redirected) = equipment(doc.root_element(), &mut shown).unwrap();
+            assert!(!redirected);
+            assert_eq!(shown[0], clean.gear[0].lines);
+        }
+        let prior = "Éclat\u{200b} du givre\r\n+5 to Strength\r\n";
+        assert_eq!(
+            gear_body(&format!("{prior}N\u{200b}ote: x\nprivate 987")),
+            prior
+        );
+    }
+
+    #[test]
     fn imported_properties_and_granted_skills_are_retained_without_metadata() {
         let properties = [
             "Physical Damage: 10-20",
@@ -1539,7 +1621,8 @@ Recurve Bow
             let filler = "+1 to maximum Life\n".repeat(count);
             let xml = format!("<Item>Rarity: NORMAL\nRecurve Bow\n{filler}{tail}</Item>");
             let doc = Document::parse(&xml).unwrap();
-            let (_, lines) = read_gear("Weapon 1", doc.root_element(), None).unwrap();
+            let (_, lines) =
+                read_gear("Weapon 1", doc.root_element().text().unwrap(), None).unwrap();
             lines.iter().any(|line| line == roll)
         };
         assert!(!read(23, &format!("{roll}\nwhile on Full Life")));
@@ -1974,7 +2057,7 @@ Increases and Reductions to Spell Damage also apply to Attacks
         let input=SAMPLE.replace("526,9240","62034,6872,51850,6735")
             .replace("nodes=\"632\"","nodes=\"632,6872\"")
             .replace("{prefix}10% increased Attack Speed","{range:0.5}+(32-37)% of Armour also applies to Elemental Damage\nAllocates Prism Guard")
-            .replace("</ItemSet>\n      </Items>",r#"<Slot name="Ring 1" itemId="1"/></ItemSet></Items>"#)
+            .replace(r#"<ItemSet id="1">"#,r#"<ItemSet id="1"><Slot name="Ring 1" itemId="1"/>"#)
             .replace("ColdResist","ColdResistOverCap");
         let r = import(&input).unwrap();
         assert!(r.defence.is_none() && r.armour_partial);
@@ -2071,6 +2154,64 @@ Increases and Reductions to Spell Damage also apply to Attacks
                 .any(|(id, _)| matches!(id, 14354 | 46213 | 55625)));
         }
     }
+    #[test]
+    fn armour_breakdown_matches_the_protection_limits() {
+        let xml = SAMPLE.replace(
+            "</Build>",
+            r#"
+          <PlayerStat stat="ArmourAppliesToChaosDamageTaken" value="1500"/>
+          <PlayerStat stat="ArmourAppliesToElementalDamageTaken" value="1250"/>
+          <PlayerStat stat="ArmourAppliesToFireDamageTaken" value="1300"/>
+          </Build>"#,
+        );
+        let report = import(&xml).unwrap();
+        assert_eq!(report.armour_chaos, 1000);
+        assert_eq!(report.armour_shared, 1000);
+        assert_eq!(report.armour_by_element[0], 2000);
+        assert!(report.armour_partial && report.armour_source.contains("Capped"));
+    }
+
+    #[test]
+    fn active_references_distinguish_empty_from_broken_slots() {
+        let slot = r#"<Slot name="Weapon 2" itemId="2"/>"#;
+        for id in ["999", "1"] {
+            let xml = SAMPLE.replace(slot, &format!(r#"<Slot name="Weapon 2" itemId="{id}"/>"#));
+            assert!(import(&xml).is_err());
+        }
+        for empty in ["", r#"<Slot name="Weapon 2" itemId="0"/>"#] {
+            assert_eq!(import(&SAMPLE.replace(slot, empty)).unwrap().gear.len(), 1);
+        }
+    }
+
+    #[test]
+    fn clipped_headers_do_not_persist_metadata() {
+        for xml in [
+            SAMPLE.replace("Akoyan Spear\n", ""),
+            SAMPLE.replace("Shooting Star", "Note: private 123"),
+        ] {
+            assert!(import(&xml).is_err());
+        }
+        assert!(parse_line("Armour: 20 Note: private 123", None, false, true).is_none());
+    }
+
+    #[test]
+    fn comparison_marks_ambiguous_attribute_selection() {
+        for tag in ["group:1", "variant:1"] {
+            let raw = format!("{{{tag}}}+20 to Dexterity");
+            assert!(mod_line(&raw, None, false).is_none());
+            let xml = SAMPLE
+                .replace("Selected Variant: 2", "")
+                .replace("{prefix}10% increased Attack Speed", &raw);
+            let report = import(&xml).unwrap();
+            assert!(report.gear[0]
+                .lines
+                .iter()
+                .any(|s| s == "(unresolved) +20 to Dexterity"));
+        }
+        assert!(parse_line("{variant:1}+20 to Dexterity", Some("2"), false, true).is_none());
+        assert!(parse_line("{disabled}+20 to Dexterity", None, false, true).is_none());
+    }
+
     #[test]
     fn ambiguous_active_items_and_duplicate_snapshots_are_not_merged() {
         for extra in ["<Build/>", "<Tree/>", "<Items/>"] {

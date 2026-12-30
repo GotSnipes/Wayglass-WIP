@@ -187,7 +187,10 @@ pub fn parse(text: &str) -> Option<Stone> {
             }
             class = true;
         }
-        if lower == "unidentified" || lower.contains("unrevealed") {
+        if lower == "unidentified"
+            || lower.starts_with("unidentified (tier ")
+            || lower.contains("unrevealed")
+        {
             return None;
         }
         if lower.starts_with("rarity:") {
@@ -540,7 +543,13 @@ pub(super) fn minimum(i: usize, txt: &str) -> Result<i32, &'static str> {
         txt.parse::<u32>()
             .map_err(|_| "Enter a nonnegative whole number.")?
     };
-    Ok(n.min(if i == 4 { 16 } else { 999 }) as i32)
+    if i == 4 && n > 16 {
+        return Err("Enter a tier from 1 to 16, or 0 to ignore.");
+    }
+    if n > 999 {
+        return Err("Enter a percentage from 0 to 999.");
+    }
+    Ok(n as i32)
 }
 
 // Copy commits the visible edit before reading the filters. Mirror that edit
@@ -665,6 +674,8 @@ mod tests {
     fn rejects_conflicts_and_irrelevant_or_hidden_items() {
         for bad in [
             "Unidentified",
+            "Unidentified (Tier 3)",
+            "22% more Monster Life\nUnidentified (Tier 3)",
             "Item Level: 80",
             "item level: 80",
             "Rarity: Normal",
@@ -807,6 +818,25 @@ mod tests {
         assert!(preview(&app).is_err());
         assert!(!app.commit());
         assert_eq!(preview(&app).unwrap(), at_limit);
+    }
+    #[test]
+    fn over_limit_drafts_never_copy_a_different_filter() {
+        for (i, max) in [(0, 999), (1, 999), (2, 999), (3, 999), (4, 16)] {
+            assert_eq!(minimum(i, &max.to_string()), Ok(max));
+            assert_eq!(minimum(i, ""), Ok(0));
+            let mut app = crate::App::new(true);
+            app.mins[i] = 10;
+            let original = app.stash().unwrap();
+            app.editor = Some(crate::Editor {
+                field: crate::Field::Min(i),
+                text: (max + 1).to_string(),
+                initial: false,
+            });
+            assert!(preview(&app).is_err());
+            assert!(!app.commit());
+            assert_eq!(app.mins[i], 10);
+            assert_eq!(app.stash().unwrap(), original);
+        }
     }
     #[test]
     fn stash_boundary_and_all_integer_thresholds() {

@@ -133,8 +133,7 @@ fn delay(status: u32, header: &str, now: i64) -> u32 {
                     .clamp(0, u32::MAX as i64) as u32,
             )
         })
-        .unwrap_or(0)
-        .min(3600);
+        .unwrap_or(0);
     if status == 429 {
         seconds.max(90)
     } else {
@@ -357,6 +356,7 @@ mod tests {
     fn respect_server_wait_even_across_an_hour_boundary() {
         assert_eq!(delay(429, "", 0), 90);
         assert_eq!(delay(429, "180", 0), 180);
+        assert_eq!(delay(429, "7200", 0), 7200);
         assert_eq!(delay(503, "Fri, 01 Jan 2021 00:01:00 GMT", 1609459200), 60);
         assert_eq!(delay(200, "", 0), 0);
     }

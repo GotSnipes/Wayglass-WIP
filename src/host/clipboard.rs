@@ -1,11 +1,13 @@
 use super::{pid, wide};
 use windows_sys::Win32::{
-    Foundation::{GlobalFree, HWND},
+    Foundation::{GetLastError, GlobalFree, SetLastError, HWND},
     System::{DataExchange::*, Memory::*},
+    UI::WindowsAndMessaging::GetForegroundWindow,
 };
 
 const UNICODE: u32 = 13; // CF_UNICODETEXT
 const MAX_BYTES: usize = 512 * 1024;
+#[derive(Debug)]
 pub(super) enum ReadError {
     Busy,
     Rejected(&'static str),
@@ -35,56 +37,27 @@ fn acquire(window: HWND) -> Result<Open, &'static str> {
     }
 }
 
-/// Keep ownership of the open clipboard through a conditional restore.
-/// A busy clipboard can be retried without retrieving any text twice.
-pub(super) struct Reading {
-    open: Open,
-    pub text: String,
+// Allow a missing owner HWND for compatibility with ownerless game copies.
+// An existing owner whose PID cannot be resolved must never match.
+fn owner_allowed(game_pid: u32, owner_pid: Option<u32>) -> bool {
+    game_pid != 0 && owner_pid.is_none_or(|owner| owner == game_pid)
 }
-impl Reading {
-    pub fn restore(&self, text: &str, expected: u32) -> Result<(), &'static str> {
-        if unsafe { GetClipboardSequenceNumber() } != expected {
-            return Err("Clipboard changed. The newer copy was retained.");
-        }
-        replace(&self.open, text)
-    }
-    pub fn into_text(self) -> String {
-        self.text
-    }
-}
-pub(super) fn read(window: HWND, game: Option<HWND>) -> Result<Reading, ReadError> {
-    let open = acquire(window).map_err(|_| ReadError::Busy)?;
-    let text = read_locked(&open, game)?;
-    Ok(Reading { open, text })
-}
-fn read_locked(_lock: &Open, game: Option<HWND>) -> Result<String, ReadError> {
+
+/// Only called for a fresh clipboard sequence after an item hotkey.
+pub(super) fn read(window: HWND, game: HWND, expected: u32) -> Result<String, ReadError> {
     use ReadError::{Busy, Rejected};
+    let _open = acquire(window).map_err(|_| Busy)?;
     unsafe {
-        if let Some(game) = game {
-            let owner = GetClipboardOwner();
-            if !owner.is_null() && pid(owner) != pid(game) {
-                return Err(Rejected("Clipboard belongs to another window."));
-            }
+        // Recheck under the lock before asking Windows for any text.
+        if game != GetForegroundWindow() || expected != GetClipboardSequenceNumber() {
+            return Err(Rejected("Item copy changed. Try again."));
+        }
+        let owner = GetClipboardOwner();
+        if !owner_allowed(pid(game), (!owner.is_null()).then(|| pid(owner))) {
+            return Err(Rejected("Clipboard belongs to another window."));
         }
         if IsClipboardFormatAvailable(UNICODE) == 0 {
-            if game.is_some() {
-                return Err(Busy);
-            }
-            if CountClipboardFormats() != 0 {
-                return Err(Rejected("Clipboard restoration requires plain text."));
-            }
-            return Ok(String::new());
-        }
-        if game.is_none() {
-            // Don't silently turn an image, rich text, or a file transfer into
-            // plain text when the user requested clipboard restoration.
-            let mut format = EnumClipboardFormats(0);
-            while format != 0 {
-                if !matches!(format, 1 | 7 | UNICODE | 16) {
-                    return Err(Rejected("Clipboard restoration requires plain text."));
-                }
-                format = EnumClipboardFormats(format);
-            }
+            return Err(Busy);
         }
         let handle = GetClipboardData(UNICODE);
         if handle.is_null() {
@@ -98,36 +71,47 @@ fn read_locked(_lock: &Open, game: Option<HWND>) -> Result<String, ReadError> {
         if data.is_null() {
             return Err(Busy);
         }
-        let slice = std::slice::from_raw_parts(data, bytes / 2);
-        let result = slice
-            .iter()
-            .position(|&x| x == 0)
-            .ok_or("Invalid clipboard text.")
-            .and_then(|end| {
-                String::from_utf16(&slice[..end]).map_err(|_| "Invalid clipboard text.")
-            });
+        let result = item_text(data, bytes / 2);
         GlobalUnlock(handle);
-        result.map_err(Rejected)
+        result
     }
 }
 
-/// Called only for a deliberate regex copy or an opted-in price check restore.
-/// A subsequent user copy always wins, even if it occurs during a restore.
-pub(super) fn write(window: HWND, text: &str) -> Result<(), &'static str> {
-    let open = acquire(window)?;
-    replace(&open, text)
+/// The caller holds a locked CF_UNICODETEXT buffer of `capacity`
+/// UTF-16 units. Check only the header before decoding, even for a null
+/// clipboard owner. Never copy allocation padding after the first NUL.
+unsafe fn item_text(data: *const u16, capacity: usize) -> Result<String, ReadError> {
+    use ReadError::Rejected;
+    let start = usize::from(capacity != 0 && *data == 0xfeff);
+    let starts = |prefix: &str| {
+        prefix
+            .encode_utf16()
+            .enumerate()
+            .all(|(i, unit)| start + i < capacity && *data.add(start + i) == unit)
+    };
+    if !starts("Item Class: ") && !starts("Rarity: ") {
+        return Err(Rejected("No item was copied. Hover an item and try again."));
+    }
+    let end = (start..capacity)
+        .find(|&i| *data.add(i) == 0)
+        .ok_or(Rejected("Invalid clipboard text."))?;
+    String::from_utf16(std::slice::from_raw_parts(data, end))
+        .map_err(|_| Rejected("Invalid clipboard text."))
 }
-fn replace(_lock: &Open, text: &str) -> Result<(), &'static str> {
+
+/// Copy regex is a write-only operation. Prepare the complete replacement
+/// before clearing the clipboard. Never request, back up or restore old data.
+pub(super) fn write(window: HWND, text: &str) -> Result<(), &'static str> {
+    if text.is_empty() || text.contains('\0') || text.encode_utf16().count() > 250 {
+        return Err("Stash regex must be 1–250 characters.");
+    }
     let data = wide(text);
+    let _open = acquire(window)?;
     unsafe {
-        if text.is_empty() {
-            return if EmptyClipboard() != 0 {
-                Ok(())
-            } else {
-                Err("Could not restore the empty clipboard.")
-            };
-        }
-        let handle = GlobalAlloc(GMEM_MOVEABLE, data.len() * 2);
+        let handle = GlobalAlloc(
+            GMEM_MOVEABLE | GMEM_ZEROINIT,
+            std::mem::size_of_val(data.as_slice()),
+        );
         if handle.is_null() {
             return Err("Could not allocate clipboard storage.");
         }
@@ -137,55 +121,54 @@ fn replace(_lock: &Open, text: &str) -> Result<(), &'static str> {
             return Err("Could not prepare clipboard storage.");
         }
         std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, data.len());
-        GlobalUnlock(handle);
-        let mut old_data = std::ptr::null_mut();
-        let mut old_bytes = 0usize;
-        if IsClipboardFormatAvailable(UNICODE) != 0 {
-            let prev = GetClipboardData(UNICODE);
-            if !prev.is_null() {
-                let len = GlobalSize(prev);
-                if len >= 2 && len <= MAX_BYTES {
-                    let src = GlobalLock(prev) as *const u8;
-                    if !src.is_null() {
-                        old_data = GlobalAlloc(GMEM_MOVEABLE, len);
-                        if !old_data.is_null() {
-                            let dst = GlobalLock(old_data) as *mut u8;
-                            if !dst.is_null() {
-                                std::ptr::copy_nonoverlapping(src, dst, len);
-                                GlobalUnlock(old_data);
-                                old_bytes = len;
-                            } else {
-                                GlobalFree(old_data);
-                                old_data = std::ptr::null_mut();
-                            }
-                        }
-                        GlobalUnlock(prev);
-                    }
-                }
-            }
+        // For this single lock, zero with no error means fully unlocked.
+        SetLastError(0);
+        if GlobalUnlock(handle) != 0 || GetLastError() != 0 {
+            GlobalFree(handle);
+            return Err("Could not unlock clipboard storage.");
         }
         if EmptyClipboard() == 0 {
             GlobalFree(handle);
-            if !old_data.is_null() {
-                GlobalFree(old_data);
-            }
-            return Err("Windows could not accept the clipboard text.");
+            return Err("Windows could not clear the clipboard.");
         }
         if SetClipboardData(UNICODE, handle).is_null() {
             GlobalFree(handle);
-            if !old_data.is_null() && old_bytes > 0 {
-                if SetClipboardData(UNICODE, old_data).is_null() {
-                    GlobalFree(old_data);
-                }
-            } else if !old_data.is_null() {
-                GlobalFree(old_data);
-            }
-            return Err("Windows could not accept the clipboard text.");
+            return Err("Clipboard cleared, but Windows could not copy the regex.");
         }
-        if !old_data.is_null() {
-            GlobalFree(old_data);
-        }
-        // Ownership of `handle` passed to the OS.
+        // Only a successful SetClipboardData transfers ownership to Windows.
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_pid_lookups_are_not_ownerless_copies() {
+        assert!(owner_allowed(43, Some(43)));
+        assert!(owner_allowed(43, None));
+        assert!(!owner_allowed(43, Some(44)));
+        assert!(!owner_allowed(43, Some(0)));
+        assert!(!owner_allowed(0, Some(0)));
+        assert!(!owner_allowed(0, None));
+    }
+
+    #[test]
+    fn item_capture_rejects_non_items_and_ignores_allocation_padding() {
+        let decode = |buf: &[u16]| unsafe { item_text(buf.as_ptr(), buf.len()) };
+        for header in ["Item Class: Rings", "\u{feff}Rarity: Rare"] {
+            let mut data = wide(header);
+            data.extend([0xd800, 0]);
+            assert_eq!(decode(&data).unwrap(), header);
+        }
+        for text in ["", "Rarity", "an unrelated copy", "chat\nItem Class: Rings"] {
+            assert!(decode(&wide(text)).is_err());
+        }
+        let mut data = wide("Rarity: Rare");
+        data.pop();
+        assert!(decode(&data).is_err());
+        data.extend([0xd800, 0]);
+        assert!(decode(&data).is_err());
     }
 }

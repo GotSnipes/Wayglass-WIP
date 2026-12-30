@@ -1,4 +1,4 @@
-use std::{cell::RefCell, collections::HashMap, path::Path, ptr::null_mut};
+use std::{cell::RefCell, collections::HashMap, ptr::null_mut};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*};
 pub const FG: u32 = 0xf0e6d2;
 pub const DUST: u32 = 0xc4b8a3;
@@ -763,7 +763,8 @@ impl Canvas {
             std::slice::from_raw_parts(self.bits, (self.w * self.h * 4) as usize).to_vec()
         }
     }
-    pub fn save(&self, p: &Path) {
+    #[cfg(test)]
+    pub fn save(&self, p: &std::path::Path) {
         unsafe {
             GdiFlush();
             let mut v = Vec::new();

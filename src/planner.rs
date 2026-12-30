@@ -360,7 +360,7 @@ impl App {
             );
             fitted(
                 c,
-                "Import a PoB2 build with equipped items.\n\nHover over a replacement and press Ctrl+F.\nChoose Compare, then Plan swap.",
+                &host::item_hint("Import a PoB2 build with equipped items.\n\nHover over a replacement and press Ctrl+F.\nChoose Compare, then Plan swap."),
                 (43, 300, 402, 114),
                 16,
                 FG,
@@ -525,6 +525,7 @@ impl App {
             self.line(c, 512);
         }
         let hint = self.plan_hint();
+        let hint = host::item_hint(&hint);
         let area = (23, 528, 442, 20);
         let (label, size) = character::fitted_name(c, &hint, area, 14, 1);
         c.text(label, area, size, FG, 1);

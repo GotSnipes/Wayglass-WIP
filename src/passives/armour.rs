@@ -55,9 +55,9 @@ impl Parts {
             .parse::<i32>()
             .ok();
         let tail = which[kind.len()..].trim();
-        let Some(n) = fixed.filter(|n| {
-            (0..=1000).contains(n) && matches!(tail, "damage" | "damage from hits")
-        }) else {
+        let Some(n) = fixed
+            .filter(|n| (0..=1000).contains(n) && matches!(tail, "damage" | "damage from hits"))
+        else {
             if active && tail.contains(" and ") {
                 for (j, k) in KINDS.iter().enumerate() {
                     if which.contains(&k.to_ascii_lowercase()) {
@@ -139,7 +139,10 @@ pub(super) fn calculate(
                         && n.attribute("nodeId").and_then(|s| s.parse::<u32>().ok()) == Some(*id)
                 })
             {
-                let Some(val) = node.attribute("effectId").and_then(|s| s.parse::<u32>().ok()) else {
+                let Some(val) = node
+                    .attribute("effectId")
+                    .and_then(|s| s.parse::<u32>().ok())
+                else {
                     conflict = true;
                     break;
                 };
@@ -178,11 +181,21 @@ pub(super) fn calculate(
     }
     let mut result = Armour::default();
     let mut values = [0; 5];
+    let mut limited = false;
     let mut exported = false;
     let mut labels = Vec::new();
     for (i, kind) in KINDS.iter().enumerate() {
         let key = format!("ArmourAppliesTo{kind}DamageTaken");
-        if let Some(&n) = stats.get(key.as_str()).filter(|n| (0..=2000).contains(*n)) {
+        // Match the manual/shared and chaos fields and the final per-type
+        // protection limits. The shared contribution consumes room first.
+        let limit = if i == 0 || i == 4 {
+            1000
+        } else {
+            2000 - values[0]
+        };
+        if let Some(&raw) = stats.get(key.as_str()).filter(|n| **n >= 0) {
+            let n = raw.min(limit);
+            limited |= raw != n;
             // An exported component replaces just that component, even at zero.
             values[i] = n;
             exported = true;
@@ -192,10 +205,8 @@ pub(super) fn calculate(
             continue;
         }
         let total = parts.from_gear[i] + parts.from_tree[i];
-        let capped = total.min(2000);
-        if total > 2000 {
-            result.partial = true;
-        }
+        let capped = total.min(limit);
+        limited |= total > limit;
         result.partial |= parts.unresolved[i];
         result.estimated |= capped > 0;
         values[i] = capped;
@@ -249,7 +260,15 @@ pub(super) fn calculate(
         }
         .into();
     }
-    if result.partial {
+    if limited {
+        result.partial = true;
+        notes
+            .push("Armour shares exceed local limits. Check the capped values in Defences.".into());
+        result.summary = format!(
+            "Capped · Elemental {}% · Chaos {}%",
+            result.shared, result.chaos
+        );
+    } else if result.partial {
         notes.push("Some armour bonuses need a condition or a confirmed roll. Check the totals in Defences.".into());
     }
     result

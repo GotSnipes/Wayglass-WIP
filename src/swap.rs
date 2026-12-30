@@ -108,9 +108,13 @@ fn hand(category: &str) -> bool {
         )
 }
 
+// A copied reference is held in memory only. Give it a distinct internal
+// slot so the PoB import limit cannot be mistaken for a tooltip limit.
+const SAVED_WEAPON: &str = "Saved weapon";
+
 fn active_hand(g: &Gear) -> Option<&'static str> {
     match g.slot.as_str() {
-        "Weapon 1" | "Weapon 2" => HANDS.get(g.base.as_str()).copied(),
+        "Weapon 1" | "Weapon 2" | SAVED_WEAPON => HANDS.get(g.base.as_str()).copied(),
         _ => None,
     }
 }
@@ -195,6 +199,34 @@ fn candidate(copied: &str) -> Result<Candidate<'_>, &'static str> {
     if !body.iter().any(|s| *s != "--------") {
         return Err(invalid);
     }
+    // Every advanced affix heading needs its own effect, even if an earlier
+    // modifier was complete. A note, property or status cannot supply it.
+    for (i, header) in body.iter().enumerate() {
+        if !header.starts_with('{') {
+            continue;
+        }
+        let Some(&effect) = body.get(i + 1) else {
+            return Err(invalid);
+        };
+        if !header.ends_with('}')
+            || effect.starts_with(['{', '('])
+            || matches!(
+                effect,
+                "--------"
+                    | "Corrupted"
+                    | "Twice Corrupted"
+                    | "Double Corrupted"
+                    | "Mirrored"
+                    | "Sanctified"
+                    | "Split"
+            )
+            || (effect.contains(':')
+                && !starts_with_any(effect, &["Bonded:", "Grants Skill:"])
+                && !(effect.ends_with(':') && conditional(&effect.to_ascii_lowercase())))
+        {
+            return Err(invalid);
+        }
+    }
     // A clipped tooltip can end just after the item level or an advanced
     // modifier heading. That does not establish a zero-resistance item.
     if item.rarity != "Normal"
@@ -265,15 +297,16 @@ pub fn weapon_reference(copied: &str) -> Option<Review> {
     let item = candidate(&clean).ok()?;
     if !item.category.starts_with("weapon.")
         || HANDS.get(parsed.base.as_str()) != Some(&item.category)
+        || item.body.len() > 100
     {
         return None;
     }
     Some(Review {
         gear: vec![Gear {
-            slot: "Weapon 1".into(),
+            slot: SAVED_WEAPON.into(),
             name: item.name,
             base: parsed.base,
-            lines: item.body.iter().take(100).map(|s| s.to_string()).collect(),
+            lines: item.body.into_iter().map(String::from).collect(),
             ..Default::default()
         }],
         ..Default::default()
@@ -425,8 +458,9 @@ impl Totals {
         let mut preceded_by_condition = false;
         while let Some(line) = lines.next() {
             let conditional_prefix = preceded_by_condition;
-            preceded_by_condition =
-                conditional(&line) && (line.ends_with(',') || line.ends_with(':'));
+            // A leading condition can wrap before its roll without punctuation.
+            // Suffix conditions already consumed below never reach this branch.
+            preceded_by_condition = conditional(&line);
             if line.starts_with('{') || line.starts_with("note:") || line.starts_with("requires:") {
                 continue;
             }
@@ -475,7 +509,7 @@ impl Totals {
                 // Consume it here so it does not become a second modifier.
                 // A comma or colon introduces the following roll instead.
                 let suffix = lines
-                    .next_if(|next| conditional(next) && !next.contains([',', ':']))
+                    .next_if(|next| conditional(next) && !next.ends_with([',', ':']))
                     .is_some();
                 if conditional_prefix || suffix {
                     result.unknown |= mask;
@@ -536,10 +570,11 @@ pub fn compare(review: &Review, copied: &str) -> Result<Vec<Comparison>, &'stati
             notes.push("Different weapon type. Preview only. Check both hands in PoB2.".into());
         }
         let mut unknown = before.unknown | after.unknown;
+        let saved_weapon = gear.slot == SAVED_WEAPON;
         // The import keeps at most 24 lines per item. At that boundary we
         // cannot prove the exported item has no extra lines.
         if crate::passives::properties_only(&gear.lines)
-            || gear.lines.len() >= 24
+            || (!saved_weapon && gear.lines.len() >= 24)
             || gear.lines.iter().any(|s| s.starts_with("Unidentified"))
         {
             unknown = ALL;
@@ -558,10 +593,20 @@ pub fn compare(review: &Review, copied: &str) -> Result<Vec<Comparison>, &'stati
             notes.push("Modifier scaling can change the result.".into());
         }
         options.push(Comparison {
-            slot: gear.slot.clone(),
+            // Keep the original hand selection stable when the reference is cleared.
+            slot: if saved_weapon {
+                "Weapon 1".into()
+            } else {
+                gear.slot.clone()
+            },
             category: item.category,
             preview_only,
-            rolls: crate::rolls::compare(item.category, &gear.lines, &item.body),
+            rolls: crate::rolls::compare_with_source(
+                item.category,
+                &gear.lines,
+                &item.body,
+                saved_weapon,
+            ),
             equipped: trade::display_text(&gear.name),
             candidate: item.name.clone(),
             before: before.values,
@@ -783,6 +828,21 @@ mod tests {
     }
 
     #[test]
+    fn wrapped_prefix_without_punctuation_never_becomes_a_permanent_roll() {
+        let r = Totals::read(
+            "While on Low Life\n+8% to Cold Resistance\n+10% to Fire Resistance".lines(),
+        );
+        assert_eq!(r.values, [10, 0, 0, 0]);
+        assert_eq!(r.unknown, 0b0010);
+        let r = Totals::read(
+            "+8% to Cold Resistance\nwhile moving, attacking or casting\n+10% to Fire Resistance"
+                .lines(),
+        );
+        assert_eq!(r.values, [10, 0, 0, 0]);
+        assert_eq!(r.unknown, 0b0010);
+    }
+
+    #[test]
     fn wrapped_resistance_condition_only_marks_the_affected_types() {
         let r = Totals::read("+12% to Cold and Lightning Resistances\nper equipped item with a Fire Resistance Modifier\n+9% to Fire Resistance".lines());
         assert_eq!(r.values, [9, 0, 0, 0]);
@@ -802,6 +862,63 @@ mod tests {
         let full = format!("{clipped}\n--------\n25% increased Spell Damage");
         assert_eq!(kind(&full), Some("weapon.wand"));
         assert!(weapon_reference(&full).is_some());
+    }
+
+    #[test]
+    fn complete_saved_bows_keep_all_rolls_beyond_the_import_limit() {
+        let bow = "Item Class: Bows\nRarity: Rare\nAsh Wing\nRider Bow\n--------\n\
+            Quality: +20% (augmented)\nPhysical Damage: 40-60\nChaos Damage: 5 to 15 (chaos)\n\
+            Critical Hit Chance: 5.00%\nAttacks per Second: 1.40\n--------\n\
+            Requirements:\nLevel: 65\nDex: 120\n--------\nSockets: S S\n--------\n\
+            Item Level: 82\n--------\n{ Implicit Modifier }\n+6 to Dexterity\n--------\n\
+            { Prefix Modifier (Tier: 2) }\nAdds 5 to 15 Chaos Damage\n\
+            { Suffix Modifier (Tier: 2) }\n+20% to Fire Resistance\n\
+            { Suffix Modifier (Tier: 1) }\n+12% to Cold Resistance\n+4 to Strength";
+        let other = bow.replace("+20% to Fire", "+25% to Fire");
+        for (old, new, change, shown) in [
+            (bow, other.as_str(), 5, "+5%"),
+            (other.as_str(), bow, -5, "-5%"),
+        ] {
+            let mut reference = weapon_reference(old).unwrap();
+            assert_eq!(reference.gear[0].lines.len(), 24);
+            let row = &compare(&reference, new).unwrap()[0];
+            assert_eq!(row.slot, "Weapon 1");
+            assert_eq!(row.partial, [false; 4]);
+            assert_eq!(row.delta[0], change);
+            assert!(row
+                .rolls
+                .iter()
+                .any(|r| r.full.contains("Fire Resistance") && r.delta == shown));
+
+            reference.gear[0].slot = "Weapon 1".into();
+            let imported = &compare(&reference, new).unwrap()[0];
+            assert_eq!(imported.partial, [true; 4]);
+            assert!(imported
+                .rolls
+                .iter()
+                .any(|r| r.full.contains("Fire Resistance") && r.delta == "Check"));
+        }
+        let full = format!("{bow}{}", "\n--------".repeat(76));
+        assert!(weapon_reference(&full).is_some());
+        assert!(weapon_reference(&format!("{full}\n+10 to Strength")).is_none());
+    }
+
+    #[test]
+    fn earlier_roll_does_not_complete_a_dangling_affix() {
+        let r = snapshot(vec![gear("Ring 1", "Ruby Ring", "+30% to Fire Resistance")]);
+        let clipped = ring("+24 to maximum Life\n{ Suffix Modifier (Tier: 1) }");
+        for tail in [
+            "",
+            "\n--------\nCorrupted",
+            "\nCorrupted",
+            "\nNote: ~price 1 chaos",
+            "\nArmour: 125",
+            "\n{ Prefix Modifier }\n+5 to Strength",
+        ] {
+            assert!(compare(&r, &format!("{clipped}{tail}")).is_err());
+        }
+        let intact = format!("{clipped}\n+25% to Fire Resistance");
+        assert_eq!(compare(&r, &intact).unwrap()[0].delta[0], -5);
     }
 
     #[test]

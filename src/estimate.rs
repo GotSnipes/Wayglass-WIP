@@ -170,7 +170,6 @@ mod tests {
     fn locally_priced_items_and_league_isolation() {
         for sample in [RING, CHEST] {
             let q = evaluate(sample).expect("sufficient recognized gear modifiers");
-            eprintln!("Local example {q:?}");
             assert_eq!(q.count, 10);
             assert!(q.median > 0. && q.high >= q.low);
             assert!(matches!(

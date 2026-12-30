@@ -55,6 +55,9 @@ impl App {
             });
         }
     }
+    pub(super) fn has_swap_history(&self) -> bool {
+        self.history.iter().any(|loc| loc.page == Page::Swap)
+    }
     pub(super) fn reset_build_locations(&mut self) {
         for loc in &mut self.history {
             if matches!(

@@ -30,7 +30,7 @@ static ROLL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"([0-9])\([+-]?[0-9]+(?:\.[0-9]+)?(?:-[+-]?[0-9]+(?:\.[0-9]+)?)?\)").unwrap()
 });
 static PROPERTY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^([0-9]+(?:\.[0-9]+)?)(?:-([0-9]+))?(%?)(?: \((?:cold|fire|lightning)\))?$")
+    Regex::new(r"(?i)^([0-9]+(?:\.[0-9]+)?)(?:\s*(?:-|to)\s*([0-9]+(?:\.[0-9]+)?))?(%?)(?:\s*\((cold|fire|lightning|physical|chaos)\))?$")
         .unwrap()
 });
 static ARROWS: LazyLock<Regex> = LazyLock::new(|| {
@@ -128,6 +128,8 @@ fn parse(s: &str) -> Option<(String, Pair, bool, bool)> {
     let label = match name {
         "Critical Strike Chance" => "Critical Hit Chance",
         "Evasion" => "Evasion Rating",
+        "Chance to Block" => "Block Chance",
+        "Accuracy" => "Accuracy Rating",
         "Physical Damage"
         | "Elemental Damage"
         | "Fire Damage"
@@ -141,7 +143,6 @@ fn parse(s: &str) -> Option<(String, Pair, bool, bool)> {
         | "Evasion Rating"
         | "Spirit"
         | "Runic Ward"
-        | "Accuracy"
         | "Accuracy Rating"
         | "Attack Speed"
         | "Cast Speed"
@@ -154,8 +155,7 @@ fn parse(s: &str) -> Option<(String, Pair, bool, bool)> {
         | "Deflection Rating"
         | "Block Chance"
         | "Quality"
-        | "Reload Time"
-        | "Chance to Block" => name,
+        | "Reload Time" => name,
         _ => return None,
     };
     let raw = raw.strip_prefix('+').unwrap_or(raw);
@@ -164,6 +164,16 @@ fn parse(s: &str) -> Option<(String, Pair, bool, bool)> {
         let mut hi = 0.;
         for part in raw.split(", ") {
             let c = PROPERTY.captures(part)?;
+            if !c[3].is_empty()
+                || c.get(4).is_some_and(|tag| {
+                    matches!(
+                        tag.as_str().to_ascii_lowercase().as_str(),
+                        "physical" | "chaos"
+                    )
+                })
+            {
+                return None;
+            }
             let (l, h) = (num(&c[1])?, num(c.get(2)?.as_str())?);
             if h < l {
                 return None;
@@ -174,9 +184,17 @@ fn parse(s: &str) -> Option<(String, Pair, bool, bool)> {
         return Some((label.into(), (lo, Some(hi)), false, true));
     }
     let c = PROPERTY.captures(raw)?;
+    if let Some(tag) = c.get(4) {
+        if !label
+            .strip_suffix(" Damage")?
+            .eq_ignore_ascii_case(tag.as_str())
+        {
+            return None;
+        }
+    }
     let lo = num(&c[1])?;
     let hi = c.get(2).and_then(|v| num(v.as_str()));
-    if hi.is_some_and(|h| h < lo) {
+    if hi.is_some_and(|h| h < lo || !label.ends_with(" Damage") || !c[3].is_empty()) {
         return None;
     }
     Some((
@@ -186,12 +204,25 @@ fn parse(s: &str) -> Option<(String, Pair, bool, bool)> {
         true,
     ))
 }
-fn clean(raw: &str) -> String {
+fn clean(raw: &str) -> (String, bool) {
     let s = trade::display_text(raw)
         .replace(['−', '–', '—'], "-")
         .replace('\u{200b}', "");
     let mut s = s.trim();
-    while let Some((body, tag)) = s.rsplit_once(" (") {
+    let mut unscalable = false;
+    loop {
+        // Flags can appear on either side of the modifier source. Keep the
+        // uncertainty on the value without changing the matching label.
+        if let Some((body, flag)) = s.rsplit_once(" - ") {
+            if flag.eq_ignore_ascii_case("unscalable value") {
+                unscalable = true;
+                s = body;
+                continue;
+            }
+        }
+        let Some((body, tag)) = s.rsplit_once(" (") else {
+            break;
+        };
         if !matches!(
             tag.to_ascii_lowercase().as_str(),
             "implicit)"
@@ -210,7 +241,7 @@ fn clean(raw: &str) -> String {
         s = body;
     }
     let s = ROLL.replace_all(s, "$1");
-    NUMBER_TOKEN
+    let normalized = NUMBER_TOKEN
         .replace_all(&s, |m: &regex::Captures<'_>| {
             if GROUPED.is_match(&m[0]) {
                 m[0].replace([',', ' '], "")
@@ -218,16 +249,45 @@ fn clean(raw: &str) -> String {
                 m[0].to_string()
             }
         })
-        .into_owned()
+        .into_owned();
+    (normalized, unscalable)
+}
+fn before_note<T: AsRef<str>>(lines: &[T]) -> &[T] {
+    let end = lines.iter().position(|raw| {
+        let line = raw.as_ref().trim_start_matches('\u{feff}').trim_start();
+        ["Note:", "~price", "~b/o"].iter().any(|prefix| {
+            line.get(..prefix.len())
+                .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
+        })
+    });
+    &lines[..end.unwrap_or(lines.len())]
 }
 fn split_condition(s: &str) -> bool {
     let l = s.to_ascii_lowercase();
     swap::conditional(&l) || l.ends_with(" if") || l.ends_with(" while") || l.ends_with(" when")
 }
+#[cfg(test)]
 pub fn compare(category: &str, old: &[String], new: &[&str]) -> Vec<Row> {
+    compare_with_source(category, old, new, false)
+}
+
+pub(super) fn compare_with_source(
+    category: &str,
+    old: &[String],
+    new: &[&str],
+    saved_weapon: bool,
+) -> Vec<Row> {
     let mut map: BTreeMap<(String, bool, bool), Entry> = BTreeMap::new();
-    let mut incomplete =
-        old.len() >= 24 || new.len() > 100 || old.iter().any(|v| v.starts_with("Unidentified"));
+    // Note continuations must not affect truncation or neighbouring conditions.
+    let old = before_note(old);
+    let new = before_note(new);
+    // A clipped list can omit another contribution to a matched modifier.
+    // A single unresolved roll elsewhere does not make every match uncertain.
+    let truncated = (!saved_weapon && old.len() >= 24)
+        || old.len() > 100
+        || new.len() > 100
+        || old.iter().any(|v| v.starts_with("Unidentified"));
+    let mut incomplete = truncated;
     for (i, lines) in [
         old.iter().map(String::as_str).collect::<Vec<_>>(),
         new.to_vec(),
@@ -236,27 +296,24 @@ pub fn compare(category: &str, old: &[String], new: &[&str]) -> Vec<Row> {
     .enumerate()
     {
         for (idx, raw) in lines.iter().take(100).enumerate() {
-            if raw.starts_with("Note:") || raw.starts_with("~price") || raw.starts_with("~b/o") {
-                break;
-            }
             if raw.len() > 300 || raw.starts_with('{') {
                 continue;
             }
-            let s = clean(raw);
+            let (s, unscalable) = clean(raw);
             let line = s.strip_prefix("(unresolved) ").unwrap_or(&s);
             // A range without a recorded roll supplies only the identity of
             // the modifier. Never add a placeholder or a range endpoint.
             let identity = UNKNOWN_RANGE.replace_all(line, "0");
             let unrolled = identity != line;
             let Some((label, val, pct, prop)) = parse(&identity) else {
-                if line != s || line.contains('(') && line.contains('-') {
+                if unscalable || line != s || line.contains('(') && line.contains('-') {
                     incomplete = true
                 }
                 continue;
             };
             let unclear = unrolled
                 || s != line
-                || line.contains("unscalable value")
+                || unscalable
                 || lines.get(idx + 1).is_some_and(|s| split_condition(s))
                 || idx > 0 && split_condition(lines[idx - 1]);
             let entry = map
@@ -313,7 +370,7 @@ pub fn compare(category: &str, old: &[String], new: &[&str]) -> Vec<Row> {
                 Some((n, None)) => format!("{}{unit}", fmt(n)),
             };
             let [a, b] = r.values;
-            let delta = if r.check {
+            let delta = if r.check || (truncated && !r.property) {
                 "Check".into()
             } else {
                 match (a, b) {
@@ -357,6 +414,70 @@ mod tests {
     use super::*;
 
     #[test]
+    fn property_aliases_compare_as_one_row() {
+        let rows = compare(
+            "armour.shield",
+            &["Chance to Block: 25%".into()],
+            &["Block Chance: 30% (augmented)"],
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].delta, "+5%");
+        let rows = compare(
+            "weapon.bow",
+            &["Accuracy: 125".into()],
+            &["Accuracy Rating: 130 (augmented)"],
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].delta, "+5");
+    }
+
+    #[test]
+    fn typed_damage_ranges_accept_both_separators_and_reject_mismatched_tags() {
+        let rows = compare(
+            "weapon.bow",
+            &["Chaos Damage: 5 to 15 (chaos)".into()],
+            &["Chaos Damage: 8-20"],
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].delta, "+3/+5");
+        for invalid in [
+            "Chaos Damage: 5 to 15 (fire)",
+            "Elemental Damage: 5 to 15 (chaos)",
+            "Physical Damage: 20 to 8 (physical)",
+            "Armour: 5 to 15",
+        ] {
+            assert!(parse(invalid).is_none(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn clipped_modifier_lists_do_not_imply_complete_totals() {
+        let mut old = vec!["+20 to maximum Life".to_string()];
+        old.resize(24, "+1 to Strength".into());
+        let new = ["+35 to maximum Life"];
+        let rows = compare("accessory.ring", &old, &new);
+        assert_eq!(rows[0].delta, "Check");
+        let rows = compare("accessory.ring", &old[..23], &new);
+        assert_eq!(rows[0].delta, "+15");
+
+        old[1] = "Armour: 100".into();
+        let rows = compare("armour.chest", &old, &["Armour: 120"]);
+        assert_eq!(rows[0].delta, "+20");
+    }
+
+    #[test]
+    fn unresolved_other_modifiers_do_not_mask_known_deltas() {
+        let old = [
+            "+20 to maximum Life".into(),
+            "(unresolved) +(2-5) to Strength".into(),
+            "(unresolved) grants (1-3) additional charges".into(),
+        ];
+        let rows = compare("accessory.ring", &old, &["+35 to maximum Life"]);
+        assert_eq!(rows[0].delta, "+15");
+        assert_eq!(rows[1].delta, "Check");
+    }
+
+    #[test]
     fn unknown_roll_never_leaves_a_partial_delta() {
         let fixed = "+20 to maximum Life";
         let unknown = "(unresolved) +(10-20) to maximum Life";
@@ -368,6 +489,39 @@ mod tests {
             );
             assert_eq!(r.len(), 1);
             assert_eq!((&*r[0].old, &*r[0].new, &*r[0].delta), ("—", "35", "Check"));
+        }
+    }
+
+    #[test]
+    fn unscalable_values_share_the_original_row_without_a_false_loss() {
+        let fixed = "+20 to maximum Life";
+        for marked in [
+            "+35 to maximum Life — unscalable value",
+            "+35(30-40) to maximum Life (implicit) — Unscalable Value",
+            "+35 to maximum Life — UNSCALABLE VALUE (rune)",
+            "(unresolved) +(30-40) to maximum Life — Unscalable Value",
+        ] {
+            for (left, right, expected) in [
+                (fixed, marked, ("20", "—", "Check")),
+                (marked, fixed, ("—", "20", "Check")),
+            ] {
+                let r = compare("accessory.ring", &[left.into()], &[right]);
+                assert_eq!(r.len(), 1, "{marked}");
+                assert_eq!((&*r[0].old, &*r[0].new, &*r[0].delta), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn mixed_case_notes_never_add_rolls_or_trigger_clipping() {
+        for note in ["\tnOtE:\tprivate", "~PRICE\t1 divine", "  ~B/o\t2 chaos"] {
+            let mut old = vec!["+20 to maximum Life".into(), note.to_string()];
+            old.resize(24, "Unidentified".into());
+            let mut new = vec!["+35 to maximum Life", note];
+            new.resize(101, "+30 to Strength");
+            let r = compare("accessory.ring", &old, &new);
+            assert_eq!(r.len(), 1);
+            assert_eq!(r[0].delta, "+15");
         }
     }
 
@@ -406,7 +560,7 @@ Bow Attacks fire an additional Arrow</Item>
             "Armour: 3,01",
             "Adds 1 to 3 45 Fire Damage",
         ] {
-            assert!(parse(&clean(malformed)).is_none(), "{malformed}");
+            assert!(parse(&clean(malformed).0).is_none(), "{malformed}");
         }
     }
 }

@@ -1,4 +1,14 @@
-# Wayglass 2.0.12 player guide
+# Wayglass 2.0.14 player guide
+
+## What stays on your PC
+
+Wayglass saves settings, your optional character link and the imported build summary in `%APPDATA%\Wayglass Community\profile.json`. The file can contain equipment and passive choices. Keep it private. If Wayglass cannot read it at startup, it pauses saving until you resolve the problem and restart. If an older import included seller notes, reimport the build to replace the stored summary.
+
+There is no activity log or error log. Errors appear in the panel. Item checks can replace the Windows clipboard. Copying a Waystone filter also replaces clipboard text. Wayglass does not keep a copy of the previous clipboard.
+
+Both editions can request hourly rates. Only Live Listings can request in-panel trade results. The trade site receives search filters and league when you request listings. See [trade and privacy details](TRADE.md).
+
+## Getting started
 
 Extract the Windows ZIP and run **Wayglass.exe**. Right-click the icon in the Windows notification area, choose **Settings and league**, enter the exact league name and press **Enter**. Left-click the tray icon to open **Stash regex**. Choose **Exit Wayglass** from the right-click menu to quit.
 
@@ -11,6 +21,8 @@ Press **Ctrl+F → Value** on an exchange item to compare three currencies. Try 
 **Standard** includes local rare-item estimates, **View matches** in your browser and hourly currency returns. **Live Listings** adds current asking prices inside Price Check. Choose Standard if you prefer to avoid direct requests to the trade website’s undocumented search and fetch endpoints. Both editions use the same local profile. Exit Wayglass before switching editions.
 
 In Live Listings, press **Ctrl+F** on identified rare equipment or a supported magic or unique item. Choose **Live prices**. The panel shows up to ten asks, three at a time. Use the arrows or wheel to browse the same results. **Refresh** runs one search with your current filters. Nothing polls in the background.
+
+The median uses eligible offers from a sample of up to ten. If the search exceeds the guest filter limit, uncheck a less important roll and choose **Live prices** again, or use **View matches** to keep the full search.
 
 The first two accepted refreshes have no extra delay beyond the normal two-second spacing and any server limits. Wait 15 seconds for the third, 30 for the fourth and 60 for each further refresh. The sequence resets after two minutes without an accepted refresh. Longer server waits take priority.
 

@@ -133,6 +133,8 @@ impl Measure {
                 let Some((target, Ok(route))) = &self.selected else {
                     return Err("Hover a node to plan from it.");
                 };
+                // Even a full plan must reopen so Undo remains reachable.
+                self.mode = Mode::Plan;
                 if !p.ready() {
                     p.branch = false;
                     if route.path.is_empty() {
@@ -151,7 +153,6 @@ impl Measure {
                     // selection in the planner should add a return leg.
                     p.push(r, *target)?;
                 }
-                self.mode = Mode::Plan;
             }
             Cmd::Owned if !p.ready() => {
                 // Use the same main-tree membership as routes::extend. Without

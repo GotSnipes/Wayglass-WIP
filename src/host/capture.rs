@@ -62,7 +62,6 @@ struct Request {
     baseline: u32,
     route: Route,
     deadline: Instant,
-    previous: Option<String>,
 }
 
 #[derive(Default)]
@@ -71,20 +70,12 @@ impl Capture {
     pub fn busy(&self) -> bool {
         self.0.is_some()
     }
-    pub fn request(
-        &mut self,
-        origin: isize,
-        baseline: u32,
-        route: Route,
-        previous: Option<String>,
-        now: Instant,
-    ) {
+    pub fn request(&mut self, origin: isize, baseline: u32, route: Route, now: Instant) {
         self.0 = Some(Request {
             origin,
             baseline,
             route,
             deadline: now + Duration::from_millis(650),
-            previous,
         });
     }
     pub fn ready(&mut self, origin: isize, seq: u32, now: Instant) -> bool {
@@ -97,11 +88,10 @@ impl Capture {
         }
         seq != p.baseline
     }
-    pub fn finish(&mut self, text: &str) -> Option<(Route, Option<String>)> {
+    pub fn finish(&mut self, text: &str) -> Option<Route> {
         let p = self.0.take()?;
         let item = text.trim_start_matches('\u{feff}');
-        (item.starts_with("Item Class: ") || item.starts_with("Rarity: "))
-            .then_some((p.route, p.previous))
+        (item.starts_with("Item Class: ") || item.starts_with("Rarity: ")).then_some(p.route)
     }
 }
 
@@ -169,12 +159,12 @@ mod tests {
         let now = Instant::now();
         for route in [Route::Price, Route::LockedPrice] {
             let mut c = Capture::default();
-            c.request(17, u32::MAX, route, Some("previous".into()), now);
+            c.request(17, u32::MAX, route, now);
             assert!(!c.ready(17, u32::MAX, now));
             for ms in (0..300).step_by(40) {
                 assert!(c.ready(17, 0, now + Duration::from_millis(ms)));
             }
-            assert_eq!(c.finish(STONE), Some((route, Some("previous".into()))));
+            assert_eq!(c.finish(STONE), Some(route));
             assert!(!c.ready(17, 0, now));
             assert!(!c.ready(17, 1, now));
             assert!(c.finish(STONE).is_none());
@@ -185,17 +175,26 @@ mod tests {
         let now = Instant::now();
         for (origin, ms) in [(0, 0), (4, 0), (1, 700)] {
             let mut c = Capture::default();
-            c.request(1, 10, Route::Price, None, now);
+            c.request(1, 10, Route::Price, now);
             assert!(!c.ready(origin, 11, now + Duration::from_millis(ms)));
             assert!(!c.busy());
             assert!(c.finish(STONE).is_none());
         }
     }
     #[test]
+    fn delayed_read_cannot_deliver_after_the_deadline() {
+        let now = Instant::now();
+        let mut c = Capture::default();
+        c.request(1, 10, Route::Price, now);
+        assert!(c.ready(1, 11, now));
+        assert!(!c.ready(1, 11, now + Duration::from_millis(650)));
+        assert_eq!(c.finish(STONE), None);
+    }
+    #[test]
     fn non_item_text_consumes_the_request() {
         let mut c = Capture::default();
         let now = Instant::now();
-        c.request(1, 1, Route::LockedPrice, None, now);
+        c.request(1, 1, Route::LockedPrice, now);
         assert!(c.ready(1, 2, now));
         assert!(c.finish("chat").is_none());
         assert!(!c.ready(1, 3, now));

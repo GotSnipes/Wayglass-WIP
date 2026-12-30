@@ -6,7 +6,11 @@ The search URL contains your league and filters and can appear in browser histor
 
 ## Live Listings
 
-Only the optional [Live Listings edition](GUIDE.md#choose-an-edition) makes these requests. Click **Live prices** on an eligible item to send the league and selected trade filters to the trade website. No login cookies or credentials are sent. The website can see the requesting IP address. Local diagnostic entries for request status and timing rotate at about 64 KiB in `%LOCALAPPDATA%\Wayglass\diag.log`.
+Only the optional [Live Listings edition](GUIDE.md#choose-an-edition) makes these requests. Click **Live prices** on an eligible item to send the league and selected trade filters to the trade website. No login cookies or credentials are sent. The website can see the requesting IP address. Wayglass 2.0.14 keeps no request history or diagnostic file. A failed search shows a short error in the overlay. Closing the overlay drops pending results and stops the follow-up fetch if the search is still waiting for a reply.
+
+**Live Listings** keeps selected roll thresholds in the search. Within the first ten offers, Wayglass checks exclusions for mirrored, sanctified, corrupted and unique items when those exclusions apply. Seller grouping also runs on that sample. A small sample can miss eligible offers further down the list. The number beside the median counts only the sampled prices used in it.
+
+If you see **Too many filters for a guest search**, uncheck a less important roll and choose **Live prices** again. To keep every filter, use **View matches**. Changing the threshold percentage alone leaves the filter count unchanged.
 
 **Refresh** runs the current search once. The first two accepted refreshes have no extra delay beyond the normal two-second spacing and any server limits. Wait 15 seconds for the third, 30 for the fourth and 60 for each further refresh. The sequence resets after two minutes without an accepted refresh. Longer server waits take priority. Use the arrows or wheel to browse up to ten fetched asks, three per page. Paging uses cached results. The median and middle 50% describe asking prices. If conversion rates are missing, the summary uses the most common currency. Choose **View matches** to review results in your browser.
 

@@ -31,8 +31,7 @@ pub(super) fn quantity(text: &str) -> u32 {
     let normalized = text
         .replace(['\u{200b}', '\u{feff}'], "")
         .replace(['\u{a0}', '\u{202f}'], " ");
-    let mut rows = normalized
-        .lines()
+    let mut rows = crate::craft::tooltip_lines(&normalized)
         .filter_map(|s| s.trim().strip_prefix("Stack Size:"));
     let Some(stack) = rows.next() else { return 1 };
     if rows.next().is_some() {
@@ -496,6 +495,7 @@ impl App {
         self.btn(c, (305, 572, 164, 36), "Hourly rates", true, Act::Hourly);
     }
 
+    #[cfg(test)]
     pub(super) fn value_preview(&mut self, path: &Path) {
         let mut app = App::new(true);
         let input="Item Class: Socketable Items\nRarity: Currency\nGreater Body Rune\n--------\nStack Size: 5/10";
@@ -522,11 +522,15 @@ struct Digest {
 // Price Check reads a tagged ask from the same tooltip. Never treat item
 // modifiers, arbitrary note text or repeated price tags as a quoted price.
 fn tagged_ask(text: &str) -> Option<offers::Offer> {
-    let mut tags = text.lines().map(str::trim).filter(|s| {
-        s.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("note:")) || s.starts_with('~')
+    let mut lines = text.lines().map(|s| {
+        s.trim_matches(|c: char| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{feff}'))
     });
-    let line = tags.next()?;
-    if tags.next().is_some() {
+    let is_note =
+        |s: &str| s.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("note:")) || s.starts_with('~');
+    let line = lines.find(|s| is_note(s))?;
+    // Don't detach a wrapped denominator when extracting the note from
+    // surrounding item stats. Apply the same lot guard as a pasted list.
+    if lines.any(|s| is_note(s) || offers::fragment(&s.to_ascii_lowercase())) {
         return None;
     }
     let normalized = line.to_ascii_lowercase();
@@ -731,6 +735,7 @@ fn hour() -> i64 {
 impl Market {
     pub(super) fn manual(&mut self, divine: bool) {
         self.pending = None;
+        self.start = 0;
         self.auto[usize::from(divine)] = false;
         self.quote = None;
         self.status = if self.auto.contains(&true) {
@@ -775,6 +780,9 @@ impl Market {
         true
     }
     fn clear_hourly(&mut self, deal: &mut Deal) {
+        if self.auto.contains(&true) {
+            self.start = 0;
+        }
         for (auto, rate) in self.auto.iter_mut().zip(&mut deal.rates) {
             if *auto {
                 *rate = None;
@@ -849,7 +857,10 @@ impl Market {
         }
     }
     fn compare(&self, d: &Deal) -> (String, u32) {
-        let Some(q) = self.quote.as_ref() else {
+        // A manual edit clears Calculator's comparison. While enabled,
+        // respect any newer explicit refresh, including a pending or failed one.
+        let enabled_hour = self.hour.filter(|_| self.quote.is_some());
+        let Some(q) = enabled_hour.and_then(|h| self.reference(h)) else {
             return (String::new(), DUST);
         };
         let rate = [q.exalted, q.chaos, q.divine][d.unit];
@@ -974,6 +985,13 @@ impl App {
         true
     }
     pub(super) fn clear_pasted_prices(&mut self) {
+        // Replacing the list can reuse a row index for an unrelated offer.
+        if matches!(
+            self.hot,
+            Act::PastePrices | Act::ClearPrices | Act::LoadPrice(_)
+        ) {
+            self.hot = Act::Noop;
+        }
         self.market.clear_prices();
         if self.deal.pasted_total {
             self.deal.reset_order(self.item_count);
@@ -1005,12 +1023,12 @@ impl App {
     }
     pub(super) fn select_offer(&mut self, i: usize) {
         if let Some(p) = self.market.prices.get(i) {
+            self.hot = Act::Noop;
             self.deal.unit = p.currency;
             self.deal.count = p.count;
             self.deal.total = Some(p.total);
-            self.market.board.open = false;
             self.deal.pasted_total = true;
-            self.locked = true;
+            self.open_value_mode(false);
             self.change(Page::Value);
         }
     }
@@ -1033,6 +1051,7 @@ impl App {
         check.base = self.item.as_ref().map(|t| t.base.clone());
         check.fetch(self.profile.league.clone(), true);
     }
+    #[cfg(test)]
     pub(super) fn preview_estimate(&mut self) {
         self.market.estimate =
             estimate::State::begin(&self.inspect_text, &self.profile.league, true);
@@ -1297,10 +1316,22 @@ impl App {
         fitted(c, title, (29, 462, 176, 16), 11, ink, 4);
         c.text("PER ITEM", (211, 462, 127, 16), 11, DUST, 6);
         c.text("IN EXALTED", (346, 462, 106, 16), 11, DUST, 6);
-        for (n, (id, each, ex)) in rows.iter().skip(self.market.start).take(4).enumerate() {
+        // The scrollbar starts at x=463. A rate update may also reorder
+        // the visible offers without generating a mouse move.
+        let bounds = |n: usize| (21, 478 + 20 * n as i32, 442, 20);
+        let visible = rows.iter().skip(self.market.start).take(4).enumerate();
+        if let Act::LoadPrice(id) = self.hot {
+            if !visible
+                .clone()
+                .any(|(n, row)| row.0 == id && hit(bounds(n), self.hover))
+            {
+                self.hot = Act::Noop;
+            }
+        }
+        for (n, (id, each, ex)) in visible {
             let o = &self.market.prices[*id];
             let act = Act::LoadPrice(*id);
-            let y = 478 + 20 * n as i32;
+            let y = bounds(n).1;
             c.image(
                 if self.hot == act {
                     "row3"
@@ -1334,7 +1365,7 @@ impl App {
                 if ex.is_some() { FG } else { AMBER },
                 6,
             );
-            self.actions.push(((21, y, 444, 20), act));
+            self.actions.push((bounds(n), act));
         }
         if rows.len() > 4 {
             c.fill(
@@ -1365,6 +1396,13 @@ mod tests {
             assert_eq!(quantity(s), 4);
         }
         assert_eq!(quantity("Rarity: Normal\nAmber Amulet"), 1);
+        for tag in ["N\u{200b}ote: x", "~PRICE\t10", "~B/O x"] {
+            assert_eq!(quantity(&format!("{tag}\nStack Size: 4/20")), 1);
+            assert_eq!(
+                quantity(&format!("Stack Size: 3/10\n{tag}\nStack Size: 4/20")),
+                3
+            );
+        }
         for s in [
             "Stack Size: 21/20",
             "Stack Size: ?/10",
@@ -1456,7 +1494,8 @@ mod tests {
     fn pasted_app() -> App {
         let mut a = App::new(true);
         a.set_candidate("Rarity: Currency\nChaos Orb\n--------\nStack Size: 4/20");
-        a.market.receive(&mut a.deal, digest(42), 42);
+        let now = hour();
+        a.market.receive(&mut a.deal, digest(now), now);
         let row = offers::Offer {
             total: 21.,
             currency: 2,
@@ -1525,6 +1564,56 @@ mod tests {
     }
 
     #[test]
+    fn price_hints_do_not_follow_replaced_rows_or_exchange_modes() {
+        let mut a = App::new(true);
+        a.check_item(CHECK_RUNE);
+        a.page = Page::Check;
+        a.hover = (280, 420);
+        a.hot = Act::PastePrices;
+        assert!(a.replace_prices(offers::parse("3 chaos")).is_empty());
+        assert_eq!(a.hot, Act::Noop);
+        a.hover = (220, 488);
+        a.hot = Act::LoadPrice(0);
+        assert!(a.replace_prices(offers::parse("5 exalted")).is_empty());
+        assert_eq!(a.hot, Act::Noop);
+        a.hot = Act::ClearPrices;
+        a.act(Act::ClearPrices);
+        assert_eq!(a.hot, Act::Noop);
+        a.hot = Act::PastePrices;
+        assert!(!a.replace_prices(Err("No valid prices".into())).is_empty());
+        assert_eq!(a.hot, Act::Noop);
+
+        a.act(Act::Page(Page::Value));
+        assert!(a.exchange_open());
+        for on in [false, true] {
+            a.hot = Act::ExchangeMode(on);
+            a.act(Act::ExchangeMode(on));
+            assert_eq!(a.page, Page::Value);
+            assert_eq!(a.exchange_open(), on);
+            assert_eq!(a.hot, Act::Noop);
+        }
+    }
+
+    #[test]
+    fn conversion_cannot_move_hover_to_another_pasted_row() {
+        let mut a = App::new(true);
+        a.check_item(CHECK_RUNE);
+        a.page = Page::Check;
+        assert!(a.replace_prices(offers::parse("2 chaos\n5 exalted")).is_empty());
+        let mut c = Canvas::new(488, 658, 1.).unwrap();
+        a.hover = (100, 488);
+        a.hot = Act::LoadPrice(0);
+        a.render(&mut c);
+        assert_eq!(a.hot, Act::LoadPrice(0));
+        assert!(a.deal.set_rate(false, "10"));
+        a.render(&mut c);
+        assert_eq!(a.hot, Act::Noop);
+        assert!(a.actions.iter().any(|&(bounds, action)| {
+            action == Act::LoadPrice(1) && hit(bounds, a.hover)
+        }));
+    }
+
+    #[test]
     fn pasted_order_cannot_outlive_the_price_list_or_filter_set() {
         for why in ["clear", "failure", "replacement", "filter", "reset"] {
             let mut a = pasted_app();
@@ -1555,6 +1644,53 @@ mod tests {
         a.act(Act::ClearPrices);
         assert_eq!(a.deal.rates, [Some(14.), Some(250.)]);
         assert!(a.deal.total.is_none());
+    }
+
+    #[test]
+    fn selecting_a_lot_uses_the_checked_hour_and_preserves_typed_rates() {
+        let mut a = App::new(true);
+        a.check_item(CHECK_RUNE);
+        a.page = Page::Check;
+        let now = hour();
+        a.market.check.period = Some(now);
+        a.market.check.explicit = true;
+        a.market.check.quote = Some(digest(now).quote.unwrap().unwrap());
+        let mut other = digest(now).quote.unwrap().unwrap();
+        other.basis[2] = Some(999.);
+        other.chaos = Some(7.);
+        a.market.board.custom.base = Some("Divine Orb".into());
+        a.market.board.custom.period = Some(now);
+        a.market.board.custom.quote = Some(other);
+        assert!(a.deal.set_rate(false, "12"));
+        a.replace_prices(offers::parse("2/4 chaos"));
+        a.act(Act::LoadPrice(0));
+        assert_eq!(a.page, Page::Value);
+        assert!(!a.exchange_open());
+        assert_eq!(a.market.auto, [false, true]);
+        assert_eq!(a.deal.rates(), [Some(12.), Some(250.)]);
+        assert_eq!(a.deal.amounts(0), Some((6., 24.)));
+        assert!(a.market.compare(&a.deal).0.ends_with("Within 1%"));
+        assert!(a.market.expire(&mut a.deal, now + 1));
+        assert_eq!(a.deal.rates(), [Some(12.), None]);
+        assert!(a.market.compare(&a.deal).0.is_empty());
+        a.clear_pasted_prices();
+        assert_eq!(a.deal.count, 5);
+        assert_eq!(a.deal.total, None);
+    }
+
+    #[test]
+    fn changing_conversion_order_returns_to_the_first_visible_offer() {
+        let mut market = Market::default();
+        let mut deal = Deal::default();
+        market.receive(&mut deal, digest(42), 42);
+        market.set_prices(offers::parse("1 divine\n1 ex\n2 ex\n3 ex\n4 chaos").unwrap());
+        market.scroll(1);
+        assert_eq!(market.start, 1);
+        market.manual(false);
+        assert_eq!(market.start, 0);
+        market.scroll(1);
+        assert!(market.expire(&mut deal, 43));
+        assert_eq!(market.start, 0);
     }
 
     #[test]
@@ -1825,6 +1961,10 @@ mod tests {
             "~price 3/0 divine",
             "Note: ~price 2 chaos\nNote: ~price 5 exalted",
             "Note: free\n~b/o 1 chaos",
+            "Note: ~price 1 divine\n/20",
+            "Note: ~price 1 divine\n\n\u{200b}FOR\u{a0}20 items",
+            "~b/o 1 divine\n×20",
+            "~b/o 1 divine\n\u{feff}Note: ~price 10 chaos",
         ] {
             assert!(tagged_ask(bad).is_none(), "{bad}");
         }
@@ -1836,17 +1976,27 @@ mod tests {
         let mut market = Market::default();
         let mut deal = Deal::default();
         market.receive(&mut deal, digest(42), 42);
+        assert!(deal.set(false, "5"));
+        assert!(market.compare(&deal).0.ends_with("Within 1%"));
         assert!(market.reference(42).is_some());
         let (tx, rx) = std::sync::mpsc::channel();
         market.check.period = Some(42);
         market.check.explicit = true;
         market.check.pending = Some(rx);
         assert!(market.reference(42).is_none());
+        assert!(market.compare(&deal).0.is_empty());
         tx.send(Err("Unavailable".into())).unwrap();
         assert!(market.check.poll(42));
         assert!(market.reference(42).is_none());
+        assert!(market.compare(&deal).0.is_empty());
+        let mut fresh = digest(42).quote.unwrap().unwrap();
+        fresh.exalted = Some(10.);
+        market.check.quote = Some(fresh);
+        assert!(market.compare(&deal).0.ends_with("50% below"));
         assert_eq!(deal.rates(), [Some(10.), Some(250.)]);
         assert!(market.quote.is_some());
+        market.manual(false);
+        assert!(market.compare(&deal).0.is_empty());
     }
 
     #[test]
@@ -1990,10 +2140,22 @@ mod tests {
                 .windows(2)
                 .all(|r| r[0].0 .1 + r[0].0 .3 <= r[1].0 .1));
             assert!(active.last().unwrap().0 .1 + active.last().unwrap().0 .3 <= 562);
-            a.market.scroll(1);
+            for (area, _) in &active {
+                assert!(hit(*area, (462, area.1 + 10)));
+                for x in 463..=465 {
+                    assert!(!hit(*area, (x, area.1 + 10)), "x={x} at {scale}");
+                }
+            }
+            a.hover = (462, 488);
+            a.hot = Act::LoadPrice(active[0].1);
+            a.scroll(1);
+            assert_eq!(a.hot, Act::Noop);
+            assert_eq!(a.hover, (462, 488));
             a.render(&mut c);
             assert_eq!(shown(&a).last().unwrap().1, 1);
+            a.hot = Act::LoadPrice(1);
             a.act(Act::LoadPrice(1));
+            assert_eq!(a.hot, Act::Noop);
             assert_eq!(a.deal.total, Some(rows[1].total));
         }
     }

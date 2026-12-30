@@ -29,6 +29,7 @@ mod paint;
 mod passives;
 mod planner;
 mod pob;
+mod profile_storage;
 mod registration;
 mod roll_order;
 mod rolls;
@@ -52,9 +53,10 @@ mod zoom;
 use host::Event;
 use paint::*;
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
+use std::path::{Path, PathBuf};
 use std::{
     cell::RefCell,
-    path::{Path, PathBuf},
     ptr::null_mut,
     time::{Duration, Instant},
 };
@@ -163,6 +165,8 @@ struct Editor {
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
 struct Profile {
+    #[serde(skip)]
+    save_blocked: bool,
     league: String,
     listing: String,
     currency: String,
@@ -197,32 +201,30 @@ impl Profile {
                 .is_none_or(|review| self.stats != imported_defences(review));
     }
 }
-fn settings_path() -> PathBuf {
-    PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default())
-        .join("Wayglass Community")
-        .join("profile.json")
-}
 impl Profile {
     // Never replace a readable profile with one the next launch will discard.
     const SIZE_LIMIT: u64 = 2_000_000;
 
+    fn loaded_or(result: std::io::Result<Option<Self>>, fallback: impl FnOnce() -> Self) -> Self {
+        match result {
+            Ok(Some(profile)) => profile,
+            Ok(None) => fallback(),
+            Err(_) => Self {
+                save_blocked: true,
+                ..fallback()
+            },
+        }
+    }
     fn load() -> Self {
-        let p = settings_path();
         let old = host::settings();
-        let mut prefs: Self = p
-            .metadata()
-            .ok()
-            .filter(|m| m.len() < Self::SIZE_LIMIT)
-            .and_then(|_| std::fs::read(&p).ok())
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_else(|| Self {
-                league: old.league,
-                listing: old.listing,
-                currency: old.currency,
-                collapse: old.collapse,
-                unit: 2,
-                ..Default::default()
-            });
+        let mut prefs = Self::loaded_or(profile_storage::load(Self::SIZE_LIMIT), || Self {
+            league: old.league,
+            listing: old.listing,
+            currency: old.currency,
+            collapse: old.collapse,
+            unit: 2,
+            ..Default::default()
+        });
         prefs.unit = prefs.unit.clamp(0, 2);
         if !matches!(
             prefs.listing.as_str(),
@@ -245,6 +247,9 @@ impl Profile {
         prefs
     }
     fn encoded(&self) -> std::io::Result<Vec<u8>> {
+        if self.save_blocked {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
         let bytes = serde_json::to_vec(self)?;
         if bytes.len() as u64 >= Self::SIZE_LIMIT {
             return Err(std::io::Error::new(
@@ -256,11 +261,7 @@ impl Profile {
     }
     fn save(&self) -> std::io::Result<()> {
         let bytes = self.encoded()?;
-        let p = settings_path();
-        std::fs::create_dir_all(p.parent().unwrap())?;
-        let t = p.with_extension("new");
-        std::fs::write(&t, bytes)?;
-        std::fs::rename(t, p)
+        profile_storage::save(&bytes)
     }
 }
 fn bound(i: usize, n: i32) -> i32 {
@@ -289,6 +290,8 @@ struct SavedCheck {
     original: Option<trade::Item>,
     strict: i32,
 }
+
+const MISSING_SWAP_SLOT: &str = "The previous slot is missing. Check the new slot.";
 
 struct App {
     history: Vec<navigation::Location>,
@@ -333,6 +336,8 @@ struct App {
     swap_resists: bool,
     comparisons: Result<Vec<swap::Comparison>, &'static str>,
     swap_slot: usize,
+    missing_swap_slot: Option<String>,
+    equipped_before_reference: Option<String>,
     return_to_swap: bool,
     swap_scroll: usize,
     deal: value::Deal,
@@ -409,6 +414,8 @@ impl App {
             swap_resists: false,
             comparisons: Err("Hover over equipment and press Ctrl+F."),
             swap_slot: 0,
+            missing_swap_slot: None,
+            equipped_before_reference: None,
             return_to_swap: false,
             swap_scroll: 0,
             deal: value::Deal::default(),
@@ -455,7 +462,12 @@ impl App {
     }
     fn persist(&mut self) {
         if !self.test && self.profile.save().is_err() {
-            self.note = "Couldn't save the local profile.".into()
+            self.note = if self.profile.save_blocked {
+                "Profile unreadable. Saving paused until restart."
+            } else {
+                "Couldn't save the local profile."
+            }
+            .into()
         }
     }
     fn park_check(&mut self) {
@@ -507,8 +519,18 @@ impl App {
         }
     }
 
+    fn reset_swap_identity(&mut self) {
+        self.comparisons = Err("Choose Compare to check this item.");
+        self.swap_slot = 0;
+        self.missing_swap_slot = None;
+        self.equipped_before_reference = None;
+        if self.note == MISSING_SWAP_SLOT {
+            self.note.clear();
+        }
+    }
     fn set_candidate(&mut self, text: &str) {
         self.return_to_swap = false;
+        self.reset_swap_identity();
         self.inspect_text.clear();
         self.abyss_search.clear();
         if text.len() <= 128 * 1024
@@ -531,18 +553,20 @@ impl App {
             None
         };
         self.candidate = kind.map(|_| text.to_owned());
-        self.comparisons = Err("Choose Compare to check this item.");
         self.weapon_candidate = kind.is_some_and(|k| k.starts_with("weapon."));
         self.swap_resists = false;
-        self.swap_slot = 0;
         self.swap_scroll = 0;
     }
     fn compare_candidate(&mut self) {
-        let previous = self
-            .comparisons
-            .as_ref()
-            .ok()
-            .and_then(|rows| rows.get(self.swap_slot));
+        // Recomputing the rows on Back must not treat the automatic fallback
+        // as a deliberate selection. A later import may restore the old slot.
+        let previous = self.missing_swap_slot.take().or_else(|| {
+            self.comparisons
+                .as_ref()
+                .ok()?
+                .get(self.swap_slot)
+                .map(|row| row.slot.clone())
+        });
         let baseline = if self.weapon_candidate {
             self.weapon_ref.as_deref()
         } else {
@@ -554,19 +578,23 @@ impl App {
             (_, None) => Err("Copy your PoB2 build code from poe.ninja or Path of Building 2. Import once to compare this item against your equipped gear.")
         };
         // A new import can reorder or remove rings while Defences is open.
-        let slot = previous.and_then(|old| {
+        let slot = previous.as_deref().and_then(|old| {
             updated
                 .as_ref()
                 .ok()?
                 .iter()
-                .position(|row| row.slot == old.slot)
+                .position(|row| row.slot == old)
         });
-        if previous.is_some() && slot.is_none() && updated.is_ok() {
-            self.swap_scroll = 0;
-            self.note = "The previous slot is missing. Check the new slot.".into();
-        }
         self.swap_slot = slot.unwrap_or(0);
         self.comparisons = updated;
+        if previous.is_some() && slot.is_none() {
+            self.swap_scroll = 0;
+            self.missing_swap_slot = previous;
+            // With no matches there is no fallback slot to check yet.
+            if self.comparisons.is_ok() {
+                self.note = MISSING_SWAP_SLOT.into();
+            }
+        }
     }
     fn forget(&mut self) {
         self.detail = None;
@@ -623,17 +651,19 @@ impl App {
         self.profile.armour_manual = false;
         self.profile.updated = chrono::Local::now().format("%d %b %Y, %H:%M").to_string();
         self.profile.review = Some(report);
-        self.weapon_ref = None;
-        if self.page != Page::Swap && !self.return_to_swap {
-            self.comparisons = Err("Choose Compare to check this item.");
-            self.swap_slot = 0;
+        // Compare can be several pages back, for example through Plan and Gear.
+        let keep_swap = self.page == Page::Swap || self.return_to_swap || self.has_swap_history();
+        // A reference's synthetic Weapon 1 is unrelated to either equipped hand.
+        if !keep_swap || self.using_reference() {
+            self.reset_swap_identity();
         }
+        self.weapon_ref = None;
         self.swap_scroll = 0;
         self.swap_resists = false;
         self.reset_build_locations();
         self.plan.clear();
         let mut swap_warning = false;
-        if self.page == Page::Swap || self.return_to_swap {
+        if keep_swap {
             self.note.clear();
             self.compare_candidate();
             swap_warning = !self.note.is_empty();
@@ -940,24 +970,52 @@ impl App {
                     };
                     self.weapon_ref = Some(Box::new(reference));
                 }
+                // Keep a deliberate off-hand choice only across a temporary
+                // preview of this same candidate against this same build.
+                let hand = if clear {
+                    self.equipped_before_reference.take()
+                } else {
+                    self.missing_swap_slot.take().or_else(|| {
+                        self.comparisons
+                            .as_ref()
+                            .ok()
+                            .and_then(|rows| rows.get(self.swap_slot))
+                            .map(|row| row.slot.clone())
+                    })
+                };
+                self.reset_swap_identity();
+                if clear {
+                    self.missing_swap_slot = hand;
+                } else {
+                    self.equipped_before_reference = hand;
+                }
                 self.swap_resists = false;
                 self.scroll = 0;
                 self.swap_scroll = 0;
                 self.compare_candidate();
-                self.note = if clear {
-                    "Reference cleared."
-                } else {
-                    "Saved. Check another weapon with Ctrl+F, then Compare."
-                }
-                .into();
+                self.note =
+                    if clear && self.missing_swap_slot.is_some() && self.comparisons.is_ok() {
+                        MISSING_SWAP_SLOT
+                    } else if clear {
+                        "Reference cleared."
+                    } else {
+                        "Saved. Check another weapon with Ctrl+F, then Compare."
+                    }
+                    .into();
             }
             Act::SwapSlot(i) => {
                 if self.page == Page::Swap && self.comparisons.as_ref().is_ok_and(|s| i < s.len()) {
                     self.swap_slot = i;
+                    self.missing_swap_slot = None;
                     self.scroll = 0;
                 }
             }
-            Act::ExchangeMode(on) => self.open_value_mode(on),
+            Act::ExchangeMode(on) => {
+                // Both layouts share Page::Value, so a page change cannot
+                // clear the hint for the button that just disappeared.
+                self.hot = Act::Noop;
+                self.open_value_mode(on);
+            }
             Act::Hourly => self.load_rates(),
             Act::PastePrices => {
                 self.locked = true;
@@ -1206,8 +1264,23 @@ impl App {
             Act::Scroll(n) => self.scroll(n),
             Act::Drag | Act::Scale | Act::Noop => (),
         }
+        if self.page == Page::Swap
+            && self.missing_swap_slot.is_some()
+            && self.comparisons.is_ok()
+            && self.note.is_empty()
+        {
+            self.note = MISSING_SWAP_SLOT.into();
+        }
     }
     fn scroll(&mut self, delta: i32) {
+        // The stationary pointer may now cover a different offer or filter.
+        // Keep its coordinates for subsequent wheel events.
+        if self.page == Page::Check
+            && delta != 0
+            && matches!(self.hot, Act::LoadPrice(_) | Act::Check(_))
+        {
+            self.hot = Act::Noop;
+        }
         let n = match self.page {
             Page::Inspect => self.path_scroll_limit(),
             Page::Swap => self.swap_note_limit(),
@@ -1257,14 +1330,6 @@ fn event(e: Event) {
 fn main() {
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    }
-    let args: Vec<_> = std::env::args_os().collect();
-
-    if args.get(1).is_some_and(|s| s == "--render") {
-        if let Some(path) = args.get(2) {
-            view::render(Path::new(path))
-        }
-        return;
     }
     STATE.with(|v| *v.borrow_mut() = Some(App::new(false)));
     if let Err(e) = host::run(event) {

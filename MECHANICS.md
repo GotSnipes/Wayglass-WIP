@@ -1,4 +1,4 @@
-# Wayglass 2.0.12 calculations
+# Wayglass 2.0.14 calculations
 
 ## Reading an English Waystone
 

@@ -386,6 +386,7 @@ pub(super) fn derived(text: &str, names: &[String], values: &mut [Option<f64>]) 
         stats[i] * (local / (local + a.defence_rune[i])) / quality
     });
     let block = property(&text, "Block Chance:")
+        .or_else(|| property(&text, "Block chance:"))
         .or_else(|| property(&text, "Chance to Block:"))
         .or_else(|| property(&text, "Block:"));
     let weapon = ATTACKS
@@ -494,6 +495,25 @@ mod tests {
             Some("ring")
         );
     }
+    #[test]
+    fn shield_block_spellings_keep_the_same_historical_sample() {
+        let mut reference = None;
+        for label in ["Block Chance", "Block chance", "Chance to Block", "Block"] {
+            let raw = item(
+                "Shields",
+                "Aged Tower Shield",
+                &format!("Armour: 355\n{label}: 25% (augmented)"),
+            );
+            assert_eq!(
+                read(&raw, &["ar_norm", "block_norm"]),
+                [Some(355.), Some(25.)]
+            );
+            let quote = crate::estimate::evaluate(&raw).unwrap();
+            let range = (quote.low, quote.median, quote.high, quote.count);
+            assert_eq!(range, *reference.get_or_insert(range));
+        }
+    }
+
     #[test]
     fn no_guess_for_unsupported_or_mixed_tooltips() {
         for (class, props) in [

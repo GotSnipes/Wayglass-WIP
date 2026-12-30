@@ -64,9 +64,26 @@ fn comparison_loops_preserve_slots_filters_and_imported_gear() {
                 assert_eq!(a.page, Page::Plan);
                 assert!(a.note.is_empty(), "{}", a.note);
                 a.act(Act::Page(Page::Gear));
-                a.act(Act::Page(Page::Plan));
-                a.act(Act::RemovePlan(0));
-                a.act(Act::Previous);
+                if !resists && slot > 0 {
+                    // Ring 2 moves to index zero and Ring 3 to index one.
+                    // Keep the selected slot by name across both Back actions.
+                    let changed = BUILD.replace(r#"<Slot name="Ring 1" itemId="1"/>"#, "");
+                    a.import(&changed).unwrap();
+                    assert_eq!(a.page, Page::Gear);
+                    let expected = if slot == 1 { "Ring 2" } else { "Ring 3" };
+                    assert_eq!(a.comparisons.as_ref().unwrap()[a.swap_slot].slot, expected);
+                    a.act(Act::Previous);
+                    assert_eq!(a.page, Page::Plan);
+                    a.act(Act::Previous);
+                    assert_eq!(a.page, Page::Swap);
+                    assert_eq!(a.swap_slot, slot - 1);
+                    assert_eq!(a.comparisons.as_ref().unwrap()[a.swap_slot].slot, expected);
+                    a.import(BUILD).unwrap();
+                } else {
+                    a.act(Act::Page(Page::Plan));
+                    a.act(Act::RemovePlan(0));
+                    a.act(Act::Previous);
+                }
             }
             1 => {
                 a.act(Act::Page(Page::Defence));
@@ -125,7 +142,131 @@ fn reimport_from_defences_tracks_slot_identity_and_drops_stale_details() {
         let selected = &a.comparisons.as_ref().unwrap()[a.swap_slot];
         assert_eq!(selected.slot, if i == 2 { "Ring 3" } else { "Ring 2" });
         assert!(!a.swap_resists && a.scroll == 0);
+        assert_eq!(a.note.contains("previous slot"), i == 0);
+        if i == 0 {
+            a.act(Act::SwapMode);
+            assert!(a.note.contains("previous slot"));
+            a.act(Act::SwapSlot(0));
+            a.act(Act::Page(Page::Gear));
+            a.act(Act::Previous);
+            assert!(!a.note.contains("previous slot"));
+        }
     }
+}
+
+#[test]
+fn reference_weapon_does_not_claim_an_equipped_hand() {
+    let offhand = BUILD
+        .replace("Ruby Ring", "Acrid Wand")
+        .replace("Ring 1", "Weapon 2");
+    let wand = "Item Class: Wands\nRarity: Rare\nDoom Bite\nWithered Wand\n--------\nItem Level: 82\n--------\n25% increased Spell Damage";
+    let mut a = App::new(true);
+    a.import(&offhand).unwrap();
+    a.check_item(wand);
+    a.page = Page::Check;
+    a.act(Act::Page(Page::Swap));
+    let check_hand = |a: &App, hand: &str| {
+        assert_eq!(a.comparisons.as_ref().unwrap()[a.swap_slot].slot, hand);
+        assert!(a.missing_swap_slot.is_none());
+        assert!(!a.note.contains("previous slot"));
+    };
+    check_hand(&a, "Weapon 2");
+    a.act(Act::WeaponRef);
+    assert!(a.using_reference());
+    check_hand(&a, "Weapon 1");
+    a.act(Act::WeaponRef);
+    check_hand(&a, "Weapon 2");
+    a.act(Act::WeaponRef);
+    a.act(Act::ReturnPrice);
+    a.check_item(&wand.replace("Doom Bite", "Cold Hand"));
+    a.act(Act::Page(Page::Swap));
+    assert!(a.using_reference());
+    check_hand(&a, "Weapon 1");
+    a.import(&offhand).unwrap();
+    assert!(!a.using_reference());
+    check_hand(&a, "Weapon 2");
+
+    let dual = offhand
+        .replace("Sapphire Ring", "Acrid Wand")
+        .replace("Ring 2", "Weapon 1");
+    a.import(&dual).unwrap();
+    let off_index = a
+        .comparisons
+        .as_ref()
+        .unwrap()
+        .iter()
+        .position(|row| row.slot == "Weapon 2")
+        .unwrap();
+    assert_eq!(a.comparisons.as_ref().unwrap().len(), 2);
+    a.act(Act::SwapSlot(off_index));
+    a.act(Act::WeaponRef);
+    assert!(a.using_reference());
+    a.act(Act::WeaponRef);
+    check_hand(&a, "Weapon 2");
+
+    // Previewing a saved reference is not acceptance of an automatic fallback.
+    a.import(&offhand.replace("Weapon 2", "Weapon 1")).unwrap();
+    assert!(a.note.contains("previous slot"));
+    a.act(Act::WeaponRef);
+    check_hand(&a, "Weapon 1");
+    a.act(Act::WeaponRef);
+    assert!(a.note.contains("previous slot"));
+    a.import(&dual).unwrap();
+    check_hand(&a, "Weapon 2");
+
+    // Switching between real builds must still report a missing hand.
+    a.import(&offhand.replace("Weapon 2", "Weapon 1")).unwrap();
+    assert!(a.note.contains("previous slot"));
+    a.import(&offhand).unwrap();
+    check_hand(&a, "Weapon 2");
+}
+
+#[test]
+fn reimport_without_rings_keeps_the_slot_only_for_the_same_candidate() {
+    let no_rings = BUILD
+        .replace(r#"itemId="1""#, r#"itemId="0""#)
+        .replace(r#"itemId="2""#, r#"itemId="0""#)
+        .replace(r#"itemId="3""#, r#"itemId="0""#);
+    for change_item in [false, true] {
+        let mut a = price();
+        a.act(Act::Page(Page::Swap));
+        a.act(Act::SwapSlot(1));
+        a.import(&no_rings).unwrap();
+        assert!(a.comparisons.is_err());
+        assert!(!a.note.contains("previous slot"));
+        a.act(Act::Page(Page::Gear));
+        a.act(Act::Previous);
+        assert_eq!(a.page, Page::Swap);
+        assert!(!a.note.contains("previous slot"));
+        if change_item {
+            a.act(Act::ReturnPrice);
+            a.check_item(&RING.replace("Winter Coil", "New Loop"));
+            a.act(Act::Page(Page::Swap));
+        }
+        a.import(BUILD).unwrap();
+        selected(&a, if change_item { 0 } else { 1 }, false);
+        assert!(!a.note.contains("previous slot"));
+    }
+}
+
+#[test]
+fn missing_slot_warning_follows_only_the_original_item() {
+    let mut a = price();
+    a.act(Act::Page(Page::Swap));
+    a.act(Act::SwapSlot(1));
+    let changed = BUILD.replace(r#"<Slot name="Ring 2" itemId="2"/>"#, "");
+    a.import(&changed).unwrap();
+    assert!(a.note.contains("previous slot"));
+    a.import(BUILD).unwrap();
+    selected(&a, 1, false);
+    assert!(!a.note.contains("previous slot"));
+    a.import(&changed).unwrap();
+    assert!(a.note.contains("previous slot"));
+    a.act(Act::ReturnPrice);
+    a.check_item(&RING.replace("Winter Coil", "New Loop"));
+    a.act(Act::Page(Page::Swap));
+    assert!(a.comparisons.is_ok());
+    assert!(!a.note.contains("previous slot"));
 }
 
 #[test]

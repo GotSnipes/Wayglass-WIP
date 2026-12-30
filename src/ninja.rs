@@ -35,7 +35,9 @@ fn public_segment(s: &str) -> bool {
 /// search state, order parameters and fragments before saving or opening.
 pub fn profile(text: &str) -> Option<String> {
     let raw = text.trim();
-    if raw.len() > 4096 || raw.chars().any(char::is_control) {
+    // A literal space may introduce unrelated clipboard text. A space in
+    // a URL segment must already be encoded by the browser as %20.
+    if raw.len() > 4096 || raw.chars().any(|c| c.is_control() || c.is_whitespace()) {
         return None;
     }
     let route = raw
@@ -55,10 +57,7 @@ pub fn profile(text: &str) -> Option<String> {
     if !parts.iter().all(|p| public_segment(p)) {
         return None;
     }
-    Some(format!(
-        "https://poe.ninja/poe2/{}",
-        path.replace(' ', "%20")
-    ))
+    Some(format!("https://poe.ninja/poe2/{path}"))
 }
 
 fn accepted(text: &str) -> Result<String, String> {
@@ -157,6 +156,24 @@ mod tests {
                 assert_eq!(accepted(&input).unwrap(), expected);
             }
         }
+    }
+    #[test]
+    fn public_links_never_absorb_surrounding_prose() {
+        for input in [
+            "https://poe.ninja/poe2/profile/Test-1234 private note",
+            "https://poe2.ninja/builds/standard/character/Test-1234/Deadeye more words",
+            "https://poe.ninja/poe2/profile/Test\u{a0}private",
+            "https://poe.ninja/poe2/profile/Test?i=1 private",
+        ] {
+            assert!(profile(input).is_none());
+            assert!(accepted(input).is_err());
+        }
+        let path = "profile/Test%20Name%231234/standard/character/Dead%20Eye";
+        let input = format!(" \thttps://poe2.ninja/{path}?i=2#skills\r\n");
+        assert_eq!(
+            accepted(&input).unwrap(),
+            format!("https://poe.ninja/poe2/{path}")
+        );
     }
     #[test]
     fn rejects_unrelated_and_private_links() {

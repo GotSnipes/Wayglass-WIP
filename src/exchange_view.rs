@@ -25,7 +25,7 @@ struct Row {
 }
 fn returns(name: &str, count: u32, q: Option<&exchange::Quote>) -> [Row; 3] {
     std::array::from_fn(|i| {
-        let own = ["Exalted Orb", "Chaos Orb", "Divine Orb"][i] == name;
+        let own = ["Exalted Orb", "Chaos Orb", "Divine Orb"][i].eq_ignore_ascii_case(name.trim());
         let direct = q
             .and_then(|v| v.direct[i])
             .filter(|&(a, b)| a != 0 && b != 0);
@@ -68,7 +68,11 @@ fn ranking(rows: &[Row; 3]) -> (Option<usize>, &'static str) {
     }
     ranked.sort_by(|a, b| b.1.unwrap().total_cmp(&a.1.unwrap()));
     let (first, second) = (ranked[0].1.unwrap(), ranked[1].1.unwrap());
-    if first <= second * 1.001 || number(first) == number(second) {
+    // A lead of exactly 0.1% is still a tie. Allow for roundoff in the
+    // pair, conversion and stack products (1000 * 1.001 rounds below 1001).
+    if first - second <= second / 1000. + first * (8. * f64::EPSILON)
+        || number(first) == number(second)
+    {
         return (None, "Similar returns   ·   No clear leader");
     }
     (Some(ranked[0].0), "Highest direct return")
@@ -246,7 +250,9 @@ impl App {
         c.text("CURRENCY", (32, 238, 116, 26), 12, DUST, 4);
         c.text("PER ITEM", (144, 238, 125, 26), 12, DUST, 6);
         c.text("EST. RETURN", (281, 238, 170, 26), 12, DUST, 6);
-        let rows = returns(&name, count, quote);
+        // Even without a quote the held currency has an identity rate.
+        // Hide its previous quantity until the edited fields are committed.
+        let rows = returns(if editing { "" } else { &name }, count, quote);
         let (leader, reason) = ranking(&rows);
         for (i, r) in rows.iter().enumerate() {
             let y = 265 + i as i32 * 64;
@@ -411,6 +417,30 @@ mod tests {
         assert_eq!(a.exchange_name(), "Orb of Transmutation");
         assert_eq!(a.exchange_count(), 20);
         a
+    }
+
+    #[test]
+    fn exchange_exact_lead_threshold_is_not_a_winner() {
+        let mut q = sample();
+        q.direct = [Some((1, 1001)), Some((1, 40)), None];
+        q.basis[1] = Some(25.);
+        for count in [1, 20, 1_000_000] {
+            let rows = returns("Orb of Augmentation", count, Some(&q));
+            assert_eq!(ranking(&rows).0, None);
+        }
+        q.direct[0] = Some((1, 1002));
+        let lead = returns("Orb of Augmentation", 1, Some(&q));
+        assert_eq!(ranking(&lead).0, Some(0));
+    }
+
+    #[test]
+    fn exchange_held_currency_matches_the_catalogue_lookup() {
+        let name = "  chaos ORB ";
+        assert!(exchange::supports(name));
+        let held = returns(name, 17, None);
+        assert_eq!(held[1].source, Source::Held);
+        assert_eq!(held[1].stack, Some(17.));
+        assert_eq!(ranking(&held).0, None);
     }
 
     #[test]

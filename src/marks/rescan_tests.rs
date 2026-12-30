@@ -209,3 +209,42 @@ fn repeat_click_on_plan_plus_does_not_clear_the_new_route() {
     );
     assert!(app.hwnd.is_null() && app.hud.picker.is_none());
 }
+
+// Verify both overlapping targets through the normal button dispatcher.
+// Restart the repeat interval after painting so a slow test renderer is harmless.
+fn repeat_route_press(app: &mut App, p: (i32, i32), first: Act, underneath: Act) {
+    assert!(app.test && app.hwnd.is_null());
+    app.attached = true;
+    app.paint = Canvas::new(324, 225, 1.);
+    app.draw();
+    let target = |a: &App| {
+        a.actions.iter().rev().find(|(r, _)| crate::paint::hit(*r, p)).map(|e| e.1)
+    };
+    assert_eq!(target(app), Some(first));
+    assert!(app.pressed(p));
+    assert_eq!(target(app), Some(underneath));
+    let (point, time) = app.transition_press.as_mut().expect("missing repeat guard");
+    assert_eq!(*point, p);
+    *time = std::time::Instant::now();
+    assert!(!app.pressed(p));
+}
+
+#[test]
+fn repeat_back_from_steps_does_not_undo_the_last_leg() {
+    let mut app = example(true);
+    for cmd in [Cmd::Open, Cmd::Plan, Cmd::Select(1207), Cmd::Select(38323), Cmd::Leg] {
+        app.act(Act::Path(cmd));
+    }
+    repeat_route_press(&mut app, (94, 195), Act::Path(Cmd::Back), Act::Path(Cmd::Undo));
+    let d = app.hud.distance.as_ref().unwrap();
+    assert_eq!(d.mode, Mode::Plan);
+    assert_eq!(d.plan.step_route().unwrap().path, [38323]);
+}
+
+#[test]
+fn repeat_open_distance_does_not_queue_a_scan() {
+    let mut app = example(true);
+    repeat_route_press(&mut app, (157, 197), Act::Path(Cmd::Open), Act::Rescan);
+    assert!(app.hud.distance.is_some());
+    assert!(app.hud.scan.heading().is_none());
+}
