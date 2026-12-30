@@ -25,7 +25,7 @@
 
 The league name in the top-right corner of Price Check can say **Standard** in either edition. It tells you which league you’re searching.
 
-**Both editions** include hourly currency returns, Waystone checks, stash filters, gear comparisons, passive route planning, corruption snapshots, Well of Souls ranges and Path of Building 2 (PoB2) build review. Neither requires an API key.
+**Both editions** include hourly currency returns, Waystone checks, stash filters, gear comparisons, passive route planning, corruption snapshots, Well of Souls ranges and Path of Building 2 (PoB2) build review.
 
 > **Before choosing Live Listings**
 >
@@ -37,7 +37,7 @@ The league name in the top-right corner of Price Check can say **Standard** in e
 2. With PoE2 in front, hover an identified item with an English tooltip and press **Ctrl+F**. This can replace your clipboard contents.
 3. Choose the rolls you care about. In either edition, select **View matches** to search the official trade site. In Live Listings, select **Live prices** on supported items to see offers without leaving the game.
 
-**Estimated price** comes from ten similar items in a [historical Conquerors of Wraeclast sample](data/ESTIMATES.md). Wayglass shows it only for supported rare equipment in that league when it finds enough comparable rolls. The **Live prices** button fetches a sample of current asking prices. It doesn’t refresh automatically. Neither figure guarantees a sale.
+**Estimated price** comes from ten similar items in a [historical Conquerors of Wraeclast sample](data/ESTIMATES.md). Wayglass shows it only for supported rare equipment in that league when it finds enough comparable rolls. The **Live prices** button fetches a sample of current asking prices. It doesn’t refresh automatically.
 
 To switch editions, exit Wayglass from the tray before launching the other copy. Both use the same local profile.
 
