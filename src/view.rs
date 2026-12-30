@@ -115,7 +115,10 @@ impl App {
                 }
             }
         }
-        if !self.history.is_empty() || self.page == Page::Gear && self.detail.is_some() {
+        if !self.history.is_empty()
+            || self.page == Page::Gear && self.detail.is_some()
+            || (self.page == Page::Check && !matches!(self.live, listings::State::Inactive))
+        {
             let back = (359, 10, 36, 36);
             c.back_seal(back, self.hot == Act::Previous);
             self.actions.push((back, Act::Previous));
@@ -156,6 +159,8 @@ impl App {
             Act::Pin if self.locked => "Unpin   ·   Dismiss when the pointer leaves",
             Act::Pin => "Pin   ·   Keep this overlay open until dismissed",
             Act::Previous => "Back to the previous view",
+            Act::RefreshLive => "Refresh these listings once using the current filters",
+            Act::LivePage(_) => "Browse the fetched listings without another request",
             Act::Close => "Close   ·   Esc",
             Act::Remember => "Save this item before corruption   ·   Check it again with Ctrl+F",
             Act::Page(Page::Craft) => "Compare with your saved item or clear the snapshot",
@@ -199,6 +204,25 @@ impl App {
             c.text(host::item_hint(&self.note), (23, 618, 442, 27), 12, GOLD, 1)
         } else if !hint.is_empty() {
             c.text(host::item_hint(hint), (20, 618, 448, 27), 12, GOLD, 1);
+        } else if let (Page::Check, listings::State::Ready(q)) = (self.page, &self.live) {
+            let mut msg = format!(
+                "Middle 50%   ·   {} – {} {}   ·   Asks at {}",
+                value::number(q.low),
+                value::number(q.high),
+                q.unit,
+                q.fetched
+            );
+            let bounds = (20, 618, 448, 27);
+            if !c.fits(&msg, bounds, 12, 1) {
+                msg = format!(
+                    "50%   ·   {} – {} {}   ·   {}",
+                    value::number(q.low),
+                    value::number(q.high),
+                    q.unit,
+                    q.fetched
+                );
+            }
+            c.text(&msg, bounds, 12, DUST, 1);
         } else {
             let help=match self.page{
  Page::Inspect|Page::Card=>"",Page::Stone if !self.attached || self.last.is_none()=>"Ctrl+F on a Waystone in game   ·   Wheel to scroll   ·   Esc to close",

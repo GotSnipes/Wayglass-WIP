@@ -63,7 +63,6 @@ fn decimal(txt: &str) -> Option<f64> {
 }
 
 impl Deal {
-    #[cfg(test)]
     pub(super) fn rates(&self) -> [Option<f64>; 2] {
         self.rates
     }
@@ -949,7 +948,10 @@ impl App {
         }
     }
     pub(super) fn update_rates(&mut self) -> bool {
-        let priced = self.market.estimate.poll();
+        let wait = self.refresh_pace.remaining(Instant::now());
+        let redraw = wait != self.refresh_wait && self.page == Page::Check;
+        self.refresh_wait = wait;
+        let priced = self.market.estimate.poll() | self.live.poll() | redraw;
         let m = &mut self.market;
         if m.hour.is_none()
             && m.pending.is_none()
@@ -1087,6 +1089,223 @@ impl App {
                 check.fetch(self.profile.league.clone(), false);
             }
         }
+    }
+
+    fn live_eligible(&self) -> bool {
+        self.item.as_ref().is_some_and(|item| {
+            item.identified
+                && !item.is_gem()
+                && !item.base.trim().is_empty()
+                && match item.rarity.as_str() {
+                    "Rare" => true,
+                    "Magic" | "Unique" => {
+                        matches!(
+                            item.category.split('.').next(),
+                            Some("weapon" | "armour" | "accessory" | "jewel" | "flask" | "charm")
+                        ) && (item.rarity != "Unique" || !item.name.trim().is_empty())
+                    }
+                    _ => false,
+                }
+        })
+    }
+
+    pub(super) fn toggle_live(&mut self, refresh: bool) {
+        use listings::State;
+        if !refresh && !matches!(self.live, State::Inactive) {
+            self.hot = Act::Noop;
+            self.live = State::Inactive;
+            return;
+        }
+        if !self.live_eligible() || matches!(self.live, State::Working(_)) {
+            return;
+        }
+        let remaining = self.refresh_pace.remaining(Instant::now());
+        if remaining > 0 {
+            self.note = format!("Listings paused for {remaining}s. View matches is available.");
+            return;
+        }
+        if self.item.as_ref().is_some_and(|v| {
+            v.rows
+                .iter()
+                .any(|r| r.enabled && matches!(r.effective(self.strict),(Some(l),Some(h)) if l>h))
+        }) {
+            self.note = "A minimum exceeds its maximum.".into();
+            return;
+        }
+        if let Some(query) = self.search_query() {
+            self.market.expire(&mut self.deal, hour());
+            let [chaos, divine] = self.deal.rates();
+            let next = State::begin(query, self.profile.league.clone(), chaos, divine, self.test);
+            // Count only a manual refresh that started a worker, including
+            // a click that committed a new roll and invalidated old results.
+            if refresh && matches!(next, State::Working(_)) {
+                self.refresh_pace.accepted(Instant::now());
+            }
+            if let (State::Ready(_), State::Notice(msg)) = (&self.live, &next) {
+                self.note = msg.clone();
+                return;
+            }
+            self.hot = Act::Noop;
+            self.live = next;
+        }
+    }
+
+    fn live_message(c: &mut Canvas, message: &str, hint: &str, ink: u32) {
+        c.image("row2", (21, 442, 446, 27));
+        c.text("LIVE LISTINGS", (30, 442, 425, 27), 13, GOLD, 4);
+        c.image("lens", (34, 495, 36, 36));
+        let area = (81, 479, 375, 39);
+        let style = if c.fits(message, area, 14, 4) { 4 } else { 20 };
+        fitted(c, message, area, 14, ink, style);
+        fitted(c, hint, (81, 519, 375, 25), 13, FG, 0);
+    }
+
+    fn live_row(c: &mut Canvas, i: usize, row: &listings::Listing) {
+        let y = 470 + i as i32 * 30;
+        c.image(if i % 2 == 0 { "row0" } else { "row1" }, (21, y, 446, 30));
+        let equivalent = row
+            .exalted
+            .filter(|_| row.currency != "exalted")
+            .map(|v| format!("≈ {} ex", number(v).trim_start_matches('≈').trim()));
+        // Keep ordinary rows on one baseline. Give the full width back to
+        // long modifiers and prices instead of shrinking a whole page.
+        let name = (30, y, 100, 30);
+        let detail = (138, y, 165, 30);
+        let converted = (314, y, 65, 30);
+        let ask = (386, y, 70, 30);
+        let comparison = 0xc6c2ec;
+        let mod_ink = 0xd4c8b4;
+        if c.fits(&row.title, name, 13, 4)
+            && c.fits(&row.detail, detail, 12, 0)
+            && c.fits(&row.price_label, ask, 13, 6)
+            && equivalent
+                .as_ref()
+                .is_none_or(|s| c.fits(s, converted, 12, 2))
+        {
+            fitted(c, &row.title, name, 14, FG, 4);
+            fitted(c, &row.detail, detail, 13, mod_ink, 0);
+            c.fill((308, y + 7, 1, 16), 0x59432d);
+            if let Some(ex) = equivalent {
+                fitted(c, &ex, converted, 13, comparison, 2);
+            }
+            fitted(c, &row.price_label, ask, 14, GOLD, 6);
+            return;
+        }
+
+        // The upper and lower line centres are 13 px apart, with matching
+        // baselines on both sides and clearance from the horizontal rules.
+        let price_w = if c.fits(&row.price_label, (332, y, 124, 30), 12, 6) {
+            124
+        } else {
+            210
+        };
+        let double = equivalent.is_some() || !row.detail.is_empty();
+        let h = if double { 17 } else { 30 };
+        let title_area = (30, y, 414 - price_w, h);
+        let title = caption(c, &row.title, (30, y, title_area.2, 30), 4);
+        fitted(c, &title, title_area, 13, FG, 4);
+        let area = (456 - price_w, y, price_w, h);
+        fitted(c, &row.price_label, area, 13, GOLD, 6);
+        if !double {
+            return;
+        }
+        // A short conversion should not force a cut through a modifier's
+        // condition. Leave ten pixels clear before the converted amount.
+        let width = if let Some(ex) = equivalent {
+            let w = [56, 72, 88, 104, 124]
+                .into_iter()
+                .find(|&w| c.fits(&ex, (456 - w, y, w, 30), 12, 2))
+                .unwrap_or(124);
+            fitted(c, &ex, (456 - w, y + 13, w, 17), 12, comparison, 2);
+            416 - w
+        } else {
+            426
+        };
+        let area = (30, y + 13, width, 17);
+        if c.fits(&row.detail, area, 11, 0) {
+            fitted(c, &row.detail, area, 12, mod_ink, 0);
+        } else {
+            let detail = caption(c, &row.detail, (30, y, width, 30), 0);
+            fitted(c, &detail, area, 12, mod_ink, 0);
+        }
+    }
+
+    fn live_summary(&mut self, c: &mut Canvas) -> bool {
+        use listings::State;
+        match &mut self.live {
+            State::Inactive => return false,
+            State::Working(_) => Self::live_message(
+                c,
+                "Checking current asking prices…",
+                "View matches opens this search in your browser.",
+                FG,
+            ),
+            State::Notice(msg) => Self::live_message(
+                c,
+                msg,
+                if msg == listings::COMPLEX {
+                    "Uncheck a roll or open View matches to keep them all."
+                } else {
+                    "Refresh runs one check. No automatic retries."
+                },
+                AMBER,
+            ),
+            State::Ready(q) => {
+                q.reprice(self.deal.rates());
+                let pages = q.items.len().div_ceil(listings::PAGE_SIZE);
+                let offset = q.page * listings::PAGE_SIZE;
+                c.image("row2", (21, 442, 446, 27));
+                let area = (30, 442, if pages > 1 { 302 } else { 426 }, 27);
+                let median = format!("Median {} {}", number(q.median), q.unit);
+                let noun = if q.priced_count == 1 { "ask" } else { "asks" };
+                let headline = format!("{median}  ·  {} sampled {noun}", q.priced_count);
+                fitted(c, &headline, area, 14, GOLD, 4);
+                if pages > 1 {
+                    for (x, step, label, enabled) in [
+                        (340, -1, "‹", q.page > 0),
+                        (426, 1, "›", q.page + 1 < pages),
+                    ] {
+                        let action = Act::LivePage(step);
+                        let area = (x, 443, 34, 25);
+                        if enabled {
+                            self.actions.push((area, action));
+                        }
+                        let plate = if !enabled {
+                            "input"
+                        } else if self.hot == action {
+                            "select"
+                        } else {
+                            "field"
+                        };
+                        c.image(plate, (x + 2, 445, 30, 21));
+                        c.text(
+                            label,
+                            (x, 441, 34, 25),
+                            20,
+                            if enabled { GOLD } else { LINE },
+                            5,
+                        );
+                    }
+                    c.text(
+                        format!("{} / {}", q.page + 1, pages),
+                        (375, 443, 50, 25),
+                        14,
+                        FG,
+                        1,
+                    );
+                }
+                for (i, row) in q
+                    .items
+                    .iter()
+                    .skip(offset)
+                    .take(listings::PAGE_SIZE)
+                    .enumerate()
+                {
+                    Self::live_row(c, i, row);
+                }
+            }
+        }
+        true
     }
 
     fn rare_summary(&self, c: &mut Canvas) -> bool {
@@ -1268,20 +1487,50 @@ impl App {
                 4,
             );
             self.btn(c, CLEAR_PRICES, "Clear", false, Act::ClearPrices);
-        } else if !matches!(self.market.estimate, estimate::State::Inactive) {
+        } else if !matches!(self.live, listings::State::Inactive) {
+            let back = if matches!(self.market.estimate, estimate::State::Inactive) {
+                "Back to search"
+            } else {
+                "Estimate"
+            };
+            self.btn(c, (21, 409, 196, 28), back, false, Act::Live);
+            if matches!(self.live, listings::State::Working(_)) {
+                c.text("Fetching…", (221, 409, 132, 28), 13, DUST, 5);
+            } else if self.refresh_pace.remaining(Instant::now()) > 0 {
+                let left = self.refresh_pace.remaining(Instant::now());
+                c.text(
+                    format!("Refresh in {left}s"),
+                    (221, 409, 132, 28),
+                    13,
+                    AMBER,
+                    5,
+                );
+            } else {
+                self.btn(c, (221, 409, 132, 28), "Refresh", true, Act::RefreshLive);
+            }
+        } else if self.live_eligible() && !matches!(self.market.estimate, estimate::State::Inactive)
+        {
             c.text("RARE EQUIPMENT", (55, 408, 162, 30), 13, GOLD, 4);
+            self.btn(c, (221, 409, 132, 28), "Live prices", true, Act::Live);
+        } else if self.live_eligible() {
+            self.btn(c, (21, 409, 196, 28), "Live prices", true, Act::Live);
         } else if self.market.check.base.is_some() {
             self.btn(c, (21, 409, 196, 28), "Hourly price", true, Act::Hourly);
         } else {
             c.text("TRADE SEARCH", (55, 408, 160, 30), 13, GOLD, 4);
         }
-        self.btn(
-            c,
-            (221, 409, 132, 28),
-            "Paste prices",
-            false,
-            Act::PastePrices,
-        );
+        if list
+            || (matches!(self.live, listings::State::Inactive)
+                && matches!(self.market.estimate, estimate::State::Inactive))
+        {
+            self.btn(
+                c,
+                (221, 409, 132, 28),
+                "Paste prices",
+                false,
+                Act::PastePrices,
+            );
+        }
         self.btn(
             c,
             (357, 409, 111, 28),
@@ -1292,7 +1541,9 @@ impl App {
         c.fill((19, 441, 450, 121), DARK);
         c.frame((19, 441, 450, 121), LINE);
         if !list {
-            self.price_summary(c, base);
+            if !self.live_summary(c) {
+                self.price_summary(c, base);
+            }
             return;
         }
         let mut rows: Vec<_> = self
@@ -2078,6 +2329,243 @@ mod tests {
         assert!(matches!(a.market.estimate, estimate::State::OtherLeague));
     }
 
+    fn live_fixture() -> App {
+        let mut a = App::new(true);
+        a.page = Page::Check;
+        a.profile.league = "Standard".into();
+        a.check_item("Item Class: Amulets\nRarity: Rare\nVortex Scarab\nJade Amulet\n--------\nItem Level: 82\n--------\n+46 to maximum Life\n+24% to Lightning Resistance");
+        assert!(a.live_eligible());
+        a
+    }
+
+    fn live_quote(n: usize) -> listings::LiveQuote {
+        let rows: Vec<_> = (1..=n)
+            .map(|amount| serde_json::json!({"listing":{"price":{"amount":amount,"currency":"exalted"}}}))
+            .collect();
+        listings::summarize(n, &serde_json::json!({"result":rows}), None, None).unwrap()
+    }
+
+    #[test]
+    fn refresh_commits_a_live_roll_edit_but_ignores_an_inactive_click() {
+        use listings::State;
+        let mut a = live_fixture();
+        a.act(Act::RefreshLive);
+        assert!(matches!(a.live, State::Inactive));
+        a.live = State::Ready(live_quote(4));
+        let before = a.search_query();
+        let i = a
+            .item
+            .as_ref()
+            .unwrap()
+            .rows
+            .iter()
+            .position(|r| r.numeric)
+            .unwrap();
+        a.act(Act::Edit(Field::Roll(i, false)));
+        let editor = a.editor.as_mut().unwrap();
+        editor.initial = false;
+        editor.text = "5".into();
+        a.act(Act::RefreshLive);
+        assert_ne!(a.search_query(), before);
+        // The preview guard stands in for the new request. No network access.
+        assert!(matches!(&a.live, State::Notice(msg) if msg.contains("preview")));
+        a.act(Act::Live);
+        a.act(Act::RefreshLive);
+        assert!(matches!(a.live, State::Inactive));
+    }
+
+    #[test]
+    fn refresh_backoff_survives_item_changes_and_keeps_paging_local() {
+        let mut a = live_fixture();
+        let now = Instant::now();
+        a.refresh_pace.accepted(now);
+        a.refresh_pace.accepted(now);
+        a.live = listings::State::Ready(live_quote(7));
+        let mut c = Canvas::new(488, 658, 1.).unwrap();
+        a.render(&mut c);
+        assert!(!a.actions.iter().any(|&(_, x)| x == Act::RefreshLive));
+        a.act(Act::LivePage(1));
+        assert!(matches!(&a.live,listings::State::Ready(q) if q.page==1));
+        a.act(Act::RefreshLive);
+        assert!(a.note.contains("paused"));
+        assert!(matches!(&a.live,listings::State::Ready(q) if q.page==1));
+        a.set_candidate("Rarity: Currency\nExalted Orb");
+        assert!(a.refresh_pace.remaining(now) > 0);
+    }
+    #[test]
+    fn live_pages_are_local_and_refresh_waits_for_one_current_reply() {
+        use listings::State;
+        let mut a = live_fixture();
+        let mut c = Canvas::new(488, 658, 1.).unwrap();
+        let has = |app: &App, action: Act| app.actions.iter().any(|&(_, v)| v == action);
+        a.live = State::Ready(live_quote(7));
+        a.render(&mut c);
+        assert!(has(&a, Act::RefreshLive) && has(&a, Act::LivePage(1)));
+        assert!(!has(&a, Act::LivePage(-1)));
+        a.hot = Act::LivePage(1);
+        a.act(Act::LivePage(1));
+        assert_eq!(a.hot, Act::Noop);
+        a.hot = Act::LivePage(1);
+        a.hover = (201, 509);
+        a.scroll(1);
+        assert_eq!(a.hot, Act::Noop);
+        a.render(&mut c);
+        assert!(matches!(&a.live, State::Ready(q) if q.page == 2 && q.items.len() == 7));
+        assert!(has(&a, Act::LivePage(-1)) && !has(&a, Act::LivePage(1)));
+        a.act(Act::RefreshLive);
+        assert!(a.note.contains("preview"));
+        assert!(matches!(&a.live, State::Ready(q) if q.page == 2));
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        a.live = State::Working(listings::Pending::new(rx));
+        a.render(&mut c);
+        assert!(!has(&a, Act::RefreshLive) && !has(&a, Act::LivePage(-1)));
+        a.act(Act::RefreshLive);
+        a.act(Act::LivePage(1));
+        tx.send(Ok(live_quote(2))).unwrap();
+        assert!(a.update_rates());
+        a.render(&mut c);
+        assert!(matches!(&a.live, State::Ready(q) if q.page == 0 && q.items.len() == 2));
+        assert!(has(&a, Act::RefreshLive) && !has(&a, Act::LivePage(1)));
+        let (tx, rx) = std::sync::mpsc::channel();
+        a.live = State::Working(listings::Pending::new(rx));
+        a.act(Act::ResetFilters);
+        assert!(tx.send(Ok(live_quote(7))).is_err());
+        assert!(matches!(a.live, State::Inactive));
+    }
+
+    #[test]
+    fn live_panel_previews_have_separate_refresh_back_and_local_pager_targets() {
+        use listings::State;
+        let dir = std::env::var_os("WAYGLASS_TEST_PREVIEWS")
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from);
+        if let Some(path) = &dir {
+            std::fs::create_dir_all(path).unwrap();
+        }
+        for pct in [100, 125, 150] {
+            let mut a = live_fixture();
+            let scale = f64::from(pct) / 100.;
+            a.scale = scale;
+            let mut c = Canvas::new(
+                (488. * scale).round() as i32,
+                (658. * scale).round() as i32,
+                scale,
+            )
+            .unwrap();
+            assert!(a.deal.set_rate(false, "5"));
+            assert!(a.deal.set_rate(true, "120"));
+            let rows: Vec<_> = [
+                ("Rune Collar", 12., "exalted", ""),
+                ("Soul Charm", 16., "exalted", ""),
+                ("Viper Beads", 4., "chaos", ""),
+                ("Ghoul Torc", 5., "chaos", "+28% to Lightning Resistance"),
+                ("Doom Locket", 30., "exalted", ""),
+                ("Havoc Braid", 0.3, "divine", "+52 to maximum Life"),
+                ("Rage Noose", 40., "exalted", ""),
+            ]
+            .into_iter()
+            .map(|(name, amount, currency, detail)| {
+                serde_json::json!({
+                    "item": {"name":name, "ilvl":82, "explicitMods":[detail]},
+                    "listing": {"price":{"amount":amount,"currency":currency}}
+                })
+            })
+            .collect();
+            let quote =
+                listings::summarize(43, &serde_json::json!({"result":rows}), None, None).unwrap();
+            a.live = State::Ready(quote);
+            a.act(Act::LivePage(1));
+            for label in ["Listings", "ListingsStress", "Notice"] {
+                if label == "ListingsStress" {
+                    let mut stress = rows.clone();
+                    for (row, (name, amount, currency, detail)) in stress[3..].iter_mut().zip([
+                        (
+                            "Vaal Vanguard's Jade Amulet of the Tempest",
+                            9754.125,
+                            "chaos",
+                            "+38% to Lightning Resistance while affected by a Herald Skill",
+                        ),
+                        (
+                            "Havoc Pendant of the Ancient Mountain",
+                            99999.25,
+                            "exalted",
+                            "Recover 24 Life when you Kill a Rare or Unique Enemy",
+                        ),
+                        (
+                            "Storm Heart, Jade Amulet of the Immovable",
+                            98765.4321,
+                            "divine",
+                            "Gain 12% of Physical Damage as Extra Lightning Damage",
+                        ),
+                        ("Gale Noose", 123456.0, "divine", ""),
+                    ]) {
+                        row["item"]["name"] = name.into();
+                        row["item"]["explicitMods"][0] = detail.into();
+                        row["listing"]["price"]["amount"] = amount.into();
+                        row["listing"]["price"]["currency"] = currency.into();
+                    }
+                    a.live = State::Ready(
+                        listings::summarize(
+                            123456,
+                            &serde_json::json!({"result":stress}),
+                            None,
+                            None,
+                        )
+                        .unwrap(),
+                    );
+                    a.act(Act::LivePage(1));
+                }
+                if label == "Notice" {
+                    a.live = State::Notice("Rate limited — wait 12s or use View matches.".into());
+                }
+                a.render(&mut c);
+                assert!(a.test && a.market.pending.is_none() && a.market.check.pending.is_none());
+                if let State::Ready(q) = &a.live {
+                    assert_eq!((q.page, q.priced_count), (1, 7));
+                    for row in &q.items[3..6] {
+                        assert!(c.fits(&row.price_label, (332, 470, 124, 17), 11, 6));
+                    }
+                }
+                let pixel = |n: i32| ((f64::from(n) * scale).round() / scale).floor() as i32;
+                for action in [
+                    Act::Previous,
+                    Act::Live,
+                    Act::RefreshLive,
+                    Act::LivePage(-1),
+                    Act::LivePage(1),
+                ] {
+                    let mut targets = a.actions.iter().filter(|v| v.1 == action);
+                    if label == "Notice" && matches!(action, Act::LivePage(_)) {
+                        assert!(targets.next().is_none());
+                        continue;
+                    }
+                    let &((x, y, w, h), _) = targets
+                        .next()
+                        .unwrap_or_else(|| panic!("{label} {pct}% missing {action:?}"));
+                    assert!(targets.next().is_none());
+                    assert!(x >= 0 && y >= 0 && w >= 24 && h >= 22 && x + w <= 488 && y + h <= 658);
+                    for dx in [2, w / 2, w - 3] {
+                        for dy in [2, h / 2, h - 3] {
+                            let point = (pixel(x + dx), pixel(y + dy));
+                            let found = a.actions.iter().rev().find(|(r, _)| hit(*r, point));
+                            assert_eq!(
+                                found.map(|v| v.1),
+                                Some(action),
+                                "{label} {pct}% {point:?}"
+                            );
+                        }
+                    }
+                }
+                if let Some(path) = &dir {
+                    c.save(&path.join(format!("{label}-{pct}.png")));
+                }
+            }
+            a.act(Act::Previous);
+            assert!(matches!(a.live, State::Inactive) && a.page == Page::Check);
+        }
+    }
+
     #[test]
     fn hourly_price_is_an_explicit_eligible_item_control() {
         let mut a = App::new(true);
@@ -2089,7 +2577,7 @@ mod tests {
             assert_eq!(a.actions.iter().any(|&(_,v)|v==Act::Hourly),button);
             assert_eq!(a.market.check.ask.is_some(),!button);
             assert!(a.market.check.pending.is_none() && a.market.pending.is_none());
-            assert!(a.actions.iter().any(|&(_,v)|v==Act::PastePrices));
+            assert_eq!(a.actions.iter().any(|&(_,v)|v==Act::PastePrices),button);
             assert!(a.actions.iter().any(|&(_,v)|v==Act::Official));
         }
     }
