@@ -1,0 +1,214 @@
+use super::*;
+fn app(i: usize) -> App {
+    let mut a = App::new(true);
+    a.page = Page::Stash;
+    a.visible = true;
+    a.locked = true;
+    a.stash.populate(i, &a.profile);
+    a
+}
+const SAMPLE:&str="Item Class: Stackable Currency\nRarity: Currency\nExalted Orb\n--------\nStack Size: 13/20\n--------\nNote: hidden";
+#[test]
+fn mapping_in_bounds_and_unambiguous() {
+    let mut n = 0;
+    for t in &TABS[..10] {
+        let slots = template(t);
+        assert!(!slots.is_empty());
+        let mut names = std::collections::HashSet::new();
+        for (i, s) in slots.iter().enumerate() {
+            assert!(exchange::supports(&s.name), "{t} {}", s.name);
+            assert!(names.insert(&s.name), "{t} {}", s.name);
+            assert!((38..=812).contains(&s.x) && (38..=812).contains(&s.y));
+            assert!(
+                slots
+                    .iter()
+                    .take(i)
+                    .all(|p| (p.x - s.x).abs().max((p.y - s.y).abs()) >= 65),
+                "{t} {:?}",
+                s
+            );
+            n += 1;
+        }
+    }
+    assert_eq!(n, 333);
+    assert_eq!(
+        template("Abyss")
+            .iter()
+            .find(|s| s.x == 294 && s.y > 700)
+            .unwrap()
+            .name,
+        "Omen of the Liege"
+    );
+    assert!(template("Expedition")
+        .iter()
+        .any(|s| s.name == "Verisium" && s.x == 381));
+}
+#[test]
+fn teach_replaces_by_position_and_does_not_store_balance_or_notes() {
+    let mut a = app(10);
+    let area = Some((1920, 1080, (35, 168, 680)));
+    a.stash.grid = area;
+    a.profile.stash_layout(TABS[10]).area = area;
+    assert!(a.stash_add(SAMPLE, Some((0, 0, 1920, 1080))).is_err());
+    assert!(a.stash_add(SAMPLE, Some((120, 333, 1920, 1080))).is_ok());
+    a.stash_add(SAMPLE, Some((121, 335, 1920, 1080))).unwrap();
+    assert_eq!(a.stash.slots.len(), 1);
+    assert_eq!(a.stash.slots[0].count, Some(13));
+    a.stash_add(
+        &SAMPLE.replace("Exalted", "Chaos"),
+        Some((125, 331, 1920, 1080)),
+    )
+    .unwrap();
+    let data = serde_json::to_string(&a.profile.stash_layouts).unwrap();
+    assert!(
+        !data.contains("13/20")
+            && !data.contains("hidden")
+            && !data.contains("Exalted")
+            && !data.contains("count")
+    );
+    a.stash.populate(10, &a.profile);
+    assert_eq!(a.stash.slots.len(), 1);
+    assert_eq!(a.stash.slots[0].name, "Chaos Orb");
+    assert!(a.stash.slots[0].count.is_none());
+    a.stash_command(Cmd::Reset);
+    assert_eq!(a.stash.slots.len(), 1);
+    a.stash_command(Cmd::Reset);
+    assert!(a.stash.slots.is_empty());
+}
+#[test]
+fn new_scan_discards_late_results_and_edits_never_change_other_rows() {
+    let mut a = app(0);
+    a.stash_correct(1, "90");
+    assert!(!a.stash_correct(1, "1.5"));
+    assert_eq!(a.stash.slots[1].count, Some(90));
+    a.stash_correct(0, "42");
+    a.stash_correct(1, "0");
+    assert_eq!(a.stash.ordered(), vec![0]);
+    let (tx, rx) = mpsc::channel();
+    a.stash.pricing = Some(rx);
+    a.stash_command(Cmd::Scan);
+    assert!(tx.send(Err("stale".into())).is_err());
+    assert!(a.stash.ordered().is_empty());
+    a.stash_command(Cmd::Choose(2));
+    assert_eq!(a.stash.title(), "Expedition");
+    assert!(a.stash.slots.iter().all(|s| s.count.is_none()));
+}
+#[test]
+fn unknowns_are_reviewable_without_inflating_values() {
+    let mut a = app(0);
+    a.stash.slots[5].suspect = true;
+    assert_eq!(a.stash.ordered(), vec![5]);
+    assert_eq!(a.stash.count_field(5), "");
+    assert!(a.stash_correct(5, "0"));
+    assert!(a.stash.ordered().is_empty());
+    a.stash_command(Cmd::Learn);
+    assert!(a.stash.learn_after_align && a.stash.align);
+    a.stash_command(Cmd::Align);
+    assert!(!a.stash.learn_after_align);
+    a.act(Act::Page(Page::Value));
+    assert!(a.exchange_open());
+}
+#[test]
+fn request_scope_expiry_and_navigation() {
+    let mut a = app(0);
+    a.stash.report = Some(sample(a.stash.slots.len()));
+    a.stash.stamp = hour() - 1;
+    a.stash_tick();
+    assert!(a.stash.report.is_none());
+    a.stash.learn = true;
+    a.change(Page::Value);
+    assert!(!a.stash.learn);
+    a.previous();
+    assert_eq!(a.page, Page::Stash);
+    a.profile.league = "Other".into();
+    a.stash_tick();
+    assert!(a.stash.tab.is_none());
+}
+fn sample(n: usize) -> stash_market::Report {
+    let mut values = vec![None; n];
+    let vs = [2800., 75., 500., 0.7, 4.1, 14., 57.];
+    for (i, &v) in vs.iter().enumerate() {
+        values[i] = Some(v);
+    }
+    stash_market::Report {
+        values,
+        total: Some(vs.iter().sum()),
+        basis: [Some(1.), Some(25.6), Some(378.4)],
+        period: "Sample rates".into(),
+    }
+}
+#[test]
+#[ignore = "Offscreen synthetic stash and adaptive price overlays"]
+fn private_stash_panels() {
+    let out = std::env::var_os("WAYGLASS_TEST_PREVIEWS").map(PathBuf::from);
+    for scale in [100, 125, 150] {
+        let f = scale as f64 / 100.;
+        let mut c = Canvas::new((488. * f).round() as i32, (658. * f).round() as i32, f).unwrap();
+        let mut a = app(0);
+        a.stash.stamp = hour();
+        for (i, s) in a.stash.slots.iter_mut().take(8).enumerate() {
+            s.count = Some([700, 83, 477, 1, 10, 28, 20, 3][i])
+        }
+        a.stash.report = Some(sample(a.stash.slots.len()));
+        a.stash.slots[8].suspect = true;
+        for id in 0..TABS.len() {
+            let mut a = app(id);
+            for (s, n) in a.stash.slots.iter_mut().zip([7, 12, 33, 1, 4, 6, 5, 3]) {
+                s.count = Some(n);
+            }
+            if a.stash.slots.len() > 8 {
+                a.stash.slots[8].suspect = true;
+                a.stash.stamp = hour();
+                a.stash.report = Some(sample(a.stash.slots.len()));
+            } else {
+                a.stash.align = true;
+            }
+            a.render(&mut c);
+            if let Some(dir) = &out {
+                c.save(&dir.join(format!("Vault-Theme-{id}-{scale}.png")));
+            }
+        }
+        a.stash.tab = Some(0);
+        for label in ["Stash", "All", "Learn", "Align", "Pages", "Setup"] {
+            match label {
+                "All" => a.stash.all = true,
+                "Learn" => a.stash.learn = true,
+                "Align" => {
+                    a.stash.learn = false;
+                    a.stash.align = true;
+                }
+                "Pages" => a.stash = Panel::default(),
+                "Setup" => a.page = Page::Setup,
+                _ => {}
+            }
+            a.render(&mut c);
+            if label == "Pages" {
+                for id in 0..TABS.len() {
+                    assert_eq!(
+                        a.actions
+                            .iter()
+                            .filter(|(_, act)| *act == Act::Stash(Cmd::Choose(id)))
+                            .count(),
+                        1
+                    );
+                }
+            }
+            for &(b, act) in &a.actions {
+                if matches!(act, Act::Stash(_) | Act::Edit(Field::Stack(_))) {
+                    assert!(b.0 > 0 && b.0 + b.2 <= 488 && b.1 > 0 && b.1 + b.3 < 616);
+                    assert!(
+                        !a.actions.iter().any(|&(q, t)| t != act
+                            && b.0 < q.0 + q.2
+                            && b.0 + b.2 > q.0
+                            && b.1 < q.1 + q.3
+                            && b.1 + b.3 > q.1),
+                        "{label} {act:?}"
+                    );
+                }
+            }
+            if let Some(dir) = &out {
+                c.save(&dir.join(format!("Vault-{label}-{scale}.png")));
+            }
+        }
+    }
+}

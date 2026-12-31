@@ -15,10 +15,12 @@ impl App {
             self.page,
             Page::Gear | Page::Defence | Page::Swap | Page::Plan
         );
-        let workshop = matches!(self.page, Page::Value | Page::Craft);
+        let workshop = matches!(self.page, Page::Value | Page::Craft | Page::Stash);
         c.image(
             if armour {
                 "armour"
+            } else if self.page == Page::Stash && self.stash.selected().is_some() {
+                "vault-frame"
             } else if workshop {
                 "workshop"
             } else if self.page == Page::Abyss {
@@ -38,6 +40,7 @@ impl App {
             Page::Check => "PRICE CHECK",
             Page::Swap if self.weapon_candidate => "WEAPON SWAP",
             Page::Swap => "GEAR SWAP",
+            Page::Stash => "STASH VALUE",
             Page::Value => "VALUE CHECK",
             Page::Craft => "CORRUPTION",
             Page::Abyss => "ABYSS RANGES",
@@ -141,6 +144,7 @@ impl App {
             Page::Regex => self.regex(c),
             Page::Check => self.check(c),
             Page::Swap => self.swap_panel(c),
+            Page::Stash => self.stash_panel(c),
             Page::Value => self.value_panel(c),
             Page::Abyss => self.abyss_panel(c),
             Page::Craft => self.craft_panel(c),
@@ -168,6 +172,7 @@ impl App {
             Act::SwapMode if self.swap_resists => "Compare this item's properties and modifiers",
             Act::SwapMode => "Check resistance losses and remaining overcap",
             Act::Page(Page::Plan) => "Review planned swaps without changing the imported build",
+            Act::Page(Page::Stash) => "Read a visible specialty tab   ·   Ctrl+Alt+V",
             Act::Page(Page::Value) => "Calculate unit and stack prices at hourly or manual rates",
             Act::Page(Page::Swap) if self.return_to_swap => {
                 "Return to the same comparison and selected slot"
@@ -205,6 +210,7 @@ impl App {
  Page::Stone=>"F7   Similar listings     ·     F6   Close     ·     Wheel   Scroll modifiers",
  Page::Regex=>"Zero ignores a field. Use the arrow buttons or type a value.",
 Page::Check=>"Filters apply to the trade search   ·   View matches opens trade",
+ Page::Stash=>self.stash.help(),
  Page::Value if self.exchange_open()=>"Hourly averages   ·   Actual offers and whole-orb payouts vary",
  Page::Value=>"Total price ÷ item count   ·   Press Enter to apply",
  Page::Plan=>"Session only   ·   Importing a new build resets this plan",
@@ -245,7 +251,13 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
         let hot = self.hot == a && a != Act::Noop;
         let subdued = matches!(
             self.page,
-            Page::Gear | Page::Defence | Page::Plan | Page::Swap | Page::Value | Page::Craft
+            Page::Gear
+                | Page::Defence
+                | Page::Plan
+                | Page::Swap
+                | Page::Value
+                | Page::Craft
+                | Page::Stash
         );
         let plate = !subdued && self.page != Page::Check;
         if plate {
@@ -1247,6 +1259,7 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
             ("Ctrl+F", "Price check or Waystone rating"),
             ("Ctrl+Alt+F", "Pinned price check"),
             ("Ctrl+Alt+G", "Equipment and defences"),
+            ("Ctrl+Alt+V", "Stash value"),
             ("Ctrl+Alt+E", "Well of Souls roll ranges"),
             (host::tree_shortcut(), "Passive tree and route distance"),
             ("Ctrl+Alt+Space", "Open these settings"),
@@ -1256,13 +1269,13 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
         .into_iter()
         .enumerate()
         {
-            let y = 270 + i as i32 * 29;
-            c.image(if i % 2 == 0 { "row1" } else { "row0" }, (19, y, 450, 29));
-            c.fill((292, y + 5, 1, 19), LINE);
+            let y = 270 + i as i32 * 26;
+            c.image(if i % 2 == 0 { "row1" } else { "row0" }, (19, y, 450, 26));
+            c.fill((292, y + 4, 1, 18), LINE);
             let chord = host::display_chord(chord);
             if chord == "Unavailable" {
-                c.text(action, (34, y, 250, 29), 14, FG, 0);
-                c.text(chord, (299, y, 157, 29), 13, AMBER, 6);
+                c.text(action, (34, y, 250, 26), 14, FG, 0);
+                c.text(chord, (299, y, 157, 26), 13, AMBER, 6);
                 continue;
             }
             let width = chord.split('+').map(|k| key_width(k) + 12).sum::<i32>() - 12;
@@ -1270,7 +1283,7 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
             let parts = chord.split('+').count();
             for (j, key) in chord.split('+').enumerate() {
                 if j > 0 {
-                    c.text("+", (x, y, 12, 29), 12, DUST, 1);
+                    c.text("+", (x, y, 12, 26), 12, DUST, 1);
                     x += 12;
                 }
                 let w = key_width(key);
@@ -1281,12 +1294,12 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
                     } else {
                         "atlas-key"
                     },
-                    (x, y + 2, w, 24),
+                    (x, y + 1, w, 24),
                 );
-                c.text(key, (x, y, w, 29), 13, if primary { GOLD } else { FG }, 5);
+                c.text(key, (x, y, w, 26), 13, if primary { GOLD } else { FG }, 5);
                 x += w;
             }
-            c.text(action, (34, y, 250, 29), 14, FG, 0);
+            c.text(action, (34, y, 250, 26), 14, FG, 0);
         }
 
         self.line(c, 509);

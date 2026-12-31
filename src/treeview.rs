@@ -1,4 +1,4 @@
-//! One foreground-client sample per explicit tree or Well request. Focus is
+//! One foreground-client sample per explicit tree, stash or Well request. Focus is
 //! checked around the GDI copy. A borrowed buffer is valid only for this call.
 //! The Well takes a separate, in-memory copy for its local OCR worker.
 use std::{mem::size_of, ptr::null_mut};

@@ -33,6 +33,7 @@ pub enum Event {
     Passives,
     PassiveReport,
     Gear,
+    Stash,
     Well,
     WellLostFocus,
     Prices,
@@ -64,17 +65,19 @@ pub fn settings() -> Settings {
 }
 
 const FOCUS: u32 = WM_APP + 20;
-const SHORTCUTS: [(u32, u16, &str); 6] = [
+const SHORTCUTS: [(u32, u16, &str); 7] = [
     (MOD_CONTROL, VK_F, "Ctrl+F"),
     (MOD_CONTROL | MOD_ALT, VK_F, "Ctrl+Alt+F"),
     (MOD_CONTROL | MOD_ALT, VK_SPACE, "Ctrl+Alt+Space"),
     (MOD_CONTROL | MOD_ALT, VK_T, "Ctrl+Alt+T"),
     (MOD_CONTROL | MOD_ALT, VK_G, "Ctrl+Alt+G"),
     (MOD_CONTROL | MOD_ALT, VK_E, "Ctrl+Alt+E"),
+    (MOD_CONTROL | MOD_ALT, VK_V, "Ctrl+Alt+V"),
 ];
 const TREE_ID: usize = 4;
 const GEAR_ID: usize = 5;
 const WELL_ID: usize = 6;
+const STASH_ID: usize = 7;
 const FALLBACK_ID: usize = SHORTCUTS.len() + 1;
 const BIND_ATTEMPTS: u8 = 3;
 
@@ -202,6 +205,7 @@ static CLOSING: AtomicBool = AtomicBool::new(false);
 thread_local! {
     static CALLBACK: Cell<Option<fn(Event)>> = const { Cell::new(None) };
     static ACTIVE: Cell<HWND> = const { Cell::new(null_mut()) };
+    static COPY_POINT: Cell<Option<(i32,i32)>> = const { Cell::new(None) };
     static CAPTURE: RefCell<Capture> = RefCell::new(Capture::default());
     static RELEASE: RefCell<ReleaseGate> = RefCell::new(ReleaseGate::default());
     static OBSERVED: Cell<HWND> = const { Cell::new(null_mut()) };
@@ -372,7 +376,11 @@ pub fn tree_shortcut() -> &'static str {
 }
 
 /// Navigation cancels both deferred input and pending clipboard reads.
+pub(super) fn copy_point() -> Option<(i32, i32)> {
+    COPY_POINT.get()
+}
 pub fn dismiss_item_result() {
+    COPY_POINT.set(None);
     RELEASE.set(ReleaseGate::default());
     CAPTURE.set(Capture::default());
 }
@@ -572,6 +580,7 @@ unsafe fn copy_item(target: Target, route: Route) {
     }
 }
 fn arm_capture(target: Target, route: Route) {
+    COPY_POINT.set(Some(target.cursor));
     CAPTURE.with_borrow_mut(|c| c.request(target.game, target.sequence, route, Instant::now()));
 }
 fn finish_capture(text: &str) -> Option<Route> {
@@ -635,12 +644,13 @@ unsafe fn poll(hwnd: HWND) {
 
 fn deliver(route: Route, text: String) {
     emit(Event::Price(text, route == Route::LockedPrice));
+    COPY_POINT.set(None);
 }
 fn dispatch(id: usize, mut request: impl FnMut(Route)) {
     if CLOSING.load(Ordering::Acquire) {
         return;
     }
-    if matches!(id, 3 | TREE_ID | GEAR_ID | WELL_ID) {
+    if matches!(id, 3 | TREE_ID | GEAR_ID | WELL_ID | STASH_ID) {
         dismiss_item_result();
     }
     match id {
@@ -650,6 +660,7 @@ fn dispatch(id: usize, mut request: impl FnMut(Route)) {
         TREE_ID => emit(Event::Passives),
         GEAR_ID => emit(Event::Gear),
         WELL_ID => emit(Event::Well),
+        STASH_ID => emit(Event::Stash),
         _ => {}
     }
 }
@@ -1034,7 +1045,10 @@ mod tests {
             assert!(!keys.fallback && keys.attempts < 3);
             now = retry;
         }
-        assert_eq!(calls, [1, 2, 3, 4, 5, 6, TREE_ID, TREE_ID, FALLBACK_ID]);
+        assert_eq!(
+            calls,
+            [1, 2, 3, 4, 5, 6, STASH_ID, TREE_ID, TREE_ID, FALLBACK_ID]
+        );
         assert_eq!(keys.route(TREE_ID), None);
         assert_eq!(keys.route(FALLBACK_ID), Some(TREE_ID));
         assert!(keys.warning().contains("Ctrl+Alt+F8"));
@@ -1113,6 +1127,10 @@ mod tests {
         assert_eq!(
             SHORTCUTS[WELL_ID - 1],
             (MOD_CONTROL | MOD_ALT, VK_E, "Ctrl+Alt+E")
+        );
+        assert_eq!(
+            SHORTCUTS[STASH_ID - 1],
+            (MOD_CONTROL | MOD_ALT, VK_V, "Ctrl+Alt+V")
         );
         assert!(!seen.contains(&(MOD_CONTROL | MOD_ALT, VK_H)));
         assert!(seen.contains(&(MOD_CONTROL | MOD_ALT, VK_T)));

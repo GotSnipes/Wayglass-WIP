@@ -1,4 +1,14 @@
-# Wayglass 2.0.15 calculations
+# Wayglass 2.0.16 calculations
+
+## Specialty stash valuation
+
+**Ctrl+Alt+V** opens a page selector. Automatic alignment looks for matching slot edges in the visible game client. Item names come from the selected layout, not icon recognition. A manual alignment replaces the automatic check for that client size. Verify the page every time. [See supported layouts and corrections](GUIDE.md#value-a-specialty-stash-page).
+
+Windows OCR reads the upper strip of each mapped cell locally. A second check looks for bright strokes where a number might be missing. It can flag a slot for review but cannot supply a number. There is no assumed stack of one. Correct a quantity with Enter or exclude it with zero. Each rescan replaces the prior snapshot, so duplicate scans never increase the subtotal.
+
+Wayglass takes one league and one completed hour for the page. For each priced item it uses the direct market with the largest number of item units traded against Exalted, Chaos or Divine. It divides the currency volume by the item volume and converts that unit price to Exalted. It sums quantity times unit price before rounding. Missing prices and unreadable counts contribute nothing. This is a partial valuation, not the best executable bid.
+
+The three subtotal amounts express that single value in different units. Wayglass emphasizes Divine from one Divine up, then Chaos from one Chaos up, then Exalted. A missing conversion stays blank. Price Check can apply the same convention to historical estimates while preserving the original asking currency on offers.
 
 ## Reading an English Waystone
 

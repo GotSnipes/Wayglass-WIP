@@ -2,6 +2,19 @@
 
 Changes since the published [2.0.6 release](https://github.com/GotSnipes/Wayglass-WIP/releases/tag/v2.0.6). See the [player guide](GUIDE.md) for current controls.
 
+## 2.0.16 — Stash Value and adaptive prices
+
+Both **Standard** and **Live Listings** include the following changes.
+
+- Press **Ctrl+Alt+V** to scan a visible specialty stash page. Ten presets cover 333 mapped positions across Abyss, Breach, Expedition, Delirium, five Augment pages and Currency. Two custom pages support fixed slots you teach manually.
+- Choose a page by its illustrated crest. The matching crest stays above the result, alignment and learning views. The Exchange panel also links to Stash Value.
+- See a ranked stack list and the page subtotal in Exalted, Chaos and Divine. **Check qty** and **No rate** rows are excluded. Use **All slots** to review blanks, correct counts or exclude a slot with zero. **Rescan** replaces counts. **Rates** reprices them.
+- Price Check now chooses a readable denomination for supported estimates and comparisons when rates are available. A rare check can fetch public currency ratios for that conversion. The underlying rare sample remains historical. Live Listings keeps the seller’s original ask.
+- Counts and screen pixels stay local. Only learned item names, positions and calibration are saved for the scanner. No background scanning or account connection.
+- **Limitations** — Presets reflect 0.5-era layouts. Breach requires 12 regular and 12 refined catalysts. Small counts, changed slot arrangements and unsupported items can make a subtotal incomplete. Check names and quantities before trading. [Player guide](GUIDE.md#value-a-specialty-stash-page).
+
+Standard opens matches on the official site. Live Listings also offers manual in-panel searches via undocumented trade endpoints. [Read the differences and risks](GUIDE.md#choose-an-edition).
+
 ## 2.0.15 — Standard and Live Listings
 
 - Removed the Character → Damage tab and its saved PoB2 skill and DPS figures. Existing profiles still load. Wayglass ignores old damage fields and omits them on the next save.

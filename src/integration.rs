@@ -163,6 +163,7 @@ mod loadout_navigation {
     use super::*;
 
     const CALCULATED: &str = r#"
+        <PlayerStat stat="TotalEHP" value="18250"/>
         <PlayerStat stat="PhysicalMaximumHitTaken" value="5184"/>
         <PlayerStat stat="FireResistOverCap" value="8"/>"#;
 
@@ -227,6 +228,7 @@ mod loadout_navigation {
         app.import_result(Ok(export(2450, CALCULATED)));
         app.act(Act::Page(Page::Defence));
         let first = saved(&app).clone();
+        assert_eq!(first.ehp, Some(18250.));
         assert_eq!(first.max_hits[0], Some(5184.));
         assert_eq!(first.overcap[0], Some(8.));
         assert!(action(&mut app, Act::Import));
@@ -242,6 +244,7 @@ mod loadout_navigation {
         assert_eq!(app.scroll, 0);
         assert_eq!(app.profile.stats[0], 3100);
         let second = saved(&app);
+        assert_eq!(second.ehp, None);
         assert_eq!(second.max_hits, [None, None, Some(4002.), None, None]);
         assert_eq!(second.overcap, [Some(0.), None, None, None]);
         let restored: Profile = serde_json::from_slice(&app.profile.encoded().unwrap()).unwrap();
@@ -311,7 +314,10 @@ mod loadout_navigation {
             let app = s.as_ref().unwrap();
             assert_eq!(app.scroll, 0);
             assert!(app.profile.manual);
-            assert_eq!(app.profile.review.as_ref().unwrap().gear[0].name, "First Flight");
+            assert_eq!(
+                app.profile.review.as_ref().unwrap().gear[0].name,
+                "First Flight"
+            );
         });
         click_page(hwnd, Page::Plan, Page::Gear);
         click_page(hwnd, Page::Gear, Page::Defence);

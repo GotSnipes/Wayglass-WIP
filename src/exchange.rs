@@ -156,6 +156,10 @@ impl League {
         })
     }
 
+    fn basis(&self) -> [Option<f64>; 3] {
+        [Some(1.0), self.convert(1, 0), self.convert(2, 0)]
+    }
+
     fn quote(&self, id: &str, period: &str) -> Result<Quote, String> {
         let item = self
             .by_id
@@ -186,7 +190,7 @@ impl League {
             chaos: price(1),
             divine: price(2),
             direct: item.pairs,
-            basis: [Some(1.0), self.convert(1, 0), self.convert(2, 0)],
+            basis: self.basis(),
             volume: Some(item.total as f64),
             period: period.into(),
             source: "GGG exchange".into(),
@@ -389,6 +393,43 @@ pub fn quote(league: &str, name: &str) -> Result<Quote, String> {
     snapshot.league(league)?.quote(id, &snapshot.period)
 }
 
+/// One local look-up per slot, against the very same snapshot as Value Check.
+/// No names or amounts reach the server. Preserve input order and missing rows.
+pub(super) struct Batch {
+    pub period: String,
+    pub basis: [Option<f64>; 3],
+    pub unit_ex: Vec<Option<f64>>,
+}
+
+pub(super) fn batch<'a>(
+    league: &str,
+    names: impl Iterator<Item = &'a str>,
+) -> Result<Batch, String> {
+    let snapshot = load(league)?;
+    let book = snapshot.league(league)?;
+    Ok(book.batch(&snapshot.period, names))
+}
+
+impl League {
+    fn batch<'a>(&self, period: &str, names: impl Iterator<Item = &'a str>) -> Batch {
+        let basis = self.basis();
+        let unit_ex = names
+            .map(|name| {
+                let id = lookup(name)?;
+                if let Some(i) = BASES.iter().position(|&base| base == id) {
+                    return basis[i]; // Exalted is always worth itself, even in a thin market.
+                }
+                self.quote(id, period).ok()?.exalted
+            })
+            .collect();
+        Batch {
+            period: period.into(),
+            basis,
+            unit_ex,
+        }
+    }
+}
+
 /// On an incomplete conversion table, recover only this hour's already
 /// cached item statistics. Never initiate another request from this path.
 pub(super) fn cached_item(league: &str, name: &str, request_hour: i64) -> Result<Quote, String> {
@@ -435,6 +476,63 @@ mod tests {
     fn sample(rows: Vec<Value>) -> Snapshot {
         let doc = json!({"next_change_id": START + HOUR, "markets":rows}).to_string();
         Snapshot::parse(START, &doc).unwrap()
+    }
+
+    #[test]
+    fn batch_pins_one_league_and_preserves_missing_and_duplicate_slots() {
+        let book = sample(vec![
+            row("Trade", CHAOS, 2, EX, 50),
+            row("Trade", DIV, 1, CHAOS, 16),
+            row("Trade", RUNE, 20, DIV, 1),
+            row("Trade", RUNE, 1, EX, 400),
+            row("Other", RUNE, 1, EX, 99),
+        ]);
+        let names = [
+            "Divine Orb",
+            "Greater Body Rune",
+            "Unknown",
+            " Chaos Orb ",
+            "Exalted Orb",
+            "Greater Body Rune",
+        ];
+        let b = book
+            .league("Trade")
+            .unwrap()
+            .batch(&book.period, names.into_iter());
+        assert_eq!(b.period, book.period);
+        assert_eq!(b.basis, [Some(1.), Some(25.), Some(400.)]);
+        assert_eq!(
+            b.unit_ex,
+            [Some(400.), Some(20.), None, Some(25.), Some(1.), Some(20.)]
+        );
+        let other = book
+            .league("Other")
+            .unwrap()
+            .batch(&book.period, names.into_iter());
+        assert_eq!(other.basis, [Some(1.), None, None]);
+        assert_eq!(
+            other.unit_ex,
+            [None, Some(99.), None, None, Some(1.), Some(99.)]
+        );
+    }
+
+    #[test]
+    fn batch_never_assumes_an_absent_or_zero_trade_is_a_sale() {
+        let book = sample(vec![
+            row("Trade", RUNE, 0, CHAOS, 0),
+            row("Trade", DIV, 1, CHAOS, 16),
+        ]);
+        let b = book.league("Trade").unwrap().batch(
+            &book.period,
+            [
+                "Exalted Orb",
+                "Divine Orb",
+                "Greater Body Rune",
+                "Breach Splinter",
+            ]
+            .into_iter(),
+        );
+        assert_eq!(b.unit_ex, [Some(1.), None, None, None]);
     }
 
     #[test]

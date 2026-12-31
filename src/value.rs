@@ -6,6 +6,7 @@ use crate::character::forge;
 mod exchange_view;
 
 const UNITS: [&str; 3] = ["Exalted", "Chaos", "Divine"];
+const SHORT: [&str; 3] = ["Ex", "Chaos", "Div"];
 const MAX_ITEMS: u32 = 1_000_000;
 
 pub(super) struct Deal {
@@ -63,7 +64,10 @@ fn decimal(txt: &str) -> Option<f64> {
 }
 
 impl Deal {
-    #[cfg(test)]
+    fn basis(&self) -> [Option<f64>; 3] {
+        [Some(1.), self.rates[0], self.rates[1]]
+    }
+
     pub(super) fn rates(&self) -> [Option<f64>; 2] {
         self.rates
     }
@@ -263,6 +267,13 @@ fn range_label(prices: &[offers::Offer], deal: &Deal) -> (String, u32) {
             "Set rates in Value to compare mixed currencies.".into(),
             AMBER,
         );
+    };
+    let (low, high, unit) = if unit == 0 {
+        let preferred = preferred_unit(low, deal);
+        let factor = deal.factor(preferred).unwrap_or(1.);
+        (low / factor, high / factor, preferred)
+    } else {
+        (low, high, unit)
     };
     let (low, high) = (number(low), number(high));
     let currency = UNITS[unit];
@@ -684,21 +695,48 @@ impl CheckPrice {
     }
 }
 
-fn unit_reference(base: &str, q: &exchange::Quote) -> Option<(f64, &'static str)> {
-    // Quoting an Exalted Orb at one Exalted would hide its useful exchange rate.
-    let prices = [q.exalted, q.chaos, q.divine];
-    for (i, currency) in ["Exalted Orb", "Chaos Orb", "Divine Orb"]
+// Use the same anchor as the exchange quote. Direct markets can differ,
+// so do not sum them or select a different anchor for a larger stack.
+fn quote_amounts(q: &exchange::Quote, count: u32) -> [Option<f64>; 3] {
+    [q.exalted, q.chaos, q.divine].map(|v| {
+        v.map(|v| v * f64::from(count))
+            .filter(|v| v.is_finite() && *v > 0.)
+    })
+}
+
+fn reference(base: &str, mut values: [Option<f64>; 3]) -> Option<(f64, &'static str)> {
+    // Showing a player the price of one Divine as one Divine isn't useful.
+    if let Some(i) = ["Exalted Orb", "Chaos Orb", "Divine Orb"]
         .iter()
-        .enumerate()
+        .position(|name| base.trim().eq_ignore_ascii_case(name))
     {
-        if base.eq_ignore_ascii_case(currency) {
-            continue;
-        }
-        if let Some(value) = prices[i].filter(|v| v.is_finite() && *v > 0.) {
-            return Some((value, UNITS[i]));
-        }
+        values[i] = None;
     }
-    None
+    let i = crate::stash_market::preferred(values);
+    Some((values[i]?, UNITS[i]))
+}
+
+fn unit_reference(base: &str, q: &exchange::Quote) -> Option<(f64, &'static str)> {
+    reference(base, quote_amounts(q, 1))
+}
+
+fn equivalent_line(values: [Option<f64>; 3]) -> Option<String> {
+    let labels: Vec<_> = values
+        .into_iter()
+        .zip(SHORT)
+        .filter_map(|(v, unit)| {
+            let n = v.filter(|n| n.is_finite() && *n > 0.)?;
+            Some(format!(
+                "{} {unit}",
+                number(n).trim_start_matches('≈').trim()
+            ))
+        })
+        .collect();
+    (labels.len() >= 2).then(|| format!("≈ {}", labels.join("   ·   ")))
+}
+
+fn preferred_unit(ex: f64, deal: &Deal) -> usize {
+    crate::stash_market::preferred(crate::stash_market::amounts(ex, deal.basis()))
 }
 
 fn ask_label(offer: offers::Offer) -> String {
@@ -923,9 +961,13 @@ impl App {
         self.market.check.quote = None;
         self.market.check.period = None;
         self.market.check.notice.clear();
+        exchange::retry();
+        self.begin_order(league, base);
+    }
+
+    fn begin_order(&mut self, league: String, base: Option<String>) {
         let (send, recv) = std::sync::mpsc::channel();
         let current = hour();
-        exchange::retry();
         // Never revive a previous comparison after a failed or disconnected refresh.
         self.market.quote = None;
         self.market.timer.begin(current);
@@ -1032,13 +1074,32 @@ impl App {
             self.change(Page::Value);
         }
     }
-    // Only explicit Ctrl+F checks of exchange commodities may request the
-    // public hourly digest. Network requests are never initiated by drawing.
+    // Only a user check starts this lookup. Rare item rolls remain local.
+    // Fetch currency ratios from the shared hourly snapshot, without asking
+    // for an item, forcing a cache retry, or replacing a manual conversion.
     pub(super) fn auto_exchange(&mut self) {
-        if self.test
-            || self.market.pending.is_some()
-            || self.item.as_ref().is_none_or(|t| !eligible_item(t))
+        if self.test || self.market.pending.is_some() {
+            return;
+        }
+        let Some(item) = self.item.as_ref() else {
+            return;
+        };
+        if item.rarity == "Rare"
+            && item.identified
+            && !item.is_gem()
+            && self
+                .profile
+                .league
+                .trim()
+                .eq_ignore_ascii_case(estimate::LEAGUE)
         {
+            self.market.expire(&mut self.deal, hour());
+            if self.deal.rates() == [None; 2] {
+                self.begin_order(self.profile.league.clone(), None);
+            }
+            return;
+        }
+        if !eligible_item(item) {
             return;
         }
         let check = &mut self.market.check;
@@ -1098,7 +1159,9 @@ impl App {
             State::Working(_) => "Comparing similar items…",
             State::Ready(q) => {
                 let fmt = |v: f64| {
-                    if v >= 100. {
+                    if !(0.01..1e9).contains(&v) {
+                        number(v).trim_start_matches('≈').trim().to_string()
+                    } else if v >= 100. {
                         format!("{v:.0}")
                     } else {
                         let decimals = if v >= 10. { 1 } else { 2 };
@@ -1108,9 +1171,14 @@ impl App {
                             .to_string()
                     }
                 };
-                let median = format!("{} Exalted", fmt(q.median));
-                let range = format!("{} – {}", fmt(q.low), fmt(q.high));
-                let icon = c.item_icon("Exalted", (36, 478, 27, 27));
+                // Keep the median and both quartiles in one denomination.
+                // Decide from the full-precision median, never rounded text.
+                let equivalent = crate::stash_market::amounts(q.median, self.deal.basis());
+                let i = crate::stash_market::preferred(equivalent);
+                let factor = self.deal.factor(i).unwrap_or(1.);
+                let median = format!("{} {}", fmt(q.median / factor), UNITS[i]);
+                let range = format!("{} – {}", fmt(q.low / factor), fmt(q.high / factor));
+                let icon = c.item_icon(UNITS[i], (36, 476, 27, 27));
                 let label = if icon {
                     (70, 472, 162, 36)
                 } else {
@@ -1119,15 +1187,36 @@ impl App {
                 c.text("ESTIMATED PRICE", (35, 448, 195, 23), 13, DUST, 4);
                 fitted(c, &median, label, 21, GOLD, 4);
                 c.fill((239, 453, 1, 54), LINE);
-                c.text("MIDDLE 50%  ·  EXALTED", (251, 448, 203, 23), 12, DUST, 6);
+                fitted(
+                    c,
+                    &format!("MIDDLE 50%  ·  {}", UNITS[i].to_ascii_uppercase()),
+                    (251, 448, 203, 23),
+                    12,
+                    DUST,
+                    6,
+                );
                 fitted(c, &range, (251, 472, 203, 36), 19, FG, 6);
-                c.fill((34, 514, 420, 1), LINE);
+                c.fill((34, 509, 420, 1), LINE);
                 let hint = if let Some(ask) = self.market.check.ask {
                     ask_label(ask)
                 } else {
-                    format!("Median of {} similar items   ·   StashSage", q.count)
+                    let source = if self.market.pending.is_some() {
+                        "Fetching rates…"
+                    } else if self.market.auto == [true; 2] {
+                        "Hourly rates"
+                    } else if self.deal.rates != [None; 2] {
+                        "Custom rates"
+                    } else {
+                        "Exalted only"
+                    };
+                    format!("StashSage   ·   {} similar items   ·   {source}", q.count)
                 };
-                fitted(c, &hint, (30, 520, 428, 32), 14, DUST, 5);
+                if let Some(line) = equivalent_line(equivalent) {
+                    fitted(c, &line, (28, 510, 432, 25), 15, FG, 5);
+                    fitted(c, &hint, (30, 535, 428, 22), 13, DUST, 1);
+                } else {
+                    fitted(c, &hint, (30, 518, 428, 34), 14, DUST, 5);
+                }
                 return true;
             }
         };
@@ -1158,6 +1247,7 @@ impl App {
         let now = hour();
         let quote = self.market.reference(now);
         let mut hint = "View matches for current offers, or paste prices to compare.";
+        let mut breakdown = None;
         let mut warning = false;
         if let (Some(name), Some(q)) = (&check.base, quote) {
             let period = format!("{}   ·   {}", q.source, q.period);
@@ -1175,10 +1265,15 @@ impl App {
                     33
                 };
                 fitted(c, &label, (x, 469, 252 - x, 32), 18, GOLD, 4);
+                let stack = quote_amounts(q, self.item_count);
+                breakdown = equivalent_line(stack);
                 let total = match self.item_count {
                     0 => "Stack size unclear".into(),
                     1 => "Single item".into(),
-                    n => format!("{} {unit} for {n}", number(price * f64::from(n))),
+                    n => reference(name, stack).map_or_else(
+                        || "—".into(),
+                        |(v, unit)| format!("{} {unit} for {n}", number(v)),
+                    ),
                 };
                 fitted(c, &total, (254, 469, 203, 32), 15, FG, 6);
             } else {
@@ -1246,7 +1341,18 @@ impl App {
             }
         }
         c.fill((34, 508, 420, 1), LINE);
-        if let Some(offer) = check.ask {
+        if let Some(line) = breakdown {
+            let label = if self.item_count > 1 { "Stack" } else { "Item" };
+            let area = if check.ask.is_some() {
+                (26, 509, 436, 25)
+            } else {
+                (26, 512, 436, 43)
+            };
+            fitted(c, &format!("{label}   {line}"), area, 15, FG, 5);
+            if let Some(offer) = check.ask {
+                fitted(c, &ask_label(offer), (26, 534, 436, 23), 13, GOLD, 5);
+            }
+        } else if let Some(offer) = check.ask {
             fitted(c, &ask_label(offer), (26, 514, 436, 39), 15, GOLD, 5);
         } else {
             fitted(c, hint, (25, 515, 438, 37), 13, DUST, 1);
@@ -1315,7 +1421,7 @@ impl App {
         let (title, ink) = self.price_heading(converted);
         fitted(c, title, (29, 462, 176, 16), 11, ink, 4);
         c.text("PER ITEM", (211, 462, 127, 16), 11, DUST, 6);
-        c.text("IN EXALTED", (346, 462, 106, 16), 11, DUST, 6);
+        c.text("EQUIVALENT", (346, 462, 106, 16), 11, DUST, 6);
         // The scrollbar starts at x=463. A rate update may also reorder
         // the visible offers without generating a mouse move.
         let bounds = |n: usize| (21, 478 + 20 * n as i32, 442, 20);
@@ -1359,7 +1465,10 @@ impl App {
             );
             fitted(
                 c,
-                &ex.map_or_else(|| "Set rates".into(), number),
+                &ex.map_or_else(
+                    || "Set rates".into(),
+                    |v| crate::stash_market::display(v, self.deal.basis()),
+                ),
                 (346, y, 106, 20),
                 13,
                 if ex.is_some() { FG } else { AMBER },
@@ -1599,7 +1708,9 @@ mod tests {
         let mut a = App::new(true);
         a.check_item(CHECK_RUNE);
         a.page = Page::Check;
-        assert!(a.replace_prices(offers::parse("2 chaos\n5 exalted")).is_empty());
+        assert!(a
+            .replace_prices(offers::parse("2 chaos\n5 exalted"))
+            .is_empty());
         let mut c = Canvas::new(488, 658, 1.).unwrap();
         a.hover = (100, 488);
         a.hot = Act::LoadPrice(0);
@@ -1608,9 +1719,10 @@ mod tests {
         assert!(a.deal.set_rate(false, "10"));
         a.render(&mut c);
         assert_eq!(a.hot, Act::Noop);
-        assert!(a.actions.iter().any(|&(bounds, action)| {
-            action == Act::LoadPrice(1) && hit(bounds, a.hover)
-        }));
+        assert!(a
+            .actions
+            .iter()
+            .any(|&(bounds, action)| { action == Act::LoadPrice(1) && hit(bounds, a.hover) }));
     }
 
     #[test]
@@ -2046,12 +2158,88 @@ mod tests {
     }
 
     #[test]
+    fn a_stack_can_use_a_different_unit_without_changing_the_price_anchor() {
+        let q = digest(45).quote.unwrap().unwrap();
+        assert_eq!(
+            unit_reference("Greater Body Rune", &q),
+            Some((5., "Exalted"))
+        );
+        assert_eq!(
+            reference("Greater Body Rune", quote_amounts(&q, 2)),
+            Some((1., "Chaos"))
+        );
+        assert_eq!(
+            reference("Greater Body Rune", quote_amounts(&q, 600)),
+            Some((12., "Divine"))
+        );
+        assert_eq!(
+            reference("Divine Orb", quote_amounts(&q, 600)),
+            Some((300., "Chaos"))
+        );
+        assert_eq!(
+            equivalent_line(quote_amounts(&q, 600)).as_deref(),
+            Some("≈ 3000 Ex   ·   300 Chaos   ·   12 Div")
+        );
+        assert_eq!(reference("Greater Body Rune", quote_amounts(&q, 0)), None);
+        assert_eq!(equivalent_line([Some(25.), None, None]), None);
+        assert_eq!(reference("Exalted Orb", [Some(25.), None, None]), None);
+    }
+
+    #[test]
+    fn adaptive_estimates_retain_manual_rates_and_do_not_request_in_previews() {
+        let raw = "Item Class: Amulets\nRarity: Rare\nVortex Scarab\nJade Amulet\n--------\nItem Level: 82\n--------\n+32 to Spirit\n+46 to maximum Life\n+24% to Lightning Resistance";
+        let mut app = App::new(true);
+        app.profile.league = estimate::LEAGUE.into();
+        app.page = Page::Check;
+        app.check_item(raw);
+        app.auto_exchange();
+        assert!(app.market.pending.is_none() && app.market.check.pending.is_none());
+        assert_eq!(preferred_unit(3000., &app.deal), 0);
+        app.market.receive(&mut app.deal, digest(20), 20);
+        assert_eq!(preferred_unit(3000., &app.deal), 2);
+        app.market.manual(false);
+        assert!(app.deal.set_rate(false, "25"));
+        assert!(app.market.expire(&mut app.deal, 21));
+        assert_eq!(preferred_unit(3000., &app.deal), 1);
+        assert_eq!(app.deal.rates(), [Some(25.), None]);
+        assert!(app.deal.set_rate(true, "400"));
+        app.market.estimate = estimate::State::Ready(estimate::Quote {
+            low: 2000.,
+            median: 3000.,
+            high: 4000.,
+            count: 10,
+        });
+        for pct in [100, 125, 150] {
+            let s = pct as f64 / 100.;
+            let mut c = Canvas::new((488. * s) as i32, (658. * s) as i32, s).unwrap();
+            app.scale = s;
+            app.render(&mut c);
+            assert!(app.market.pending.is_none() && app.market.check.pending.is_none());
+            assert!(c.fits(
+                "≈ 3000 Ex   ·   120 Chaos   ·   7.5 Div",
+                (28, 510, 432, 25),
+                15,
+                5
+            ));
+            if let Some(dir) = std::env::var_os("WAYGLASS_TEST_PREVIEWS") {
+                c.save(&Path::new(&dir).join(format!("AdaptiveRare-{pct}.png")));
+            }
+        }
+        let prices = offers::parse("3000 exalted\n4000 exalted").unwrap();
+        assert_eq!(
+            range_label(&prices, &app.deal).0,
+            "ASK RANGE   ·   7.5 – 10 Divine per item"
+        );
+        assert_eq!(app.deal.rates(), [Some(25.), Some(400.)]);
+    }
+
+    #[test]
     fn production_rare_results_arrive_after_drawing_and_are_dropped_on_league_change() {
         let raw="Item Class: Amulets\nRarity: Rare\nVortex Scarab\nJade Amulet\n--------\nItem Level: 82\n--------\n+32 to Spirit\n+46 to maximum Life\n+24% to Lightning Resistance";
         let mut a = App::new(true);
         a.page = Page::Check;
         a.check_item(raw);
-        // Only the local estimate worker is eligible for a rare. No HWND,
+        // Drawing can start only the local estimate worker for a rare. No HWND,
         // network, profile or clipboard interaction during this test.
         a.test = false;
         a.prepare_check_price();

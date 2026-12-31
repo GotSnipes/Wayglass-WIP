@@ -109,6 +109,7 @@ impl App {
             host::waystone_keys(false);
         }
         self.history.clear();
+        self.stash = stash::Panel::default();
         self.well.clear();
         self.return_to_swap = false;
         if self.hwnd.is_null() {
@@ -185,6 +186,10 @@ impl App {
             Page::Inspect | Page::Tree if game && self.hud.tree => {
                 (p.x - l - px(16), p.y - t - ((gh - hei) / 2).max(0))
             }
+            Page::Stash => (
+                p.x - (r.right - wid - px(22)),
+                p.y - (r.top + (r.bottom - r.top - hei) / 2),
+            ),
             Page::Card => (px(15), px(15)),
             Page::Stone if game => (px(30 + 428 * self.pct / 125), px(280)),
             Page::Check | Page::Swap | Page::Value | Page::Abyss | Page::Craft | Page::Plan => {
@@ -232,6 +237,33 @@ impl App {
             InvalidateRect(self.hwnd, null(), 0);
         }
     }
+    pub(super) fn dock_stash(&self) {
+        if self.test || !self.attached || self.hwnd.is_null() {
+            return;
+        }
+        unsafe {
+            let mut r = RECT::default();
+            if GetWindowRect(self.hwnd, &mut r) == 0 {
+                return;
+            }
+            let (area, _) = work(POINT {
+                x: (r.left + r.right) / 2,
+                y: (r.top + r.bottom) / 2,
+            });
+            let x = (area.right - (r.right - r.left) - (22. * self.scale).round() as i32)
+                .max(area.left);
+            let y = (area.top + (area.bottom - area.top - (r.bottom - r.top)) / 2).max(area.top);
+            SetWindowPos(
+                self.hwnd,
+                HWND_TOPMOST,
+                x,
+                y,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOSIZE,
+            );
+        }
+    }
     pub(super) fn restore_game_focus(&self) {
         if self.test || !self.attached {
             return;
@@ -247,6 +279,7 @@ impl App {
             host::waystone_keys(false);
         }
         self.history.clear();
+        self.stash = stash::Panel::default();
         self.well.clear();
         if !self.test {
             zoom::watch(self.hwnd, false);
@@ -296,6 +329,7 @@ impl App {
                 self.page,
                 Page::Check
                     | Page::Swap
+                    | Page::Stash
                     | Page::Value
                     | Page::Craft
                     | Page::Plan
@@ -497,6 +531,9 @@ impl App {
     }
     pub fn tick(&mut self) {
         self.well.tick(self.hwnd);
+        if self.visible && self.page == Page::Stash {
+            self.stash_tick();
+        }
         if !self.visible {
             self.update_rates();
             return;
@@ -776,6 +813,7 @@ impl App {
                 || matches!(
                     a,
                     Act::WeaponRef
+                        | Act::Stash(_)
                         | Act::ExchangeMode(_)
                         | Act::ClearPrices
                         | Act::RemovePlan(_)

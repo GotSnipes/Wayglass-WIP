@@ -1,8 +1,12 @@
-# Wayglass 2.0.15 credits and notices
+# Wayglass 2.0.16 credits and notices
 
 This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
 
 The [project license](LICENSE) covers original Wayglass code. Third-party projects retain their own terms. See [Third-party license texts](THIRD-PARTY-LICENSES.txt) for the complete notices that accompany these components. Keep both files with distributed copies.
+
+## Specialty stash references
+
+Fixed-slot coordinates were measured from the illustrated 0.5 layouts in [VULKK’s PoE2 stash tab guide](https://vulkk.com/2025/02/20/path-of-exile-2-stash-tabs-explained/). Additional references include [Grinding Gear Games’ showcase](https://www.youtube.com/watch?v=jRN0k_l2qQE) and [PoE2DB item references](https://poe2db.tw/us/Rune). The position table contains coordinates and item names. The release does not include the reference screenshots or extracted game assets. The new stash ornaments were generated with Google Gemini’s Nano Banana using those public layout images as visual references.
 
 ## Tools that shaped Wayglass
 

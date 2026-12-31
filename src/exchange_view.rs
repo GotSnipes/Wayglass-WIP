@@ -215,9 +215,17 @@ impl App {
         } else {
             self.profile.league.as_str()
         };
-        let league = caption(c, league, (199, 105, 266, 26), 2);
-        c.text("Currency Exchange", (24, 104, 192, 29), 18, GOLD, 4);
-        fitted(c, &league, (218, 105, 246, 26), 14, FG, 2);
+        let league_box = (196, 105, 163, 26);
+        let league = caption(c, league, league_box, 2);
+        fitted(c, "Currency Exchange", (24, 104, 166, 29), 17, GOLD, 4);
+        fitted(c, &league, league_box, 14, FG, 2);
+        self.btn(
+            c,
+            (369, 103, 100, 30),
+            "Stash",
+            false,
+            Act::Page(Page::Stash),
+        );
         forge::plate(c, (19, 137, 450, 68), 0);
         c.text("Item to exchange", (29, 139, 297, 24), 14, DUST, 4);
         c.text("Quantity", (346, 139, 113, 24), 14, DUST, 5);
@@ -303,19 +311,28 @@ impl App {
                     6,
                 );
             }
-            if i != 0 {
-                if let Some(ex) = r.ex {
-                    fitted(
-                        c,
-                        &format!("{} Exalted", number(ex)),
-                        (287, y + 32, 164, 22),
-                        13,
-                        if best { GREEN } else { DUST },
-                        6,
-                    );
+            if let Some(ex) = r.ex {
+                if let Some(basis) = quote.map(|q| q.basis) {
+                    // Leave the direct return in its native currency. For the
+                    // secondary label use a legible alternate denomination.
+                    let mut values = crate::stash_market::amounts(ex, basis);
+                    values[i] = None;
+                    let other = crate::stash_market::preferred(values);
+                    if let Some(v) = values[other] {
+                        fitted(
+                            c,
+                            &format!(
+                                "≈ {} {}",
+                                number(v).trim_start_matches('≈').trim(),
+                                UNITS[other]
+                            ),
+                            (287, y + 32, 164, 22),
+                            13,
+                            if best { GREEN } else { DUST },
+                            6,
+                        );
+                    }
                 }
-            } else if r.stack.is_some() {
-                c.text("Base currency", (285, y + 32, 166, 22), 13, DUST, 6);
             }
         }
         let (title, color) = if editing {
@@ -590,6 +607,7 @@ mod tests {
                 for required in [
                     Act::Edit(Field::ExchangeCount),
                     Act::Edit(Field::ExchangeItem),
+                    Act::Page(Page::Stash),
                     Act::ReturnPrice,
                     Act::Hourly,
                     Act::ExchangeMode(false),

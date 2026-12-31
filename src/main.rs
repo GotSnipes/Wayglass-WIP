@@ -33,6 +33,11 @@ mod registration;
 mod roll_order;
 mod rolls;
 mod routes;
+mod stash;
+mod stash_digits;
+mod stash_locate;
+mod stash_market;
+mod stash_presence;
 #[cfg(test)]
 mod state_matrix;
 mod stone;
@@ -74,6 +79,7 @@ enum Page {
     Check,
     Swap,
     Value,
+    Stash,
     Craft,
     Plan,
     Abyss,
@@ -88,6 +94,7 @@ enum Field {
     Stat(usize),
     Min(usize),
     League,
+    Stack(usize),
     ExchangeItem,
     ExchangeCount,
     Deal(bool),
@@ -105,6 +112,7 @@ enum Act {
     Notables,
     ConfirmTree,
     Path(marks::PathCmd),
+    Stash(stash::Cmd),
     SwapSlot(usize),
     SwapMode,
     WeaponRef,
@@ -178,6 +186,8 @@ struct Profile {
     #[serde(default)]
     armour_manual: bool,
     inventory: [f64; 3],
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    stash_layouts: Vec<stash::Layout>,
 }
 fn imported_defences(report: &passives::Review) -> [i32; 10] {
     let mut stats = report.defence.unwrap_or_default();
@@ -343,6 +353,7 @@ struct App {
     inspect_text: String,
     craft: craft::Memory,
     plan: planner::Plan,
+    stash: stash::Panel,
     well: well::Session,
     abyss_search: String,
     item_count: u32,
@@ -421,6 +432,7 @@ impl App {
             inspect_text: String::new(),
             craft: craft::Memory::default(),
             plan: planner::Plan::default(),
+            stash: stash::Panel::default(),
             well: well::Session::default(),
             abyss_search: String::new(),
             item_count: 1,
@@ -708,6 +720,8 @@ impl App {
             }
             Event::Tick => self.tick(),
             Event::WaystoneKey(index) => self.waystone_key(index),
+            Event::Stash => self.stash_key(),
+            Event::Price(s, _) if self.stash_learning() => self.stash_learn(&s),
             Event::Price(s, lock) => {
                 if let Some(v) = stone::parse(&s) {
                     self.park_check();
@@ -796,6 +810,9 @@ impl App {
         self.change_inner(p);
     }
     fn change_inner(&mut self, p: Page) {
+        if self.page == Page::Stash {
+            self.stash.cancel();
+        }
         if self.page == Page::Swap {
             self.swap_scroll = self.scroll;
         }
@@ -817,6 +834,7 @@ impl App {
             Field::Stat(i) => self.profile.stats[i].to_string(),
             Field::League => self.profile.league.clone(),
             Field::Abyss => self.abyss_search.clone(),
+            Field::Stack(i) => self.stash.count_field(i),
             Field::ExchangeItem => self.exchange_name().to_owned(),
             Field::ExchangeCount => self.exchange_count_text(),
             Field::Deal(count) => self.deal.input(count),
@@ -847,6 +865,7 @@ impl App {
         self.note.clear();
         let txt = ed.text.trim();
         match ed.field {
+            Field::Stack(i) => return self.stash_correct(i, txt),
             Field::ExchangeItem => return self.enter_exchange_item(txt),
             Field::ExchangeCount => return self.enter_exchange_count(txt),
             Field::Abyss => {
@@ -892,6 +911,7 @@ impl App {
             Field::League => {
                 if valid_league(txt) {
                     if txt != self.profile.league {
+                        self.stash = stash::Panel::default();
                         self.market = value::Market::default();
                         self.deal = value::Deal::new(self.item_count);
                     }
@@ -946,6 +966,7 @@ impl App {
             self.restore_game_focus();
         }
         match a {
+            Act::Stash(cmd) => self.stash_command(cmd),
             Act::Path(command) => self.path_command(command),
             Act::SwapMode => {
                 if self.page == Page::Swap && self.comparisons.is_ok() {
@@ -1102,13 +1123,21 @@ impl App {
                     return;
                 }
 
+                let from_stash = self.page == Page::Stash;
                 self.change(p);
-                if matches!(p, Page::Craft | Page::Plan | Page::Abyss) {
+                if p == Page::Stash {
+                    self.dock_stash();
+                }
+                if matches!(p, Page::Craft | Page::Plan | Page::Abyss | Page::Stash) {
                     self.locked = true;
                 }
                 if p == Page::Value {
                     self.locked = true;
-                    self.open_initial_value();
+                    if from_stash {
+                        self.open_value_mode(true);
+                    } else {
+                        self.open_initial_value();
+                    }
                 }
                 if p == Page::Swap {
                     self.compare_candidate();
@@ -1285,6 +1314,7 @@ impl App {
             Page::Craft => self.craft_limit(),
             Page::Abyss => self.abyss_limit(),
             Page::Plan => self.plan_limit(),
+            Page::Stash => self.stash.limit(),
 
             Page::Check if self.hover.1 >= 406 && !self.market.prices.is_empty() => {
                 self.market.scroll(delta);

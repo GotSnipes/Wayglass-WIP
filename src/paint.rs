@@ -31,7 +31,79 @@ struct Sprite {
     transparent: bool,
     scaled: Option<(i32, i32, Vec<u8>)>,
 }
+const VAULT_ART: [&str; 12] = [
+    "vault-abyss",
+    "vault-breach",
+    "vault-expedition",
+    "vault-runes",
+    "vault-kalguuran",
+    "vault-cores",
+    "vault-idols",
+    "vault-ancient",
+    "vault-currency",
+    "vault-delirium",
+    "vault-custom-a",
+    "vault-custom-b",
+];
 impl Sprite {
+    // Keep the workshop pillars, blank cartouche and carved corners. Carry the
+    // interior stone up under the new relief instead of stacking two emblems.
+    fn vault_frame(&mut self) {
+        assert_eq!((self.w, self.h), (864, 1152));
+        // A second sample of unmarked stone replaces the crossed hammers.
+        for y in 581usize..707 {
+            for x in 370usize..494 {
+                let weight = ((62. - x.abs_diff(432) as f32) / 19.).clamp(0., 1.)
+                    * ((63. - y.abs_diff(644) as f32) / 19.).clamp(0., 1.);
+                let d = (y * 864 + x) * 4;
+                for k in 0..3 {
+                    self.pixels[d + k] = (self.pixels[d + k] as f32 * (1. - weight)
+                        + self.pixels[d + k + 620] as f32 * weight)
+                        as u8;
+                }
+            }
+        }
+        for y in 48usize..365 {
+            for x in 28usize..836 {
+                let edge = x.min(863 - x);
+                let top = if edge < 105 {
+                    (135. - edge as f32 * 0.65).max(65.)
+                } else if (225..278).contains(&edge) {
+                    68.
+                } else if edge >= 278 {
+                    76.
+                } else {
+                    67.
+                };
+                let a =
+                    ((y as f32 - top) / 8.).clamp(0., 1.) * ((365. - y as f32) / 94.).clamp(0., 1.);
+                let dst = 4 * (y * 864 + x);
+                let src = dst + 4 * 864 * 365;
+                for k in 0..3 {
+                    self.pixels[dst + k] = (self.pixels[dst + k] as f32 * (1. - a)
+                        + self.pixels[src + k] as f32 * a * 0.68)
+                        as u8;
+                }
+            }
+        }
+    }
+    fn relief(&self, index: usize) -> Self {
+        let i = [0, 1, 2, 4, 5, 6, 7, 8, 9, 3, 10, 11][index];
+        let cuts = [0, 178, 348, 510, 687, 861, 1024];
+        let y = cuts[i / 2];
+        let mut art = self.region(((i % 2) as i32 * 512, y, 512, cuts[i / 2 + 1] - y));
+        art.transparent = true;
+        for px in art.pixels.as_chunks_mut::<4>().0 {
+            // Black matte coverage for premultiplied area filtering. Keep the
+            // dark carved recesses, feather only the outermost samples.
+            let peak = *px[..3].iter().max().unwrap();
+            px[3] = peak.saturating_sub(2).saturating_mul(9);
+            for c in &mut px[..3] {
+                *c = c.saturating_sub(2).saturating_add(*c / 6);
+            }
+        }
+        art
+    }
     // The two pilasters in the shared trade frame end square under the grille.
     // Turn each inner rail into the lintel and seat the joint under a brass cap.
     // Work once, at the artwork's native size, before caching or DPI scaling.
@@ -409,11 +481,23 @@ impl Canvas {
         }
         ready
     }
+    pub(super) fn vault_art(&self, index: usize, b: Box4) {
+        if let Some(name) = VAULT_ART.get(index) {
+            self.image(name, b)
+        }
+    }
     pub fn image(&self, name: &'static str, r: Box4) {
         let a = self.rect(r);
         ART.with(|cache| {
             let mut cache = cache.borrow_mut();
             if !cache.contains_key(name) {
+                if let Some(idx) = VAULT_ART.iter().position(|&a| a == name) {
+                    let sheet = Sprite::new(include_bytes!("../art/stash-crests.png"));
+                    for i in 0..VAULT_ART.len() {
+                        cache.insert(VAULT_ART[i], sheet.relief(i));
+                    }
+                    debug_assert!(cache.contains_key(VAULT_ART[idx]));
+                }
                 let region = match name {
                     "cast-button" | "cast-tab" | "cast-active" | "cast-hover" => {
                         Some((274, 14, 316, 63))
@@ -461,7 +545,7 @@ impl Canvas {
                     "well-inset" | "well-face" => include_bytes!("../art/well-inset.png"),
                     "well-catalogue" => include_bytes!("../art/well-catalogue.png"),
                     "armour" => include_bytes!("../art/armour.png"),
-                    "workshop" => include_bytes!("../art/workshop.png"),
+                    "vault-frame" | "workshop" => include_bytes!("../art/workshop.png"),
                     "back" => include_bytes!("../art/back.png"),
                     "folio" => include_bytes!("../art/folio.png"),
                     "pin" => include_bytes!("../art/pin.png"),
@@ -499,6 +583,9 @@ impl Canvas {
                     "select" => include_bytes!("../art/select.png"),
                     _ => include_bytes!("../art/field.png"),
                 });
+                if name == "vault-frame" {
+                    sprite.vault_frame();
+                }
                 if name == "back" {
                     sprite.finish_rails();
                 }
@@ -562,7 +649,7 @@ impl Canvas {
                 }
                 return;
             }
-            if matches!(name, "armour" | "workshop") {
+            if matches!(name, "armour" | "workshop" | "vault-frame") {
                 let header = self.d(106);
                 let seam = img.h * 274 / 1152;
                 for (dy, dh, sy, sh) in [
