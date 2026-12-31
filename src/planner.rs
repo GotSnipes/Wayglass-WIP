@@ -538,25 +538,28 @@ impl App {
             1,
         );
 
-        let mut actions = Vec::new();
-        if self.candidate.is_some() {
-            actions.push(("Compare", Act::Page(Page::Swap)));
-        }
         if (self.item.is_some() && !self.inspect_text.is_empty()) || self.saved_check.is_some() {
-            actions.push(("Last price", Act::ReturnPrice));
+            self.btn(
+                c,
+                (19, 572, 143, 36),
+                "‹  Price check",
+                false,
+                Act::ReturnPrice,
+            );
         }
         if count > 0 {
-            actions.push(("Clear plan", Act::ClearPlan));
+            self.btn(c, (167, 572, 142, 36), "Clear plan", false, Act::ClearPlan);
         }
-        if actions.is_empty() {
-            self.btn(c, (144, 573, 200, 35), "Import PoB2", false, Act::Import);
-            return;
-        }
-        let buttons = actions.len() as i32;
-        for (i, (label, action)) in actions.into_iter().enumerate() {
-            let x = 454 * i as i32 / buttons;
-            let next = 454 * (i as i32 + 1) / buttons;
-            self.btn(c, (19 + x, 573, next - x - 4, 35), label, false, action);
+        if self.candidate.is_some() {
+            self.btn(
+                c,
+                (314, 572, 155, 36),
+                "Compare",
+                true,
+                Act::Page(Page::Swap),
+            );
+        } else {
+            self.btn(c, (314, 572, 155, 36), "Import PoB2", true, Act::Import);
         }
     }
 }

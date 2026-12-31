@@ -49,7 +49,7 @@ impl App {
             Page::Defence => "DEFENCES",
             Page::Gear => "CHARACTER",
             Page::Tree => "PASSIVE TREE",
-            Page::Setup => "WAYGLASS",
+            Page::Setup => "SETTINGS",
             _ => "",
         };
 
@@ -89,7 +89,7 @@ impl App {
             self.btn(
                 c,
                 (23, 13, 101, 31),
-                "‹  Result",
+                "‹  Compare",
                 false,
                 Act::Page(Page::Swap),
             );
@@ -210,7 +210,7 @@ impl App {
         } else {
             let help=match self.page{
  Page::Inspect|Page::Card=>"",Page::Stone if !self.attached || self.last.is_none()=>"Ctrl+F on a Waystone in game   ·   Wheel to scroll   ·   Esc to close",
- Page::Stone=>"F7   Similar listings     ·     F6   Close     ·     Wheel   Scroll modifiers",
+ Page::Stone=>"F6   Close     ·     F7   Similar listings     ·     Wheel   Scroll modifiers",
  Page::Regex=>"Zero ignores a field. Use the arrow buttons or type a value.",
 Page::Check=>"Filters apply to the trade search   ·   View matches opens trade",
  Page::Stash=>self.stash.help(),
@@ -774,7 +774,7 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
         if rows.is_empty() {
             c.text("No known modifiers", (40, 385, 408, 30), 14, DUST, 1)
         }
-        self.band(c, 492, "TRADE SEARCH", "Official site");
+        self.band(c, 492, "TRADE SEARCH", "Instant buyout");
         if s.is_some() {
             self.btn(
                 c,
@@ -787,12 +787,18 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
                 true,
                 Act::Trade(0),
             );
-            self.btn(c, (198, 519, 133, 42), "All mods", false, Act::Trade(1));
+            self.btn(
+                c,
+                (198, 519, 133, 42),
+                "Match filters",
+                false,
+                Act::Trade(1),
+            );
             self.btn(c, (335, 519, 135, 42), "Same tier", false, Act::Trade(2));
         } else {
             for (x, w, txt) in [
                 (18, 176, "Similar"),
-                (198, 133, "All mods"),
+                (198, 133, "Match filters"),
                 (335, 135, "Same tier"),
             ] {
                 crate::controls::draw(c, x, 519, w, 42, 0, 3);
@@ -802,7 +808,7 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
         self.line(c, 568);
         self.btn(
             c,
-            (18, 575, 176, 34),
+            (19, 572, 175, 36),
             "Stash regex",
             false,
             Act::Page(Page::Regex),
@@ -1095,17 +1101,12 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
         } else {
             "Same category"
         };
-        self.btn(
-            c,
-            (344, 134, 126, 25),
-            base,
-            base == "Exact base",
-            if item.rarity == "Unique" || item.category.is_empty() {
-                Act::Noop
-            } else {
-                Act::Exact
-            },
-        );
+        let area = (344, 134, 126, 25);
+        if item.rarity == "Unique" || item.category.is_empty() {
+            c.text(base, area, 14, DUST, 5);
+        } else {
+            self.btn(c, area, base, base == "Exact base", Act::Exact);
+        }
         self.trade_controls(c, 163);
         let item = self.item.as_ref().unwrap();
         let rows = item.rows.len();
@@ -1266,7 +1267,7 @@ Page::Check=>"Filters apply to the trade search   ·   View matches opens trade"
             ("Ctrl+Alt+E", "Well of Souls roll ranges"),
             (host::tree_shortcut(), "Passive tree and route distance"),
             ("Ctrl+Alt+Space", "Open these settings"),
-            ("F6", "Pin or close Waystone details"),
+            ("F6", "Open or close Waystone details"),
             ("F7", "Find similar Waystones"),
         ]
         .into_iter()
@@ -1433,5 +1434,11 @@ fn render_documentation_panels() {
     mixed.render(&mut swap);
     swap.save(&path.join("Offers.png"));
     well::preview(path);
+    // Include the route and distance controls in the synthetic documentation.
+    app.profile.review = Some(crate::passives::Review {
+        tree: "1_0".into(),
+        active_nodes: vec![(6544, "Burning Strikes".into())],
+        ..Default::default()
+    });
     app.preview_marks(path);
 }

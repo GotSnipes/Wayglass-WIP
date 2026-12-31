@@ -6,7 +6,7 @@ The search URL contains your league and filters and can appear in browser histor
 
 ## Live Listings
 
-Only the optional [Live Listings edition](GUIDE.md#choose-an-edition) makes these requests. Click **Live prices** on an eligible item to send the league and selected trade filters to the trade website. No login cookies or credentials are sent. The website can see the requesting IP address. Wayglass 2.0.18 keeps no request history or diagnostic file. A failed search shows a short error in the overlay. Closing the overlay drops pending results and stops the follow-up fetch if the search is still waiting for a reply.
+Only the optional [Live Listings edition](GUIDE.md#choose-an-edition) makes these requests. Click **Live prices** on an eligible item to send the league and selected trade filters to the trade website. No login cookies or credentials are sent. The website can see the requesting IP address. Wayglass 2.0.19 keeps no request history or diagnostic file. A failed search shows a short error in the overlay. Closing the overlay drops pending results and stops the follow-up fetch if the search is still waiting for a reply.
 
 **Live Listings** keeps selected roll thresholds in the search. Within the first ten offers, Wayglass checks exclusions for mirrored, sanctified, corrupted and unique items when those exclusions apply. Seller grouping also runs on that sample. A small sample can miss eligible offers further down the list. The number beside the median counts only the sampled prices used in it.
 
@@ -55,7 +55,7 @@ The [English dictionaries](data/trade/README.md) cover a fixed set of items and 
 
 ## Waystones
 
-An identified Waystone opens a compact card. Use **F6** for details and **F7** for a **Similar** search in your browser. **All mods** requires the mapped explicit affixes, up to 12 filters. **Same tier** removes the reward and affix thresholds. See [Waystone searches](MECHANICS.md#waystone-searches) for the matching rules.
+An identified Waystone opens a compact card. Use **F6** for details and **F7** for a **Similar** search in your browser. **Match filters** requires the mapped explicit affixes, up to 12 filters. **Same tier** removes the reward and affix thresholds. See [Waystone searches](MECHANICS.md#waystone-searches) for the matching rules.
 
 ## Checking an order with Value
 

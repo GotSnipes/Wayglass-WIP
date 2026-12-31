@@ -489,21 +489,25 @@ impl App {
                 fitted(c, &compare, area, 15, tint, 5);
             }
         }
+        self.value_nav(c, false);
+    }
+
+    fn value_nav(&mut self, c: &mut Canvas, exchange: bool) {
         self.btn(
             c,
-            (19, 572, 159, 36),
+            (19, 572, 143, 36),
             "‹  Price check",
             false,
             Act::ReturnPrice,
         );
         self.btn(
             c,
-            (184, 572, 116, 36),
-            "Exchange",
+            (167, 572, 142, 36),
+            if exchange { "Calculator" } else { "Exchange" },
             false,
-            Act::ExchangeMode(true),
+            Act::ExchangeMode(!exchange),
         );
-        self.btn(c, (305, 572, 164, 36), "Hourly rates", true, Act::Hourly);
+        self.btn(c, (314, 572, 155, 36), "Hourly rates", true, Act::Hourly);
     }
 
     #[cfg(test)]

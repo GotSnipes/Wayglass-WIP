@@ -391,21 +391,7 @@ impl App {
             );
             fitted(c, &value, (x, 523, 218, 32), 18, FG, 5);
         }
-        self.btn(
-            c,
-            (19, 572, 143, 36),
-            "‹  Price check",
-            false,
-            Act::ReturnPrice,
-        );
-        self.btn(
-            c,
-            (167, 572, 142, 36),
-            "Calculator",
-            false,
-            Act::ExchangeMode(false),
-        );
-        self.btn(c, (314, 572, 155, 36), "Hourly rates", true, Act::Hourly);
+        self.value_nav(c, true);
     }
 }
 

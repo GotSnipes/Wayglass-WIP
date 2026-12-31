@@ -1,12 +1,22 @@
 use super::*;
 
-fn page_name(i: usize) -> &'static str {
-    match i {
-        1 => "Breach · 13 + 13",
-        3 => "Basic Runes",
-        4 => "Kalguuran Runes",
-        7 => "Ancient Augments",
-        _ => TABS[i],
+// Names follow the stash selector. The second line identifies the contents
+// even when the optional local item artwork is unavailable.
+fn category(i: usize) -> (&'static str, &'static str, &'static str) {
+    match TABS[i] {
+        "Abyss" => ("Abyss", "Bones and omens", "abyss.png"),
+        "Catalysts" => ("Breach", "Catalysts and splinters", "breach.png"),
+        "Expedition" => ("Expedition", "Verisium and alloys", "expedition.png"),
+        "Runes" => ("Basic Runes", "Lesser to Greater", "runes.png"),
+        "Kalguuran" => ("Kalguuran Runes", "Warding and Ancient", "kalguuran.png"),
+        "Soul Cores" => ("Soul Cores", "Vaal socketables", "cores.png"),
+        "Idols" => ("Idols", "Animal idols", "idols.png"),
+        "Ancient" => ("Ancient Augments", "Gazes and theses", "ancient.png"),
+        "Currency" => ("Currency", "Crafting orbs", "currency.png"),
+        "Delirium" => ("Delirium", "Liquid emotions", "delirium.png"),
+        "Essences" => ("Essences", "Lesser to Perfect", "essences.png"),
+        "Ritual" => ("Ritual", "Omens and offerings", "ritual.png"),
+        _ => unreachable!(),
     }
 }
 
@@ -23,10 +33,10 @@ fn button(app: &mut App, c: &mut Canvas, b: Box4, t: &str, on: bool, cmd: Cmd) {
 impl App {
     pub(crate) fn stash_panel(&mut self, c: &mut Canvas) {
         let Some(idx) = self.stash.tab else {
-            self.band(c, 109, "CHOOSE THE OPEN PAGE", "Ctrl+Alt+V");
+            self.band(c, 109, "STASH PAGES", "Ctrl+Alt+V");
             label(
                 c,
-                "Keep the stash visible. Close tooltips and exit upgrade mode.",
+                "Select the page you have open in PoE2.",
                 (21, 136, 446, 24),
                 14,
                 DUST,
@@ -38,25 +48,39 @@ impl App {
                 .enumerate()
             {
                 let x = 19 + 228 * (pos % 2) as i32;
-                let y = 164 + 70 * (pos / 2) as i32;
-                let b = (x, y, 222, 66);
+                let y = 167 + 69 * (pos / 2) as i32;
+                let b = (x, y, 222, 64);
                 let a = Act::Stash(Cmd::Choose(i));
                 let hot = self.hot == a;
                 c.image(if hot { "cast-hover" } else { "cast-tab" }, b);
-                c.vault_art(i, (x + 55, y + 4, 112, 37));
+                let (title, subtitle, file) = category(i);
+                let icon = c.local_icon("Stash", file, (x + 10, y + 8, 48, 48));
+                let (left, width, style) = if icon {
+                    (x + 65, 147, 4)
+                } else {
+                    (x + 10, 202, 5)
+                };
                 label(
                     c,
-                    page_name(i),
-                    (x + 8, y + 39, 206, 22),
-                    15,
+                    title,
+                    (left, y + 9, width, 23),
+                    16,
                     if hot { GOLD } else { FG },
-                    5,
+                    style,
+                );
+                label(
+                    c,
+                    subtitle,
+                    (left, y + 32, width, 21),
+                    13,
+                    if hot { FG } else { DUST },
+                    style,
                 );
                 self.actions.push((b, a));
             }
             label(
                 c,
-                "Choose a page to scan or paste a screenshot.",
+                "Clear search filters, close tooltips and exit upgrade mode.",
                 (20, 585, 448, 24),
                 14,
                 DUST,
@@ -64,11 +88,16 @@ impl App {
             );
             return;
         };
-        for x in [26, 360] {
-            c.image("rule", (x, 65, 102, 6));
+        let (title, subtitle, file) = category(idx);
+        let icon = c.local_icon("Stash", file, (210, 33, 68, 68));
+        if icon {
+            for x in [49, 301] {
+                c.image("rule", (x, 65, 138, 6));
+            }
+        } else {
+            label(c, title, (94, 41, 300, 44), 23, GOLD, 5);
+            self.line(c, 93);
         }
-        c.vault_art(idx, (132, 30, 224, 74));
-        let title = page_name(idx);
         let setup = self.stash.in_setup();
         button(
             self,
@@ -78,7 +107,14 @@ impl App {
             false,
             if setup { Cmd::Back } else { Cmd::Tabs },
         );
-        label(c, title, (129, 104, 230, 33), 18, GOLD, 5);
+        label(
+            c,
+            if icon { title } else { subtitle },
+            (129, 104, 230, 33),
+            if icon { 18 } else { 14 },
+            if icon { GOLD } else { FG },
+            5,
+        );
         if let Some(picker) = self.stash.picker.as_ref() {
             let selected = picker.selection().is_some();
             picker.draw(c);
@@ -106,7 +142,7 @@ impl App {
             button(
                 self,
                 c,
-                (19, 562, 219, 40),
+                (19, 572, 222, 36),
                 "Refresh picture",
                 false,
                 Cmd::PickArea,
@@ -115,14 +151,14 @@ impl App {
                 button(
                     self,
                     c,
-                    (248, 562, 221, 40),
+                    (247, 572, 222, 36),
                     "Save and rescan",
                     true,
                     Cmd::SaveArea,
                 );
             } else {
-                c.image("cast-tab", (248, 562, 221, 40));
-                label(c, "Select the grid first", (248, 562, 221, 40), 14, DUST, 1);
+                c.image("cast-tab", (247, 572, 222, 36));
+                label(c, "Select the grid first", (247, 572, 222, 36), 14, DUST, 1);
             }
             return;
         }
@@ -169,7 +205,7 @@ impl App {
                 DUST,
                 1,
             );
-            button(self, c, (135, 550, 218, 41), "Done", true, Cmd::Done);
+            button(self, c, (314, 572, 155, 36), "Done", true, Cmd::Done);
             return;
         }
         if self.stash.setup {
@@ -232,7 +268,7 @@ impl App {
             button(
                 self,
                 c,
-                (110, 552, 268, 40),
+                (19, 572, 176, 36),
                 "‹  Back to results",
                 false,
                 Cmd::Back,
@@ -395,8 +431,8 @@ impl App {
         if shown.is_empty() && !busy {
             let lines = if idx == 1 {
                 [
-                    "Use the 13 + 13 Catalyst layout only.",
-                    "Other Breach layouts can show different items.",
+                    "Open Catalysts in your Breach tab.",
+                    "Wombgifts cannot be valued by stack count.",
                 ]
             } else {
                 [
@@ -445,19 +481,19 @@ impl App {
             c.text(caption, b, 20, if active { GOLD } else { LINE }, 5);
         }
         button(self, c, (356, 524, 112, 31), "Rates", false, Cmd::Reprice);
-        button(self, c, (19, 568, 130, 36), "Fix layout", false, Cmd::Setup);
+        button(self, c, (19, 572, 143, 36), "Fix layout", false, Cmd::Setup);
         button(
             self,
             c,
-            (152, 568, 135, 36),
+            (167, 572, 142, 36),
             "Paste image",
             false,
             Cmd::Paste,
         );
         self.btn(
             c,
-            (290, 568, 179, 36),
-            "Currency exchange",
+            (314, 572, 155, 36),
+            "Exchange",
             false,
             Act::Page(Page::Value),
         );

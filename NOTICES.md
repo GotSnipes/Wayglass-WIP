@@ -1,4 +1,4 @@
-# Wayglass 2.0.18 credits and notices
+# Wayglass 2.0.19 credits and notices
 
 This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
 
@@ -6,7 +6,7 @@ The [project license](LICENSE) covers original Wayglass code. Third-party projec
 
 ## Specialty stash references
 
-The [slot map](data/trade/stash.tsv) uses visible stash layouts, including the illustrated 0.5 layouts in [VULKK’s PoE2 stash tab guide](https://vulkk.com/2025/02/20/path-of-exile-2-stash-tabs-explained/) and later in-game views. Additional references include [Grinding Gear Games’ showcase](https://www.youtube.com/watch?v=jRN0k_l2qQE) and PoE2DB’s [Runes](https://poe2db.tw/us/Rune), [Ritual](https://poe2db.tw/us/Ritual) and [Expedition](https://poe2db.tw/us/Expedition) pages. The table contains page names, coordinates and item names. Reference screenshots and extracted game assets are excluded from the release. The original stash ornaments were generated with Google Gemini’s Nano Banana using public layout images as visual references.
+The [slot map](data/trade/stash.tsv) uses visible stash layouts, including the illustrated 0.5 layouts in [VULKK’s PoE2 stash tab guide](https://vulkk.com/2025/02/20/path-of-exile-2-stash-tabs-explained/) and later in-game views. Additional references include [Grinding Gear Games’ showcase](https://www.youtube.com/watch?v=jRN0k_l2qQE) and PoE2DB’s [Runes](https://poe2db.tw/us/Rune), [Ritual](https://poe2db.tw/us/Ritual) and [Expedition](https://poe2db.tw/us/Expedition) pages. The table contains page names, coordinates and item names. Reference screenshots and extracted game assets are excluded from the release. Optional item icons are loaded from the player’s local files. The ZIPs contain no Grinding Gear Games item art.
 
 ## Tools that shaped Wayglass
 

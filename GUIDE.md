@@ -1,4 +1,4 @@
-# Wayglass 2.0.18 player guide
+# Wayglass 2.0.19 player guide
 
 ## What stays on your PC
 
@@ -37,6 +37,19 @@ See the [listing example](docs/Listings.png) and [trade guide](TRADE.md#live-lis
 ## Optional currency artwork
 
 Wayglass displays currency names by default. If you have permission to use local item icons, place transparent square PNGs in a folder named `Currency` beside `Wayglass.exe`. Restart Wayglass after changing them. It looks for `exa.png`, `chaos.png`, `divine.png`, `annul.png` and `gold.png`. Images should be 16–256 pixels on each side and at most 256 KiB. Missing or invalid images leave the text intact.
+
+### Optional stash icons
+
+Page names and descriptions work without icons. To add your own icons, use the same PNG limits as above and place files you have permission to use in a `Stash` folder beside `Wayglass.exe`. Restart Wayglass. These images only identify pages in the overlay and do not affect counting or pricing.
+
+| Page | Filename | Page | Filename |
+| --- | --- | --- | --- |
+| Currency | `currency.png` | Essences | `essences.png` |
+| Abyss | `abyss.png` | Breach | `breach.png` |
+| Expedition | `expedition.png` | Delirium | `delirium.png` |
+| Ritual | `ritual.png` | Runes | `runes.png` |
+| Kalguuran Runes | `kalguuran.png` | Soul Cores | `cores.png` |
+| Idols | `idols.png` | Ancient Augments | `ancient.png` |
 
 Gold is an item symbol only. The exchange calculator accepts Exalted, Chaos and Divine. Wayglass never searches the game installation for artwork.
 
@@ -89,7 +102,7 @@ Wayglass maps 482 positions across 12 pages. It identifies an item by its slot. 
 
 | In the game | Choose in Wayglass |
 | --- | --- |
-| League stash | **Abyss**, **Breach · 13 + 13**, **Expedition**, **Delirium** or **Ritual** |
+| League stash | **Abyss**, **Breach**, **Expedition**, **Delirium** or **Ritual** |
 | Augments | **Basic Runes**, **Kalguuran Runes**, **Soul Cores**, **Idols** or **Ancient Augments** |
 | Currency and crafting | **Currency** or **Essences** |
 
@@ -130,7 +143,7 @@ For eligible rare equipment, Price Check can request hourly conversion rates aut
 ## Items and Waystones
 
 - **Calculator** divides the whole order price by the number of items. Enter your own rates in Exalted per Chaos and Exalted per Divine or choose **Hourly rates** for the previous complete UTC hour. Once all prices convert to Exalted, the pasted list sorts by cost per item. See [price formats and examples](TRADE.md#paste-prices).
-- **Waystone details** show rewards and risk. Right-click the tray icon and choose **Waystone searches** to return to the last Waystone. **Similar**, **All mods** and **Same tier** open different searches on the official trade site. Review dangerous modifiers before running a map.
+- **Waystone details** show rewards and risk. Right-click the tray icon and choose **Waystone searches** to return to the last Waystone. **Similar**, **Match filters** and **Same tier** open different searches on the official trade site. Review dangerous modifiers before running a map.
 - **Stash regex** builds a search string. Choose **Use latest** or enter your own thresholds. The preview and character count update as you type. Keep the draft within 250 characters. Press **Enter**, then select **Copy regex** and paste the result into the stash search box.
 - **Corruption** starts with the small camera at the top left of Price Check. Click it once before corrupting the identified item. Press **Esc**, corrupt the item yourself, then hover it and press **Ctrl+F**. A matching item with a new corruption opens the comparison once. **Saved** reopens the comparison and **Clear snapshot** returns to prices. If its name or rarity changed, choose **Saved** and verify both items yourself. One snapshot stays in memory until cleared or Wayglass exits.
 
@@ -160,7 +173,7 @@ Choose **Resistances** for direct resistance changes and estimated losses after 
 
 To compare two weapons without an import, check the first weapon with **Ctrl+F → Compare → Set reference**. Check the second with **Ctrl+F → Compare**. **Clear ref.** restores the equipped comparison. A successful import or exit also clears the saved reference. A different weapon type can appear as **Preview only**. Check both hands in PoB2 before switching types. Wayglass compares the weapons themselves. Use PoB2 to see how a swap affects character or skill DPS.
 
-Choose **Plan swap** for each replacement. Reusing a slot replaces its planned item. Open **Settings and league → Character → Gear plan** to review the combined changes. **Compare** reopens the comparison for the last item checked with **Ctrl+F**. **Last price** returns to Price Check.
+Choose **Plan swap** for each replacement. Reusing a slot replaces its planned item. Open **Settings and league → Character → Gear plan** to review the combined changes. **Compare** reopens the comparison for the last item checked with **Ctrl+F**. **Price check** returns to Price Check.
 
 When available, **Over cap now** shows the spare resistance in your PoB2 import. **Effective loss** shows the estimated drop for one swap. The plan’s **Loss** uses that spare once per resistance across all swaps. For example, losing 12 points of fire resistance with 8 above cap costs 4 points. This assumes unchanged caps and scaling. **Check** or **Check PoB2** flags an uncertain effect.
 
@@ -191,7 +204,7 @@ Each rescan shows a numbered result at the top of the panel. If Wayglass can’t
 
 1. Choose **Distance** and hover a notable. The starting node shown is the cheapest way in from your build. **Hold** freezes the measurement. **Hover** lets you try a different destination.
 2. Click **Plan +** to keep that route as the first leg. Move onto the tree and wait for the **crosshair**. **Only click on the game tree while the crosshair is visible.** Click the next node, then another. Each stop updates the counter. Scrolling or switching windows ends picking. If the crosshair disappears, choose **Pick nodes** again or use **Map**. Right-click or press **Done** or **Esc** once to finish picking and keep the plan.
-3. **Chain** continues from the last stop. **Branch** starts from the closest point on your imported build or planned path. Use **Pick nodes** to resume. To choose a different starting point, select **Clear** then **Pick start**, or use **Plan route** before hovering anything. **My build** starts from your allocated passives.
+3. **Last stop** continues from the last stop. **Nearest** finds the fewest steps from any allocated or planned node. When starting from **My build**, both modes use the nearest allocation for the first stop. Use **Pick nodes** to resume. To choose a different starting point, press **Clear** twice, then choose **Pick start**, or use **Plan route** before hovering anything. **My build** starts from your allocated passives.
 4. To move the game view, finish picking first. Pan or zoom, press **Ctrl+Alt+T**, then choose **Pick nodes**. The plan survives a missed scan while this panel stays open.
 5. Use the arrows by the destination to review each leg. **Steps** lists its path; on legs with reused steps, **already allocated** / **owned** counts only imported nodes on that path, excluding its start, any chosen detached start and earlier planned legs. **Undo last** removes the newest stop. Closing the overlay, resizing the game window or importing a build clears the temporary plan. Wayglass treats **P** in the game as closing the tree, even in a game text field.
 

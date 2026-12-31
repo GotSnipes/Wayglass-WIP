@@ -429,6 +429,22 @@ impl App {
         true
     }
 
+    fn route_modes(&mut self, c: &mut Canvas, nearest: bool, boxes: [crate::paint::Box4; 2]) {
+        for (i, name) in ["Last stop", "Nearest"].into_iter().enumerate() {
+            let active = nearest == (i == 1);
+            self.btn(
+                c,
+                boxes[i],
+                name,
+                active,
+                if active {
+                    Act::Noop
+                } else {
+                    Act::Path(Cmd::Branch)
+                },
+            );
+        }
+    }
     pub(super) fn journey_panel(&mut self, c: &mut Canvas) {
         let (Some(d), Some(r)) = (&self.hud.distance, &self.profile.review) else {
             return;
@@ -485,7 +501,7 @@ impl App {
                 self.btn(
                     c,
                     (13, 147, 298, 30),
-                    if waiting { "Cancel" } else { "Done picking" },
+                    if waiting { "Cancel" } else { "Done" },
                     true,
                     action(Cmd::Pick),
                 );
@@ -626,16 +642,26 @@ impl App {
                 1,
             );
         }
-        let hint = if !self.note.is_empty() {
+        let confirm = d.clear_pending;
+        let hint = if confirm {
+            "Clear the whole route? Press Clear again.".into()
+        } else if !self.note.is_empty() {
             self.note.clone()
         } else if self.hud.spots_truncated {
             "First 90 rings shown  ·  Count is full".into()
+        } else if p.tail().is_none() {
+            "First stop starts at the nearest allocated node".into()
         } else if picking {
-            "Crosshair ready  ·  Click the next node".into()
+            if p.branch {
+                "Pick a node from the nearest point on your tree"
+            } else {
+                "Pick a node to continue from your last stop"
+            }
+            .into()
         } else if !can_pick {
             "Use Map to add stops or rescan the tree".into()
         } else if p.branch {
-            "Next from nearest build or plan node".into()
+            "Start at the nearest allocated or planned node".into()
         } else if let Some(to) = p.tail() {
             format!("Next from {}", name(to))
         } else {
@@ -655,33 +681,12 @@ impl App {
         );
         let branch = p.branch;
         self.leg_arrows(c, i, n, (12, 43, 30, 24), 282);
-        self.btn(
-            c,
-            (13, 147, 64, 30),
-            "Chain",
-            !branch,
-            if branch {
-                action(Cmd::Branch)
-            } else {
-                Act::Noop
-            },
-        );
-        self.btn(
-            c,
-            (80, 147, 70, 30),
-            "Branch",
-            branch,
-            if branch {
-                Act::Noop
-            } else {
-                action(Cmd::Branch)
-            },
-        );
-        self.btn(c, (153, 147, 57, 30), "Map", false, Act::TreeMap);
+        self.route_modes(c, branch, [(13, 147, 78, 30), (94, 147, 75, 30)]);
+        self.btn(c, (172, 147, 49, 30), "Map", false, Act::TreeMap);
         if can_pick {
             self.btn(
                 c,
-                (213, 147, 98, 30),
+                (224, 147, 87, 30),
                 if waiting {
                     "Cancel"
                 } else if picking {
@@ -693,9 +698,9 @@ impl App {
                 action(Cmd::Pick),
             );
         } else {
-            self.btn(c, (213, 147, 98, 30), "Rescan", false, Act::Rescan);
+            self.btn(c, (224, 147, 87, 30), "Rescan", false, Act::Rescan);
         }
-        self.btn(c, (13, 181, 70, 31), "‹ Back", false, action(Cmd::Back));
+        self.btn(c, (13, 181, 70, 31), "‹ Distance", false, action(Cmd::Back));
         self.btn(c, (86, 181, 83, 31), "Undo last", false, action(Cmd::Undo));
         if has_steps {
             self.btn(c, (172, 181, 68, 31), "Steps", true, action(Cmd::Leg));
@@ -703,7 +708,7 @@ impl App {
             crate::controls::draw(c, 172, 181, 68, 31, 0, 3);
             c.text("Steps", (172, 181, 68, 31), 13, DUST, 5);
         }
-        self.btn(c, (243, 181, 68, 31), "Clear", false, action(Cmd::Reset));
+        self.btn(c, (243, 181, 68, 31), "Clear", confirm, action(Cmd::Reset));
     }
 
     fn leg_arrows(

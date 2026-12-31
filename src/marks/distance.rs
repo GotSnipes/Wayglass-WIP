@@ -150,6 +150,7 @@ enum Mode {
 }
 pub(super) struct Measure {
     mode: Mode,
+    clear_pending: bool,
     plan: journey::Journey,
     map_scale: Option<f64>,
     visible: Vec<(u32, i32, i32)>,
@@ -171,6 +172,7 @@ impl Measure {
             .collect::<Vec<_>>();
         Self {
             mode: Mode::Hover,
+            clear_pending: false,
             plan: journey::Journey::default(),
             map_scale: None,
             visible,
@@ -436,6 +438,16 @@ impl App {
     pub(crate) fn path_command(&mut self, cmd: Cmd) {
         if self.page != Page::Inspect || !self.hud.tree || self.hud.confirm || self.hud.aligning {
             return;
+        }
+        // A second click after entering Plan lands over Clear. Never
+        // discard stops on the first press, even outside the repeat guard.
+        if let Some(d) = self.hud.distance.as_mut() {
+            if cmd == Cmd::Reset && d.mode == Mode::Plan && !d.clear_pending {
+                d.clear_pending = true;
+                self.end_pick();
+                return;
+            }
+            d.clear_pending = false;
         }
         if cmd == Cmd::Pick {
             self.pick_toggle();
@@ -825,7 +837,7 @@ impl App {
             );
             c.text(
                 if can_hover {
-                    "Add stops in order or branch from your path."
+                    "Continue from your last stop or the nearest node."
                 } else {
                     "Choose Plan route. No scan needed."
                 },
@@ -839,27 +851,33 @@ impl App {
         let resume = d.selected.as_ref().is_some_and(|p| d.plan.has_stop(p.0));
         let keep = !resume && d.selected.as_ref().is_some_and(|p| p.1.is_ok());
         if selected {
-            self.btn(c, (12, 181, 74, 31), "Marks", false, Act::Path(Cmd::Marks));
+            self.btn(
+                c,
+                (13, 181, 70, 31),
+                "‹ Marks",
+                false,
+                Act::Path(Cmd::Marks),
+            );
             if can_hover {
                 self.btn(
                     c,
-                    (89, 181, 72, 31),
+                    (86, 181, 83, 31),
                     if hover { "Hold" } else { "Hover" },
                     false,
                     Act::Path(if hover { Cmd::Hold } else { Cmd::Hover }),
                 );
             } else {
-                self.btn(c, (89, 181, 72, 31), "Rescan", false, Act::Rescan);
+                self.btn(c, (86, 181, 83, 31), "Rescan", false, Act::Rescan);
             }
             if steps {
-                self.btn(c, (164, 181, 69, 31), "Steps", false, Act::Path(Cmd::Steps));
+                self.btn(c, (172, 181, 68, 31), "Steps", false, Act::Path(Cmd::Steps));
             } else {
-                crate::controls::draw(c, 164, 181, 69, 31, 0, 3);
-                c.text("Steps", (164, 181, 69, 31), 13, DUST, 5);
+                crate::controls::draw(c, 172, 181, 68, 31, 0, 3);
+                c.text("Steps", (172, 181, 68, 31), 13, DUST, 5);
             }
             self.btn(
                 c,
-                (236, 181, 76, 31),
+                (243, 181, 68, 31),
                 if keep {
                     "Plan +"
                 } else if resume {
@@ -1052,6 +1070,28 @@ pub(in crate::marks) mod tests {
         }
         assert_eq!(serde_json::to_vec(&b.profile).unwrap(), old);
     }
+    #[test]
+    fn clearing_a_route_requires_two_deliberate_presses() {
+        let mut a = example(true);
+        for cmd in [
+            Cmd::Open,
+            Cmd::Plan,
+            Cmd::Select(1207),
+            Cmd::Select(6544),
+            Cmd::Reset,
+        ] {
+            a.act(Act::Path(cmd));
+        }
+        let d = a.hud.distance.as_ref().unwrap();
+        assert!(d.clear_pending && d.plan.step_route().is_some());
+        a.act(Act::Path(Cmd::Branch));
+        assert!(!a.hud.distance.as_ref().unwrap().clear_pending);
+        a.act(Act::Path(Cmd::Reset));
+        a.act(Act::Path(Cmd::Reset));
+        let d = a.hud.distance.as_ref().unwrap();
+        assert!(!d.clear_pending && d.plan.step_route().is_none());
+    }
+
     #[test]
     fn interrupted_hover_requires_a_fresh_dwell_at_the_same_point() {
         for (inside, click, moving) in [

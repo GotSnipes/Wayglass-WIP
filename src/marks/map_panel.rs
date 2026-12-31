@@ -115,6 +115,9 @@ impl App {
         }
     }
     pub(crate) fn toggle_route_map(&mut self) {
+        if let Some(d) = self.hud.distance.as_mut() {
+            d.clear_pending = false;
+        }
         if self.page != Page::Inspect || !self.hud.tree {
             return;
         }
@@ -312,16 +315,19 @@ impl App {
             "No stops".into()
         };
         let count = plan.total(r);
-        let caption = if !self.note.is_empty() {
+        let confirm = d.clear_pending;
+        let caption = if confirm {
+            "Clear the whole route? Press Clear again.".into()
+        } else if !self.note.is_empty() {
             self.note.clone()
         } else if !ready {
             "Drag to pan   ·   Wheel to zoom   ·   Click nodes to plan".into()
         } else if plan.tail().is_none() {
             "First stop starts from the nearest allocated node".into()
         } else if branch {
-            "Branch from the nearest allocated or planned node".into()
+            "Start at the nearest allocated or planned node".into()
         } else {
-            "Chain from the last stop   ·   Drag to pan   ·   Wheel to zoom".into()
+            "Continue from the last stop you added".into()
         };
         c.image("row1", (14, 442, 612, 29));
         for (j, label, ink) in [
@@ -365,28 +371,7 @@ impl App {
         self.btn(c, (583, 44, 43, 28), "+", false, Act::MapZoom(1));
         self.btn(c, (14, 502, 111, 36), "‹ Route", false, Act::TreeMap);
         if ready {
-            self.btn(
-                c,
-                (129, 502, 109, 36),
-                "Chain",
-                !branch,
-                if branch {
-                    Act::Path(Cmd::Branch)
-                } else {
-                    Act::Noop
-                },
-            );
-            self.btn(
-                c,
-                (242, 502, 110, 36),
-                "Branch",
-                branch,
-                if !branch {
-                    Act::Path(Cmd::Branch)
-                } else {
-                    Act::Noop
-                },
-            );
+            self.route_modes(c, branch, [(129, 502, 109, 36), (242, 502, 110, 36)]);
             self.btn(
                 c,
                 (356, 502, 137, 36),
@@ -398,7 +383,7 @@ impl App {
                 c,
                 (497, 502, 129, 36),
                 "Clear",
-                false,
+                confirm,
                 Act::Path(Cmd::Reset),
             );
         } else {

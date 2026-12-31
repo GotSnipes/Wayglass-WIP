@@ -1421,7 +1421,12 @@ mod tests {
         ] {
             assert_eq!(a.target(point), first);
             assert!(a.pressed(point));
-            assert_eq!(a.target(point), Act::Hourly);
+            if first == Act::ClearPrices {
+                assert_eq!(a.target(point), Act::Hourly);
+            } else {
+                assert_eq!(a.target(point), Act::ExchangeMode(true));
+                assert_eq!(a.target((400, 590)), Act::Hourly);
+            }
             a.transition_press.as_mut().unwrap().1 = Instant::now();
             assert!(!a.pressed(point));
             if a.page == Page::Check {
@@ -1458,7 +1463,8 @@ mod tests {
             a.draw();
             assert_eq!(a.target(add), Act::PlanSlot);
             assert!(a.pressed(add));
-            assert_eq!(a.target(add), Act::ClearPlan);
+            assert_eq!(a.target(add), Act::Page(Page::Swap));
+            assert_eq!(a.target((238, 590)), Act::ClearPlan);
             a.transition_press.as_mut().unwrap().1 = Instant::now();
             assert!(!a.pressed(add));
         }

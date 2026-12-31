@@ -614,7 +614,12 @@ fn private_passive_route_plan() {
             assert_eq!(a.profile.stats[0], 2420);
         });
         press(PathCmd::Reset);
+        // Confirm after the double-click guard. Back and Marks can occupy
+        // the same spot, so click those as separate actions too.
+        std::thread::sleep(Duration::from_millis(375));
+        press(PathCmd::Reset);
         press(PathCmd::Back);
+        std::thread::sleep(Duration::from_millis(375));
         press(PathCmd::Marks);
     }
     event(Event::Exit);

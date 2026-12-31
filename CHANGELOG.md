@@ -2,6 +2,31 @@
 
 Changes since the published [2.0.6 release](https://github.com/GotSnipes/Wayglass-WIP/releases/tag/v2.0.6). See the [player guide](GUIDE.md) for current controls.
 
+## 2.0.19 — Stash pages and consistent controls
+
+Both **Standard** and **Live Listings** include the following changes unless marked otherwise.
+
+### Added
+
+- Stash Value shows a short description of each page and supports optional local item icons. See the [player guide](GUIDE.md#optional-stash-icons) for filenames.
+- Clearing a passive route requires a second press. Choosing another route action cancels the confirmation.
+
+---
+
+### Changed
+
+- **Last stop** continues the route from your last destination. **Nearest** starts each new segment from the closest allocated or planned node. The first stop from **My build** still uses the nearest allocation.
+- Gear tabs keep their positions after an import. The exchange calculator, gear plan and comparison panels keep common actions in consistent positions.
+- Waystone search now labels the stricter option **Match filters**. Price Check shows a locked base as a label. In **Live Listings**, the button for opening prices stays in the same place when you switch back to the estimate.
+
+---
+
+### Removed
+
+- Removed the generated stash crests and the “13 + 13” shorthand from the Breach page name. The layout still covers 13 regular and 13 refined Catalysts.
+
+---
+
 ## 2.0.18 — Specialty stash pages and scan reliability
 
 Both **Standard** and **Live Listings** include the following changes.

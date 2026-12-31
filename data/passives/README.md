@@ -15,7 +15,7 @@ Run `node pack.cjs path/to/PathOfBuilding-PoE2/src/TreeData` to regenerate the c
 
 The linked main tree contains 4,087 selectable positions in 0_5 and 4,467 in 1_0. The numeric IDs in the route details help distinguish repeated names. A position with class-specific bonuses uses its default label in the table, which can differ from the displayed name in game. [Marker placement](POSITIONS.md) uses a fresh alignment on **Ctrl+Alt+T** or **Rescan**.
 
-Each ordinary link costs one step, including entry into a jewel socket. A measurement between two chosen nodes excludes the start and includes the destination. Already allocated steps still count toward that distance. In Chain mode, each stop connects to the previous stop. In Branch mode, each new route starts at the nearest allocated or previously planned node. Plan totals count each new node once. A chosen start is free even when detached from the build. Waypoint order can affect the total.
+Each ordinary link costs one step, including entry into a jewel socket. A measurement between two chosen nodes excludes the start and includes the destination. Already allocated steps still count toward that distance. In Last stop mode, each stop connects to the previous stop. In Nearest mode, each new route starts at the nearest allocated or previously planned node. Plan totals count each new node once. A chosen start is free even when detached from the build. Waypoint order can affect the total.
 
 Equal-length routes prefer fewer travel nodes. Only the +5 to any Attribute passives count as travel. The graph excludes class starts, Ascendancies and decorative nodes. It does not infer shortcuts from jewels or anointments, verify point budgets or check whether a planned allocation can be made in game.
 

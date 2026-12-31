@@ -1,4 +1,4 @@
-# Wayglass 2.0.18 calculations
+# Wayglass 2.0.19 calculations
 
 ## Specialty stash valuation
 
@@ -25,7 +25,7 @@ Wayglass builds the filters locally. Choosing a Waystone search or pressing **F7
 | Search | Additional constraints |
 | --- | --- |
 | Similar | Apply the four reward minima. Require two matching affixes when three or more are mapped, one for one or two mapped affixes. A paired modifier counts once. |
-| All mods | Require the mapped explicit filters and reward minima. Paired modifiers can add two filters. The search includes up to 12 explicit filters. |
+| Match filters | Require the mapped explicit filters and reward minima. Paired modifiers can add two filters. The search includes up to 12 explicit filters. |
 | Same tier | Omit reward and affix thresholds. Retain the basic item filters. |
 
 **Strictness** scales copied values from 0% to 125% in five-point steps. At 80%, a 22% roll becomes a minimum of 17% and a signed −38% roll becomes a maximum of −30%. At 0%, numeric thresholds disappear but modifier names still apply. Above 100%, some thresholds may exceed possible rolls. Special affix blocks and unsupported modifiers are omitted from explicit trade filters. Strictness leaves risk and Total unchanged.
@@ -172,7 +172,7 @@ For example, three travel nodes, two small passives and the target notable cost 
 
 **Map** uses the imported tree version and its ordinary links directly. Its pan and zoom are independent of the in-game view. Click a node in the map to add it to the same route even when the scan fails. The compact panel and map share the current plan until the session ends.
 
-**My build** begins at the closest owned node and defaults to **Branch**. **Pick start** treats your first click as a free origin and defaults to **Chain**. Each chain segment takes a shortest ordinary route from the previous stop. Branches may begin at any point already owned or planned. On ties, routes favour fewer attribute choices. Order matters. The result minimises each segment when added and does not optimise all stops together.
+**My build** begins at the closest owned node and defaults to **Nearest**. **Pick start** treats your first click as a free origin and defaults to **Last stop**. **Last stop** follows a shortest path from the previous stop. **Nearest** can start at any point already allocated or planned. On ties, routes favour fewer attribute choices. Order matters. The result minimises each segment when added and does not optimise all stops together.
 
 Both the compact panel and **Map** report step and **travel** counts for the selected segment, which shows every link traversed including reused steps. **Steps** also notes how many steps on that path are already allocated in your imported build, excluding the leg’s start, any detached start and nodes added only by earlier legs. **Plan +N** counts each distinct new node once across the full plan, excluding the chosen start and imported allocations. A route beginning at an unowned node omits the cost to connect your build to that start. **Undo last** removes the last stop even when you’re reviewing an earlier segment.
 

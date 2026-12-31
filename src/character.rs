@@ -419,12 +419,11 @@ impl App {
             if page == Page::Plan && !show_plan {
                 continue;
             }
-            let w = if show_plan { width } else { 105 };
-            let bounds = (x, 112, w, 31);
+            let bounds = (x, 112, width, 31);
             let action = Act::Page(page);
             forge::tab(c, bounds, label, self.page == page, self.hot == action);
             self.actions.push((bounds, action));
-            x += w + 5;
+            x += width + 5;
         }
         (x, 112, 466 - x, 31)
     }
@@ -460,11 +459,11 @@ impl App {
         } else {
             format!("Imported {updated}")
         };
-        let date_box = (22, 575, 173, 34);
+        let date_box = (19, 572, 174, 36);
         let size = fitted(c, &label, date_box, 12, 0);
         c.text(label, date_box, size, DUST, 0);
-        self.btn(c, (198, 575, 135, 34), "Open poe.ninja", false, Act::Open);
-        self.btn(c, (340, 575, 128, 34), "Import PoB2", true, Act::Import);
+        self.btn(c, (198, 572, 135, 36), "Open poe.ninja", false, Act::Open);
+        self.btn(c, (338, 572, 131, 36), "Import PoB2", true, Act::Import);
     }
 
     fn gear(&mut self, c: &mut Canvas) {
@@ -1212,11 +1211,17 @@ impl App {
             })
     }
     pub(super) fn swap_panel(&mut self, c: &mut Canvas) {
-        self.btn(c, (18, 573, 111, 35), "‹  Prices", false, Act::ReturnPrice);
+        self.btn(
+            c,
+            (19, 572, 111, 36),
+            "‹  Price check",
+            false,
+            Act::ReturnPrice,
+        );
         if self.weapon_candidate {
             self.btn(
                 c,
-                (132, 573, 102, 35),
+                (134, 572, 102, 36),
                 if self.using_reference() {
                     "Clear ref."
                 } else {
@@ -1228,7 +1233,7 @@ impl App {
         } else {
             self.btn(
                 c,
-                (132, 573, 102, 35),
+                (134, 572, 102, 36),
                 "Defences",
                 false,
                 Act::Page(Page::Defence),
@@ -1236,7 +1241,7 @@ impl App {
         }
         self.btn(
             c,
-            (237, 573, 111, 35),
+            (240, 572, 111, 36),
             "Import PoB2",
             self.profile.review.is_none(),
             Act::Import,
@@ -1247,11 +1252,11 @@ impl App {
             .is_ok_and(|s| s.get(self.swap_slot).is_some_and(|r| !r.preview_only))
             && !self.using_reference()
         {
-            self.btn(c, (351, 573, 119, 35), "Plan swap", true, Act::PlanSlot);
+            self.btn(c, (355, 572, 114, 36), "Plan swap", true, Act::PlanSlot);
         } else {
             self.btn(
                 c,
-                (351, 573, 119, 35),
+                (355, 572, 114, 36),
                 "Gear plan",
                 false,
                 Act::Page(Page::Plan),

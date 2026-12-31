@@ -31,20 +31,6 @@ struct Sprite {
     transparent: bool,
     scaled: Option<(i32, i32, Vec<u8>)>,
 }
-const VAULT_ART: [&str; 12] = [
-    "vault-abyss",
-    "vault-breach",
-    "vault-expedition",
-    "vault-runes",
-    "vault-kalguuran",
-    "vault-cores",
-    "vault-idols",
-    "vault-ancient",
-    "vault-currency",
-    "vault-delirium",
-    "vault-essences",
-    "vault-ritual",
-];
 impl Sprite {
     // Keep the workshop pillars, blank cartouche and carved corners. Carry the
     // interior stone up under the new relief instead of stacking two emblems.
@@ -86,23 +72,6 @@ impl Sprite {
                 }
             }
         }
-    }
-    fn relief(&self, index: usize) -> Self {
-        let i = [0, 1, 2, 4, 5, 6, 7, 8, 9, 3, 10, 11][index];
-        let cuts = [0, 178, 348, 510, 687, 861, 1024];
-        let y = cuts[i / 2];
-        let mut art = self.region(((i % 2) as i32 * 512, y, 512, cuts[i / 2 + 1] - y));
-        art.transparent = true;
-        for px in art.pixels.as_chunks_mut::<4>().0 {
-            // Black matte coverage for premultiplied area filtering. Keep the
-            // dark carved recesses, feather only the outermost samples.
-            let peak = *px[..3].iter().max().unwrap();
-            px[3] = peak.saturating_sub(2).saturating_mul(9);
-            for c in &mut px[..3] {
-                *c = c.saturating_sub(2).saturating_add(*c / 6);
-            }
-        }
-        art
     }
     // The two pilasters in the shared trade frame end square under the grille.
     // Turn each inner rail into the lintel and seat the joint under a brass cap.
@@ -446,11 +415,20 @@ impl Canvas {
             "Gold" => "gold.png",
             _ => return false,
         };
+        self.local_icon("Currency", name, bounds)
+    }
+
+    pub(super) fn local_icon(
+        &self,
+        folder: &'static str,
+        name: &'static str,
+        bounds: Box4,
+    ) -> bool {
         let ready = ART.with(|cache| {
             let mut cache = cache.borrow_mut();
             let entry = cache.entry(name).or_insert_with(|| {
                 let sprite = std::env::current_exe().ok().and_then(|exe| {
-                    let dir = exe.parent()?.join("Currency");
+                    let dir = exe.parent()?.join(folder);
                     let path = dir.join(name);
                     for p in [&dir, &path] {
                         use std::os::windows::fs::MetadataExt;
@@ -481,23 +459,11 @@ impl Canvas {
         }
         ready
     }
-    pub(super) fn vault_art(&self, index: usize, b: Box4) {
-        if let Some(name) = VAULT_ART.get(index) {
-            self.image(name, b)
-        }
-    }
     pub fn image(&self, name: &'static str, r: Box4) {
         let a = self.rect(r);
         ART.with(|cache| {
             let mut cache = cache.borrow_mut();
             if !cache.contains_key(name) {
-                if let Some(idx) = VAULT_ART.iter().position(|&a| a == name) {
-                    let sheet = Sprite::new(include_bytes!("../art/stash-crests.png"));
-                    for i in 0..VAULT_ART.len() {
-                        cache.insert(VAULT_ART[i], sheet.relief(i));
-                    }
-                    debug_assert!(cache.contains_key(VAULT_ART[idx]));
-                }
                 let region = match name {
                     "cast-button" | "cast-tab" | "cast-active" | "cast-hover" => {
                         Some((274, 14, 316, 63))

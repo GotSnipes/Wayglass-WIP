@@ -935,7 +935,7 @@ impl App {
         self.line(c, 565);
         self.btn(
             c,
-            (19, 573, 181, 35),
+            (19, 572, 143, 36),
             "‹  Price check",
             false,
             Act::ReturnPrice,
@@ -943,7 +943,7 @@ impl App {
         if saved {
             self.btn(
                 c,
-                (288, 573, 181, 35),
+                (288, 572, 181, 36),
                 "Clear snapshot",
                 false,
                 Act::ClearCraft,
@@ -951,7 +951,7 @@ impl App {
         } else if usable {
             self.btn(
                 c,
-                (288, 573, 181, 35),
+                (288, 572, 181, 36),
                 "Save snapshot",
                 false,
                 Act::Remember,

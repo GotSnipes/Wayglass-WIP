@@ -14,9 +14,9 @@
 
 **Choose Standard** if you’re happy to check current offers in your browser. **Choose Live Listings** if you want to see sellers’ asking prices inside the game. Download one ZIP. Both contain the full Wayglass app.
 
-| Wayglass 2.0.18 | Standard · Recommended | Live Listings |
+| Wayglass 2.0.19 | Standard · Recommended | Live Listings |
 | --- | --- | --- |
-| Windows x64 | [Download Standard](https://github.com/GotSnipes/Wayglass-WIP/releases/download/v2.0.18/Wayglass-2.0.18-Standard-Windows-x64.zip) | [Download Live Listings](https://github.com/GotSnipes/Wayglass-WIP/releases/download/v2.0.18/Wayglass-2.0.18-Live-Listings-Windows-x64.zip) |
+| Windows x64 | [Download Standard](https://github.com/GotSnipes/Wayglass-WIP/releases/download/v2.0.19/Wayglass-2.0.19-Standard-Windows-x64.zip) | [Download Live Listings](https://github.com/GotSnipes/Wayglass-WIP/releases/download/v2.0.19/Wayglass-2.0.19-Live-Listings-Windows-x64.zip) |
 | Historical rare-item estimates in the overlay | Yes | Yes |
 | **View matches** opens the official trade site with your filters | Yes | Yes |
 | Fetch current asking prices inside the overlay | No | **Live prices** fetches up to 10 offers |
@@ -103,7 +103,7 @@ The Windows download uses currency names. [Optional local icons](GUIDE.md#option
 
 ## Build from source
 
-The `main` branch builds Standard. For the optional edition use the [Live Listings source](https://github.com/GotSnipes/Wayglass-WIP/tree/live-listings-2.0.18).
+The `main` branch builds Standard. For the optional edition use the [Live Listings source](https://github.com/GotSnipes/Wayglass-WIP/tree/live-listings-2.0.19).
 
 Wayglass is written in Rust. Install [rustup](https://rustup.rs/) and x64 MinGW-w64 with MSVCRT. Put `gcc.exe` and GNU `windres.exe` on your PATH. Open PowerShell in the repository root and fetch the locked dependencies.
 
