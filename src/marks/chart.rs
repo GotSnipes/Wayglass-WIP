@@ -161,12 +161,17 @@ impl Chart {
         (near.0 <= limit * limit && second.sqrt() - near.0.sqrt() > 0.8).then_some(n.id)
     }
 
-    fn move_to(&mut self, x: f64, y: f64) {
-        self.origin = (
+    fn move_to(&mut self, x: f64, y: f64) -> bool {
+        let next = (
             x.clamp(self.bounds.0, self.bounds.2),
             y.clamp(self.bounds.1, self.bounds.3),
         );
+        if self.origin == next {
+            return false;
+        }
+        self.origin = next;
         self.cache.get_mut().take();
+        true
     }
 
     // Focus an exact tree ID, even when several nodes share a name.
@@ -179,11 +184,11 @@ impl Chart {
         self.move_to(x, y);
     }
 
-    pub(super) fn pan(&mut self, dx: i32, dy: i32) {
+    pub(super) fn pan(&mut self, dx: i32, dy: i32) -> bool {
         self.move_to(
             self.origin.0 - f64::from(dx) / self.scale,
             self.origin.1 - f64::from(dy) / self.scale,
-        );
+        )
     }
 
     pub(super) fn zoom(&mut self, p: (i32, i32), delta: i32) {
@@ -196,6 +201,7 @@ impl Chart {
         // Hold the tree location under the mouse fixed in logical pixels.
         let shift = 1. / self.scale - 1. / next;
         self.scale = next;
+        self.cache.get_mut().take();
         self.move_to(
             self.origin.0 + f64::from(x - cx) * shift,
             self.origin.1 + f64::from(y - cy) * shift,

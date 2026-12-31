@@ -1,5 +1,15 @@
 use super::*;
 
+fn page_name(i: usize) -> &'static str {
+    match i {
+        1 => "Breach · 13 + 13",
+        3 => "Basic Runes",
+        4 => "Kalguuran Runes",
+        7 => "Ancient Augments",
+        _ => TABS[i],
+    }
+}
+
 fn label(c: &mut Canvas, t: &str, b: Box4, n: i32, col: u32, style: u32) {
     let size = (11..=n)
         .rev()
@@ -22,21 +32,8 @@ impl App {
                 DUST,
                 1,
             );
-            let names = [
-                "Abyss",
-                "Breach · 12 + 12",
-                "Expedition",
-                "Basic Runes",
-                "Kalguuran Runes",
-                "Soul Cores",
-                "Idols",
-                "Ancient Augments",
-                "Currency",
-                "Delirium",
-                "Custom 1",
-                "Custom 2",
-            ];
-            for (pos, i) in [0, 1, 2, 9, 3, 4, 5, 6, 7, 8, 10, 11]
+
+            for (pos, i) in [0, 1, 2, 9, 10, 11, 3, 4, 5, 6, 7, 8]
                 .into_iter()
                 .enumerate()
             {
@@ -49,7 +46,7 @@ impl App {
                 c.vault_art(i, (x + 55, y + 4, 112, 37));
                 label(
                     c,
-                    names[i],
+                    page_name(i),
                     (x + 8, y + 39, 206, 22),
                     15,
                     if hot { GOLD } else { FG },
@@ -59,7 +56,7 @@ impl App {
             }
             label(
                 c,
-                "Custom pages let you choose which slots to track.",
+                "Choose a page to scan or paste a screenshot.",
                 (20, 585, 448, 24),
                 14,
                 DUST,
@@ -71,13 +68,7 @@ impl App {
             c.image("rule", (x, 65, 102, 6));
         }
         c.vault_art(idx, (132, 30, 224, 74));
-        let title = match idx {
-            1 => "Breach · 12 + 12",
-            3 => "Basic Runes",
-            4 => "Kalguuran Runes",
-            7 => "Ancient Augments",
-            _ => self.stash.title(),
-        };
+        let title = page_name(idx);
         let setup = self.stash.in_setup();
         button(
             self,
@@ -125,11 +116,7 @@ impl App {
                     self,
                     c,
                     (248, 562, 221, 40),
-                    if self.stash.slots.is_empty() {
-                        "Save and assign items"
-                    } else {
-                        "Save and rescan"
-                    },
+                    "Save and rescan",
                     true,
                     Cmd::SaveArea,
                 );
@@ -186,24 +173,10 @@ impl App {
             return;
         }
         if self.stash.setup {
-            let custom = self.stash.slots.is_empty();
-            self.band(
-                c,
-                151,
-                if custom {
-                    "SET UP CUSTOM PAGE"
-                } else {
-                    "FIX LAYOUT"
-                },
-                "This page only",
-            );
+            self.band(c, 151, "FIX LAYOUT", "This page only");
             label(
                 c,
-                if custom {
-                    "Choose the stash grid, then tell Wayglass what each slot holds."
-                } else {
-                    "Most pages only need Rescan. Use these options if it misses."
-                },
+                "Most pages only need Rescan. Use these options if it misses.",
                 (21, 187, 446, 32),
                 15,
                 FG,
@@ -260,28 +233,13 @@ impl App {
                 self,
                 c,
                 (110, 552, 268, 40),
-                if custom {
-                    "‹  Back to pages"
-                } else {
-                    "‹  Back to results"
-                },
+                "‹  Back to results",
                 false,
                 Cmd::Back,
             );
             return;
         }
-        button(
-            self,
-            c,
-            (362, 105, 107, 31),
-            if self.stash.slots.is_empty() {
-                "Set up"
-            } else {
-                "Rescan"
-            },
-            true,
-            Cmd::Scan,
-        );
+        button(self, c, (362, 105, 107, 31), "Rescan", true, Cmd::Scan);
         let busy = self.stash.busy();
         let editing = self.editor.is_some();
         let report = self
@@ -437,8 +395,8 @@ impl App {
         if shown.is_empty() && !busy {
             let lines = if idx == 1 {
                 [
-                    "Use the 12 + 12 Catalyst layout only.",
-                    "For other layouts use a Custom page.",
+                    "Use the 13 + 13 Catalyst layout only.",
+                    "Other Breach layouts can show different items.",
                 ]
             } else {
                 [
@@ -487,21 +445,18 @@ impl App {
             c.text(caption, b, 20, if active { GOLD } else { LINE }, 5);
         }
         button(self, c, (356, 524, 112, 31), "Rates", false, Cmd::Reprice);
+        button(self, c, (19, 568, 130, 36), "Fix layout", false, Cmd::Setup);
         button(
             self,
             c,
-            (19, 568, 218, 36),
-            if self.stash.slots.is_empty() {
-                "Set up custom page"
-            } else {
-                "Fix layout"
-            },
+            (152, 568, 135, 36),
+            "Paste image",
             false,
-            Cmd::Setup,
+            Cmd::Paste,
         );
         self.btn(
             c,
-            (245, 568, 224, 36),
+            (290, 568, 179, 36),
             "Currency exchange",
             false,
             Act::Page(Page::Value),

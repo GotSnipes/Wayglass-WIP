@@ -24,7 +24,7 @@ pub(super) fn possible(src: &[u8], w: usize, h: usize, (cx, cy, side): (i32, i32
     let mut lit_rows = 0;
     let mut peak = 0;
     for row in y + s * 5 / 100..y + s * 38 / 100 {
-        let start = (row * w + x + s * 6 / 100) * 4;
+        let start = (row * w + x + s * 9 / 100) * 4;
         let end = (row * w + x + s * 40 / 100) * 4;
         let mut dark = false;
         let mut light = 0;

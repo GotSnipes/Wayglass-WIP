@@ -6,7 +6,7 @@ The search URL contains your league and filters and can appear in browser histor
 
 ## Live Listings
 
-Only the optional [Live Listings edition](GUIDE.md#choose-an-edition) makes these requests. Click **Live prices** on an eligible item to send the league and selected trade filters to the trade website. No login cookies or credentials are sent. The website can see the requesting IP address. Wayglass 2.0.17 keeps no request history or diagnostic file. A failed search shows a short error in the overlay. Closing the overlay drops pending results and stops the follow-up fetch if the search is still waiting for a reply.
+Only the optional [Live Listings edition](GUIDE.md#choose-an-edition) makes these requests. Click **Live prices** on an eligible item to send the league and selected trade filters to the trade website. No login cookies or credentials are sent. The website can see the requesting IP address. Wayglass 2.0.18 keeps no request history or diagnostic file. A failed search shows a short error in the overlay. Closing the overlay drops pending results and stops the follow-up fetch if the search is still waiting for a reply.
 
 **Live Listings** keeps selected roll thresholds in the search. Within the first ten offers, Wayglass checks exclusions for mirrored, sanctified, corrupted and unique items when those exclusions apply. Seller grouping also runs on that sample. A small sample can miss eligible offers further down the list. The number beside the median counts only the sampled prices used in it.
 
@@ -76,7 +76,9 @@ Checking a new item clears the order and pasted prices. Changing filters or clea
 
 **Value → Exchange** compares three direct markets. Type an exchange item such as **Orb of Augmentation**, then press **Enter**. You can change the quantity without changing the order in Calculator. Compare only direct markets with a known Exalted value. Fractional returns describe averages. Check the stack needed for a whole orb before trading.
 
-**Stash Value** prices recognized stacks using a single public hourly snapshot. Eligible rare estimates can request that snapshot for currency conversion if no manual rates are set. This changes the display unit. It does not make the historical rare estimate a live price. Original offers keep the seller’s currency.
+**Stash Value** uses one public hourly snapshot for all recognized stacks. Wayglass matches items and quantities locally. The request includes no stash image, clipboard data, item names or counts. **Paste image** reads a picture only when you click it.
+
+Eligible rare estimates can request that snapshot for currency conversion if no manual rates are set. This changes the display unit. It does not make the historical rare estimate a live price. Original offers keep the seller’s currency.
 
 Checking a supported exchange item requests the last complete hour of public exchange history. Wayglass shares a single cached snapshot across items for that hour. Choose **Hourly rates** in Calculator to update its conversion rates from [Grinding Gear Games’ public Currency Exchange history](https://www.pathofexile.com/developer/docs/reference#currency-exchange) for the previous complete UTC hour. The request identifies the PoE2 realm and hour. Wayglass selects your league on this PC. The request excludes your league, copied prices, item details, character data and account information.
 

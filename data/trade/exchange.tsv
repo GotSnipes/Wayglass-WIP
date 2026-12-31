@@ -4,6 +4,7 @@ Adept Rune	Metadata/Items/SoulCores/RuneDexterity
 Aldur's Legacy	Metadata/Items/SoulCores/RuneWarpingOlrothsLegacy
 Aldur's Saga	Metadata/Items/Expedition/Expedition2LogbookSpecial
 Altered Collarbone	Metadata/Items/Currency/AbyssalBenchTicketBreach
+Amanamu's Gaze	Metadata/Items/SoulCores/AmanamusGaze
 Ancient Collarbone	Metadata/Items/Currency/AbyssalBenchTicketJewelleryHigh
 Ancient Concentrated Liquid Fear	Metadata/Items/Currency/DistilledEmotionTimeLost8
 Ancient Concentrated Liquid Isolation	Metadata/Items/Currency/DistilledEmotionTimeLost10
@@ -50,10 +51,12 @@ Atziri's Soul Core of Inoculation	Metadata/Items/SoulCores/SoulCoreSpecial32
 Atziri's Soul Core of Vitality	Metadata/Items/SoulCores/SoulCoreSpecial30
 Auric Gold	Metadata/Items/Currency/ConquerorsReforgeJewellery
 Azmeri Reliquary Key	Metadata/Items/MapFragments/VaultKeyAzmeriSpirits
+Bat Idol	Metadata/Items/SoulCores/IdolBat
 Bear Idol	Metadata/Items/SoulCores/TalismanBear
 Betrayal of Aldur	Metadata/Items/SoulCores/RuneConvertChaos
 Blacksmith's Whetstone	Metadata/Items/Currency/CurrencyWeaponQuality
 Blazing Flux	Metadata/Items/Currency/CurrencyArcaneFluxFire
+Bloodbound Essence	Metadata/Items/Currency/CurrencyConquerorsBloodboundEssence
 Bloodvial of Eldra	Metadata/Items/Currency/ConquerorsReforgeEzomyte
 Bloodvial of Komaki	Metadata/Items/Currency/ConquerorsReforgeKarui
 Bloodvial of Rithva	Metadata/Items/Currency/ConquerorsReforgeMaraketh
@@ -63,6 +66,7 @@ Body Rune	Metadata/Items/SoulCores/RuneLife
 Breach Splinter	Metadata/Items/Currency/CurrencyBreachShard
 Breath of Aldur	Metadata/Items/SoulCores/RuneConvertCold
 Cadigan's Epiphany	Metadata/Items/SoulCores/RuneWarpingCreateJewelSocket
+Call of the Shadows	Metadata/Items/Pinnacle/RitualPinnacleEffigyPiece
 Carapace Catalyst	Metadata/Items/Currency/CurrencyJewelleryQualityDefences
 Carved Cunning	Metadata/Items/SoulCores/CarvedCunning
 Carved Majesty	Metadata/Items/SoulCores/CarvedMajesty
@@ -126,6 +130,7 @@ Essence of the Body	Metadata/Items/Currency/CurrencyEssenceLife
 Essence of the Breach	Metadata/Items/Currency/CurrencyCorruptedEssenceBreach
 Essence of the Infinite	Metadata/Items/Currency/CurrencyEssenceAttribute
 Essence of the Mind	Metadata/Items/Currency/CurrencyEssenceMana
+Essence of the Sanguar	Metadata/Items/Currency/CurrencyConquerorsSanguarEssence
 Estazunti's Soul Core of Convalescence	Metadata/Items/SoulCores/SoulCoreSpecial11
 Eternal Gold	Metadata/Items/Currency/ConquerorsReforgeJewelleryHigh
 Exalted Orb	Metadata/Items/Currency/CurrencyAddModToRare
@@ -192,6 +197,7 @@ Greater Vision Rune	Metadata/Items/SoulCores/RuneAccuracyGreater
 Greater Ward Rune	Metadata/Items/SoulCores/RuneWard1Greater
 Guatelitzi's Soul Core of Endurance	Metadata/Items/SoulCores/SoulCoreSpecial9
 Guatelitzi's Thesis	Metadata/Items/SoulCores/ThesisOfBlood
+Hawk Idol	Metadata/Items/SoulCores/IdolHawk
 Hayoxi's Soul Core of Heatproofing	Metadata/Items/SoulCores/SoulCoreSpecial1
 Hedgewitch Assandra's Rune of Wisdom	Metadata/Items/SoulCores/RuneSpecial5
 Hinekora's Lock	Metadata/Items/Currency/CurrencyHinekorasLock
@@ -234,9 +240,11 @@ Kamasa's Orb of Sacrifice	Metadata/Items/Currency/CurrencyIncursionMutateCorrupt
 Katla's Gloom	Metadata/Items/SoulCores/RuneWarpingDecayInfluence
 Kolr's Hunt	Metadata/Items/SoulCores/RuneWarpingMarksmanInfluence
 Kopec's Orb of Sacrifice	Metadata/Items/Currency/CurrencyIncursionMutateCorruptionEnchantArmour
+Kurgal's Gaze	Metadata/Items/SoulCores/KurgalsGaze
 Lady Hestra's Rune of Winter	Metadata/Items/SoulCores/RuneSpecial22
 Lesser Adept Rune	Metadata/Items/SoulCores/RuneDexterityLesser
 Lesser Body Rune	Metadata/Items/SoulCores/RuneLifeLesser
+Lesser Charging Rune	Metadata/Items/SoulCores/RuneWard2Lesser
 Lesser Desert Rune	Metadata/Items/SoulCores/RuneFireLesser
 Lesser Essence of Abrasion	Metadata/Items/Currency/CurrencyLesserEssencePhysical
 Lesser Essence of Alacrity	Metadata/Items/Currency/CurrencyLesserEssenceSpeedCaster
@@ -333,6 +341,7 @@ Orb of Chance	Metadata/Items/Currency/CurrencyUpgradeRandomly
 Orb of Transmutation	Metadata/Items/Currency/CurrencyUpgradeToMagic
 Owl Idol	Metadata/Items/SoulCores/TalismanOwl
 Ox Idol	Metadata/Items/SoulCores/TalismanOx
+Panther Idol	Metadata/Items/SoulCores/IdolPanther
 Passion of Aldur	Metadata/Items/SoulCores/RuneConvertFire
 Perfect Adept Rune	Metadata/Items/SoulCores/RuneDexterityPerfect
 Perfect Body Rune	Metadata/Items/SoulCores/RuneLifePerfect
@@ -453,17 +462,20 @@ Soul Core of Tacati	Metadata/Items/SoulCores/SoulCoreChaos
 Soul Core of Ticaba	Metadata/Items/SoulCores/SoulCoreCrit
 Soul Core of Topotante	Metadata/Items/SoulCores/SoulCoreElemental
 Soul Core of Tzamoto	Metadata/Items/SoulCores/SoulCoreFreeze
+Soul Core of Vizoma	Metadata/Items/SoulCores/SoulCoreVision
 Soul Core of Xopec	Metadata/Items/SoulCores/SoulCoreShock
 Soul Core of Zalatl	Metadata/Items/SoulCores/SoulCoreMaxMana
 Soul Core of Zantipi	Metadata/Items/SoulCores/SoulCoreIntelligence
 Sovereign Alloy	Metadata/Items/Currency/CurrencyVerisiumAlloy9
 Sovereign Iron	Metadata/Items/Currency/ConquerorsReforgeWeaponHigh
 Stag Idol	Metadata/Items/SoulCores/TalismanStag
+Stoat Idol	Metadata/Items/SoulCores/IdolStoat
 Stone Rune	Metadata/Items/SoulCores/RuneStun
 Storm Rune	Metadata/Items/SoulCores/RuneLightning
 Swift Alloy	Metadata/Items/Currency/CurrencyVerisiumAlloy5
 Tacati's Soul Core of Affliction	Metadata/Items/SoulCores/SoulCoreSpecial12
 Tangmazu's Reliquary Key	Metadata/Items/MapFragments/VaultKeyDelirium
+Tecrod's Gaze	Metadata/Items/SoulCores/TecrodsGaze
 Thane Girt's Rune of Wildness	Metadata/Items/SoulCores/RuneSpecial19
 Thane Grannell's Rune of Mastery	Metadata/Items/SoulCores/RuneSpecial16
 Thane Leld's Rune of Spring	Metadata/Items/SoulCores/RuneSpecial23
@@ -497,6 +509,7 @@ Tzamoto's Soul Core of Ferocity	Metadata/Items/SoulCores/SoulCoreSpecial6
 Uhtred's Crest of the Chalice	Metadata/Items/Currency/CurrencyVerisiumMetalUnique3
 Uhtred's Saga	Metadata/Items/Expedition/Expedition2LogbookUhtred
 Uhtred's Sidereus	Metadata/Items/SoulCores/RuneWarpingTimeInfluence
+Ulaman's Gaze	Metadata/Items/SoulCores/UlamansGaze
 Undying Hide	Metadata/Items/Currency/ConquerorsReforgeArmourHigh
 Uromoti's Soul Core of Attenuation	Metadata/Items/SoulCores/SoulCoreSpecial7
 Uul-Netol's Catalyst	Metadata/Items/Currency/CurrencyJewelleryQualityPhysical

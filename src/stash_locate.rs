@@ -49,13 +49,13 @@ fn edges(frame: &[u8], w: usize, h: usize, stride: usize) -> Vec<Edge> {
     out
 }
 
-fn offsets(centers: &[(i32, i32)], side: usize, stride: usize) -> Vec<[usize; 4]> {
+fn offsets(centers: &[(i32, i32)], side: usize, stride: usize, radius: i32) -> Vec<[usize; 4]> {
     let px = |v: i32| (v as usize * side + 425) / H;
     centers
         .iter()
         .map(|&(x, y)| {
             let i = px(y) * stride + px(x);
-            let d = px(37);
+            let d = px(radius);
             [i - d, i + d, i - d * stride, i + d * stride]
         })
         .collect()
@@ -81,7 +81,21 @@ pub(super) fn find(
     h: usize,
     centers: &[(i32, i32)],
 ) -> Option<(i32, i32, i32)> {
-    if !(400..=4320).contains(&h)
+    find_with_radius(bgrx, w, h, centers, 37)
+}
+
+/// Slot rim in 850-unit page coordinates. Essences has compressed banks
+/// with a 34-unit radius. Keep the wider OCR margin independent of this.
+pub(super) fn find_with_radius(
+    bgrx: &[u8],
+    w: usize,
+    h: usize,
+    centers: &[(i32, i32)],
+    radius: i32,
+) -> Option<(i32, i32, i32)> {
+    // Centres have 40 units of margin, including rounding to client pixels.
+    if !matches!(radius, 34 | 37)
+        || !(400..=4320).contains(&h)
         || !(400..=10240).contains(&w)
         || bgrx.len() != w * h * 4
         || !(6..=256).contains(&centers.len())
@@ -104,8 +118,8 @@ pub(super) fn find(
         .collect();
     let mut best = (0, 0, 0, 0);
     for s in (340..=stride.min(850)).step_by(6) {
-        let probe = offsets(&sample, s, stride);
-        let slots = offsets(&points, s, stride);
+        let probe = offsets(&sample, s, stride, radius);
+        let slots = offsets(&points, s, stride, radius);
         for y in (0..=H - s).step_by(4) {
             for x in (0..=(stride - s).min(max_left)).step_by(4) {
                 let p = y * stride + x;
@@ -121,7 +135,7 @@ pub(super) fn find(
     }
     let (_, x, y, s) = best;
     for side in s.saturating_sub(7).max(340)..=(s + 7).min(stride).min(H) {
-        let slots = offsets(&points, side, stride);
+        let slots = offsets(&points, side, stride, radius);
         for top in y.saturating_sub(6)..=(y + 6).min(H - side) {
             for left in x.saturating_sub(6)..=(x + 6).min(stride - side) {
                 let q = score(&edges, top * stride + left, &slots);
@@ -135,11 +149,18 @@ pub(super) fn find(
     if side == 0 {
         return None;
     }
-    let offsets = offsets(&points, side, stride);
+    let offsets = offsets(&points, side, stride, radius);
     let margin = side * 13 / H;
     let mut noise = 0;
     let mut good = 0;
-    for &[l, r, t, b] in &offsets {
+    // Older Rune and Essence pages share most of the grid but use
+    // different item identities. Check the newly occupied positions too.
+    let (mut markers, mut seen) = (0, 0);
+    for (&[l, r, t, b], &point) in offsets.iter().zip(&points) {
+        let marker = matches!(point, (286 | 565 | 647, 499) | (390 | 462, 548));
+        if marker {
+            markers += 1;
+        }
         let p = top * stride + left;
         let a = edges[p + l].v as i32
             + edges[p + r].v as i32
@@ -155,13 +176,16 @@ pub(super) fn find(
             && edges[p + t].h.min(edges[p + b].h) > 5
         {
             good += 1;
+            if marker {
+                seen += 1;
+            }
         }
     }
     let quality = quality.saturating_sub(noise as usize / points.len());
     let px = |a: usize| ((a * h + 425) / H) as i32;
     // Other tabs can line up with whole rows. Demand complete rims at
     // four fifths of the unique locations as well as high total contrast.
-    (quality >= 155 && good * 5 >= points.len() * 4).then(|| {
+    (seen * 2 >= markers && quality >= 155 && good * 5 >= points.len() * 4).then(|| {
         (
             px(left).min(w as i32 - px(side)),
             px(top).min(h as i32 - px(side)),
@@ -192,6 +216,41 @@ mod tests {
         assert_eq!(find(&blank[1..], H, H, MODEL), None);
         assert_eq!(find(&blank, H, H, &[(50, 50); 12]), None);
         assert_eq!(find(&blank, H, H, MODEL), None);
+        assert_eq!(find_with_radius(&blank, H, H, MODEL, i32::MAX), None);
+        assert_eq!(find_with_radius(&blank, H, H, MODEL, -1), None);
+    }
+    #[test]
+    fn compact_essence_banks_register_at_their_measured_radius() {
+        let mut points = Vec::new();
+        for row in 0..10 {
+            let y = 62 + 81 * row;
+            points.extend([75, 147, 219, 296].map(|x| (x, y)));
+            if row < 9 {
+                points.extend([556, 628, 700, 776].map(|x| (x, y)));
+            }
+            if row >= 6 {
+                points.extend([390, 462].map(|x| (x, y)));
+            }
+        }
+        assert_eq!(points.len(), 84);
+        let mut frame = vec![10u8; H * H * 4];
+        for &(cx, cy) in &points {
+            for y in cy - 34..=cy + 34 {
+                for x in cx - 34..=cx + 34 {
+                    if i32::abs(x - cx).max(i32::abs(y - cy)) >= 33 {
+                        let p = 4 * (y as usize * H + x as usize);
+                        frame[p..p + 3].fill(175);
+                    }
+                }
+            }
+        }
+        let (x, y, d) = find_with_radius(&frame, H, H, &points, 34).unwrap();
+        assert!(x <= 4 && y <= 4 && d >= 844, "{x} {y} {d}");
+        // Previously the otherwise similar grid had no sockets in this pair.
+        for y in 513..=583 {
+            frame[4 * (y * H + 355)..4 * (y * H + 498)].fill(10);
+        }
+        assert!(find_with_radius(&frame, H, H, &points, 34).is_none());
     }
     #[test]
     fn scaled_client_coordinates_and_wrong_page() {

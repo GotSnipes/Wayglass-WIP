@@ -1,12 +1,12 @@
-# Wayglass 2.0.17 calculations
+# Wayglass 2.0.18 calculations
 
 ## Specialty stash valuation
 
-**Ctrl+Alt+V** opens a page selector. Automatic detection looks for matching slot edges in the visible game client. Either the game or Wayglass can have focus. Wayglass excludes other windows from the image. Item names come from the selected layout, not icon recognition. A saved scan area replaces the automatic check for that client size. Verify the page every time. [See supported layouts and corrections](GUIDE.md#value-a-specialty-stash-page).
+**Ctrl+Alt+V** opens a page selector. Wayglass locates the chosen grid by matching slot edges, with a smaller search radius for Essences and Ritual. For live scans a saved area takes precedence at the same client size. An overlap with the detected grid can block the scan. **Paste image** always locates the grid afresh in a single clipboard picture. The [482 mapped positions](data/trade/stash.tsv) supply names, so even a correct count can refer to the wrong item on a different layout. [See supported layouts and corrections](GUIDE.md#value-a-specialty-stash-page).
 
-Windows OCR reads the upper strip of each mapped cell locally. A second check looks for bright strokes where a number might be missing. It can flag a slot for review but cannot supply a number. There is no assumed stack of one. Correct a quantity with Enter or exclude it with zero. Each rescan replaces the prior snapshot, so duplicate scans never increase the subtotal.
+Wayglass isolates the number at the top of each cell for local Windows OCR. It screens out small or clipped labels and checks whether the recognized digits fit the visible strokes. A separate presence check can flag an unreadable slot for review. An empty result never defaults to one. Enter a count to correct it or zero to exclude it. Each successful scan or paste replaces the previous counts.
 
-Wayglass takes one league and one completed hour for the page. For each priced item it uses the direct market with the largest number of item units traded against Exalted, Chaos or Divine. It divides the currency volume by the item volume and converts that unit price to Exalted. It sums quantity times unit price before rounding. Missing prices and unreadable counts contribute nothing. This is a partial valuation, not the best executable bid.
+Wayglass takes one league and one completed hour for the page. For each priced item it uses the direct market with the largest number of item units traded against Exalted, Chaos or Divine. It divides the currency volume by the item volume and converts that unit price to Exalted. It sums quantity times unit price before rounding. Missing prices and unreadable counts contribute nothing. This partial estimate can differ from current bids.
 
 The three subtotal amounts express that single value in different units. Wayglass emphasizes Divine from one Divine up, then Chaos from one Chaos up, then Exalted. A missing conversion stays blank. Price Check can apply the same convention to historical estimates while preserving the original asking currency on offers.
 

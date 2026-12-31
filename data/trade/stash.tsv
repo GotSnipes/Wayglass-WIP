@@ -25,247 +25,74 @@ Catalysts	381	453	Adaptive Catalyst
 Catalysts	471	453	Uul-Netol's Catalyst
 Catalysts	561	453	Xoph's Catalyst
 Catalysts	651	453	Tul's Catalyst
-Catalysts	201	543	Esh's Catalyst
-Catalysts	291	543	Chayula's Catalyst
-Catalysts	381	543	Carapace Catalyst
-Catalysts	471	543	Reaver Catalyst
-Catalysts	561	543	Sibilant Catalyst
-Catalysts	651	543	Skittering Catalyst
+Catalysts	156	543	Esh's Catalyst
+Catalysts	246	543	Chayula's Catalyst
+Catalysts	336	543	Carapace Catalyst
+Catalysts	426	543	Reaver Catalyst
+Catalysts	516	543	Sibilant Catalyst
+Catalysts	606	543	Skittering Catalyst
+Catalysts	696	543	Necrotic Catalyst
 Catalysts	201	660	Refined Flesh Catalyst
 Catalysts	291	660	Refined Neural Catalyst
 Catalysts	381	660	Refined Adaptive Catalyst
 Catalysts	471	660	Refined Uul-Netol's Catalyst
 Catalysts	561	660	Refined Xoph's Catalyst
 Catalysts	651	660	Refined Tul's Catalyst
-Catalysts	201	750	Refined Esh's Catalyst
-Catalysts	291	750	Refined Chayula's Catalyst
-Catalysts	381	750	Refined Carapace Catalyst
-Catalysts	471	750	Refined Reaver Catalyst
-Catalysts	561	750	Refined Sibilant Catalyst
-Catalysts	651	750	Refined Skittering Catalyst
-Expedition	291	109	Aldur's Saga
-Expedition	381	109	Medved's Saga
-Expedition	471	109	Vorana's Saga
-Expedition	561	109	Uhtred's Saga
-Expedition	651	109	Olroth's Saga
-Expedition	381	406	Verisium
-Expedition	471	406	Exceptional Verisium
-Expedition	291	496	Medved's Crest of the Circle
-Expedition	381	496	Vorana's Crest of the Scythe
-Expedition	471	496	Uhtred's Crest of the Chalice
-Expedition	561	496	Olroth's Crest of the Sun
-Expedition	156	595	Runic Alloy
-Expedition	246	595	Adaptive Alloy
-Expedition	336	595	Protective Alloy
-Expedition	426	595	Expansive Alloy
-Expedition	516	595	Swift Alloy
-Expedition	606	595	Cyclonic Alloy
-Expedition	696	595	Prismatic Alloy
-Expedition	201	685	Mystic Alloy
-Expedition	291	685	Sovereign Alloy
-Expedition	381	685	Celestial Alloy
-Expedition	471	685	Transcendent Alloy
-Expedition	561	685	The Runebinder's Alloy
-Expedition	651	685	The Runefather's Alloy
-Expedition	291	785	Blazing Flux
-Expedition	381	785	Chilling Flux
-Expedition	471	785	Crackling Flux
-Expedition	561	785	Void Flux
-Runes	65	139	Lesser Desert Rune
-Runes	146	139	Desert Rune
-Runes	228	139	Greater Desert Rune
-Runes	344	139	Lesser Glacial Rune
-Runes	425	139	Glacial Rune
-Runes	507	139	Greater Glacial Rune
-Runes	624	139	Lesser Storm Rune
-Runes	705	139	Storm Rune
-Runes	787	139	Greater Storm Rune
-Runes	65	229	Lesser Iron Rune
-Runes	146	229	Iron Rune
-Runes	228	229	Greater Iron Rune
-Runes	344	229	Lesser Body Rune
-Runes	425	229	Body Rune
-Runes	507	229	Greater Body Rune
-Runes	624	229	Lesser Mind Rune
-Runes	705	229	Mind Rune
-Runes	787	229	Greater Mind Rune
-Runes	65	319	Lesser Vision Rune
-Runes	146	319	Vision Rune
-Runes	228	319	Greater Vision Rune
-Runes	344	319	Lesser Rebirth Rune
-Runes	425	319	Rebirth Rune
-Runes	507	319	Greater Rebirth Rune
-Runes	624	319	Lesser Inspiration Rune
-Runes	705	319	Inspiration Rune
-Runes	787	319	Greater Inspiration Rune
-Runes	65	409	Lesser Robust Rune
-Runes	146	409	Robust Rune
-Runes	228	409	Greater Robust Rune
-Runes	344	409	Lesser Adept Rune
-Runes	425	409	Adept Rune
-Runes	507	409	Greater Adept Rune
-Runes	624	409	Lesser Resolve Rune
-Runes	705	409	Resolve Rune
-Runes	787	409	Greater Resolve Rune
-Runes	65	499	Lesser Stone Rune
-Runes	146	499	Stone Rune
-Runes	228	499	Greater Stone Rune
-Runes	344	499	Lesser Ward Rune
-Runes	425	499	Ward Rune
-Runes	507	499	Greater Ward Rune
-Runes	705	499	Charging Rune
-Runes	787	499	Greater Charging Rune
-Runes	65	607	Greater Rune of Leadership
-Runes	155	607	Greater Rune of Tithing
-Runes	245	607	Greater Rune of Alacrity
-Runes	335	607	Greater Rune of Nobility
-Runes	605	607	Farrul's Rune of the Hunt
-Runes	695	607	Thane Myrk's Rune of Summer
-Runes	785	607	Lady Hestra's Rune of Winter
-Runes	65	697	Thane Leld's Rune of Spring
-Runes	155	697	Fenumus' Rune of Agony
-Runes	245	697	Thane Girt's Rune of Wildness
-Runes	335	697	Hedgewitch Assandra's Rune of Wisdom
-Runes	425	697	Saqawal's Rune of the Sky
-Runes	515	697	The Greatwolf's Rune of Willpower
-Runes	605	697	Craiceann's Rune of Recovery
-Runes	695	697	Craiceann's Rune of Warding
-Runes	785	697	Countess Seske's Rune of Archery
-Runes	65	787	Saqawal's Rune of Erosion
-Runes	155	787	Saqawal's Rune of Memory
-Runes	245	787	The Greatwolf's Rune of Claws
-Runes	335	787	Courtesan Mannan's Rune of Cruelty
-Runes	425	787	Thane Grannell's Rune of Mastery
-Runes	515	787	Fenumus' Rune of Spinning
-Runes	605	787	Fenumus' Rune of Draining
-Runes	695	787	Farrul's Rune of Grace
-Runes	785	787	Farrul's Rune of the Chase
-Ancient	291	310	Guatelitzi's Thesis
-Ancient	381	310	Citaqualotl's Thesis
-Ancient	471	310	Jiquani's Thesis
-Ancient	561	310	Quipolatl's Thesis
-Ancient	426	463	Raven-Touched Shard
-Ancient	291	616	Emergent Vigour
-Ancient	381	616	Emergent Possibility
-Ancient	471	616	Emergent Protection
-Ancient	561	616	Emergent Instinct
-Ancient	291	769	Carved Cunning
-Ancient	381	769	Carved Majesty
-Ancient	471	769	Carved Mischief
-Ancient	561	769	Carved Tenacity
-Idols	111	170	Snake Idol
-Idols	201	170	Primate Idol
-Idols	291	170	Owl Idol
-Idols	381	170	Cat Idol
-Idols	471	170	Wolf Idol
-Idols	561	170	Boar Idol
-Idols	651	170	Bear Idol
-Idols	741	170	Ox Idol
-Idols	201	278	Stag Idol
-Idols	291	278	Rabbit Idol
-Idols	381	278	Fox Idol
-Idols	156	431	Idol of Sirrius
-Idols	246	431	Idol of Thruldana
-Idols	336	431	Idol of Grold
-Idols	426	431	Idol of Eeshta
-Idols	516	431	Idol of Egrin
-Idols	606	431	Idol of Maxarius
-Idols	696	431	Idol of Ralakesh
-Idols	156	584	Idol of Greust
-Idols	246	584	Idol of Yeena
-Idols	336	584	Idol of Eramir
-Idols	426	584	Idol of Oak
-Idols	516	584	Idol of Alira
-Idols	606	584	Idol of Kraityn
-Idols	696	584	Idol of Silk
-Idols	336	737	Idol of the Sycophant
-Idols	426	737	Idol of the Martyr
-Idols	516	737	Idol of the Pharisee
-Soul Cores	111	296	Soul Core of Topotante
-Soul Cores	201	296	Soul Core of Tacati
-Soul Cores	291	296	Soul Core of Opiloti
-Soul Cores	381	296	Soul Core of Jiquani
-Soul Cores	471	296	Soul Core of Zalatl
-Soul Cores	561	296	Soul Core of Citaqualotl
-Soul Cores	651	296	Soul Core of Puhuarte
-Soul Cores	741	296	Soul Core of Tzamoto
-Soul Cores	156	386	Soul Core of Xopec
-Soul Cores	246	386	Soul Core of Quipolatl
-Soul Cores	336	386	Soul Core of Ticaba
-Soul Cores	426	386	Soul Core of Atmohua
-Soul Cores	516	386	Soul Core of Cholotl
-Soul Cores	606	386	Soul Core of Zantipi
-Soul Cores	696	386	Soul Core of Azcapa
-Soul Cores	111	539	Atmohua's Soul Core of Retreat
-Soul Cores	201	539	Hayoxi's Soul Core of Heatproofing
-Soul Cores	291	539	Zalatl's Soul Core of Insulation
-Soul Cores	381	539	Topotante's Soul Core of Dampening
-Soul Cores	471	539	Cholotl's Soul Core of War
-Soul Cores	561	539	Quipolatl's Soul Core of Flow
-Soul Cores	651	539	Tzamoto's Soul Core of Ferocity
-Soul Cores	741	539	Uromoti's Soul Core of Attenuation
-Soul Cores	156	629	Opiloti's Soul Core of Assault
-Soul Cores	246	629	Guatelitzi's Soul Core of Endurance
-Soul Cores	336	629	Xopec's Soul Core of Power
-Soul Cores	426	629	Estazunti's Soul Core of Convalescence
-Soul Cores	516	629	Tacati's Soul Core of Affliction
-Soul Cores	606	629	Xipocado's Soul Core of Dominion
-Soul Cores	696	629	Citaqualotl's Soul Core of Foulness
-Kalguuran	201	138	Warding Rune of Reinforcement
-Kalguuran	291	138	Warding Rune of Protection
-Kalguuran	381	138	Warding Rune of Disintegration
-Kalguuran	471	138	Warding Rune of Desperation
-Kalguuran	561	138	Warding Rune of Courage
-Kalguuran	651	138	Warding Rune of Nourishment
-Kalguuran	201	228	Warding Rune of Symbiosis
-Kalguuran	291	228	Warding Rune of Stability
-Kalguuran	381	228	Warding Rune of Glancing
-Kalguuran	471	228	Warding Rune of Heart
-Kalguuran	561	228	Warding Rune of Annihilation
-Kalguuran	651	228	Warding Rune of Salvaging
-Kalguuran	246	318	Warding Rune of Armature
-Kalguuran	336	318	Warding Rune of Obsession
-Kalguuran	426	318	Warding Rune of Equinox
-Kalguuran	516	318	Warding Rune of Bodyguards
-Kalguuran	606	318	Warding Rune of Hollowing
-Kalguuran	336	418	Ancient Rune of Shattering
-Kalguuran	426	418	Ancient Rune of Prowess
-Kalguuran	516	418	Ancient Rune of Control
-Kalguuran	606	418	Ancient Rune of Discovery
-Kalguuran	696	418	Ancient Rune of Decay
-Kalguuran	786	418	Ancient Rune of Witchcraft
-Kalguuran	66	508	Ancient Rune of the Horde
-Kalguuran	156	508	Ancient Rune of Animosity
-Kalguuran	246	508	Ancient Rune of Detonation
-Kalguuran	336	508	Ancient Rune of Retaliation
-Kalguuran	516	508	Rune of Vitality
-Kalguuran	606	508	Rune of the Hunt
-Kalguuran	696	508	Rune of Liberation
-Kalguuran	786	508	Rune of Culmination
-Kalguuran	66	598	Rune of Renown
-Kalguuran	156	598	Rune of Accumulation
-Kalguuran	246	598	Rune of Foundations
-Kalguuran	336	598	Rune of the Prism
-Kalguuran	426	598	Rune of the Blossom
-Kalguuran	516	598	Rune of Consistency
-Kalguuran	606	598	Rune of Reach
-Kalguuran	696	598	Rune of Vital Flame
-Kalguuran	786	598	Rune of Confrontation
-Kalguuran	156	696	Passion of Aldur
-Kalguuran	246	696	Breath of Aldur
-Kalguuran	336	696	Ire of Aldur
-Kalguuran	426	696	Betrayal of Aldur
-Kalguuran	516	696	Serle's Triumph
-Kalguuran	606	696	Cadigan's Epiphany
-Kalguuran	696	696	Astrid's Creativity
-Kalguuran	66	786	Uhtred's Sidereus
-Kalguuran	156	786	Kolr's Hunt
-Kalguuran	246	786	Vorana's Carnage
-Kalguuran	336	786	Thrud's Might
-Kalguuran	426	786	Medved's Tending
-Kalguuran	516	786	Katla's Gloom
-Kalguuran	606	786	Masterwork Rune
-Kalguuran	786	786	Aldur's Legacy
+Catalysts	156	750	Refined Esh's Catalyst
+Catalysts	246	750	Refined Chayula's Catalyst
+Catalysts	336	750	Refined Carapace Catalyst
+Catalysts	426	750	Refined Reaver Catalyst
+Catalysts	516	750	Refined Sibilant Catalyst
+Catalysts	606	750	Refined Skittering Catalyst
+Catalysts	696	750	Refined Necrotic Catalyst
+Soul Cores	111	151	Soul Core of Topotante
+Soul Cores	201	151	Soul Core of Tacati
+Soul Cores	291	151	Soul Core of Opiloti
+Soul Cores	381	151	Soul Core of Jiquani
+Soul Cores	471	151	Soul Core of Zalatl
+Soul Cores	561	151	Soul Core of Citaqualotl
+Soul Cores	651	151	Soul Core of Puhuarte
+Soul Cores	741	151	Soul Core of Tzamoto
+Soul Cores	111	241	Soul Core of Xopec
+Soul Cores	201	241	Soul Core of Quipolatl
+Soul Cores	291	241	Soul Core of Ticaba
+Soul Cores	381	241	Soul Core of Atmohua
+Soul Cores	471	241	Soul Core of Cholotl
+Soul Cores	561	241	Soul Core of Zantipi
+Soul Cores	651	241	Soul Core of Azcapa
+Soul Cores	741	241	Soul Core of Vizoma
+Soul Cores	111	358	Atmohua's Soul Core of Retreat
+Soul Cores	201	358	Hayoxi's Soul Core of Heatproofing
+Soul Cores	291	358	Zalatl's Soul Core of Insulation
+Soul Cores	381	358	Topotante's Soul Core of Dampening
+Soul Cores	471	358	Cholotl's Soul Core of War
+Soul Cores	561	358	Quipolatl's Soul Core of Flow
+Soul Cores	651	358	Tzamoto's Soul Core of Ferocity
+Soul Cores	741	358	Uromoti's Soul Core of Attenuation
+Soul Cores	156	448	Opiloti's Soul Core of Assault
+Soul Cores	246	448	Guatelitzi's Soul Core of Endurance
+Soul Cores	336	448	Xopec's Soul Core of Power
+Soul Cores	426	448	Estazunti's Soul Core of Convalescence
+Soul Cores	516	448	Tacati's Soul Core of Affliction
+Soul Cores	606	448	Xipocado's Soul Core of Dominion
+Soul Cores	696	448	Citaqualotl's Soul Core of Foulness
+Soul Cores	156	565	Jiquani's Soul Core of Automation
+Soul Cores	246	565	Jiquani's Soul Core of Malediction
+Soul Cores	336	565	Jiquani's Soul Core of Targeting
+Soul Cores	426	565	Jiquani's Soul Core of Rallying
+Soul Cores	516	565	Jiquani's Soul Core of Radiance
+Soul Cores	606	565	Jiquani's Soul Core of Severing
+Soul Cores	696	565	Jiquani's Soul Core of Rippling
+Soul Cores	201	655	Jiquani's Soul Core of Quaking
+Soul Cores	291	655	Jiquani's Soul Core of Munitions
+Soul Cores	381	655	Jiquani's Soul Core of Snares
+Soul Cores	471	655	Jiquani's Soul Core of Abundance
+Soul Cores	561	655	Jiquani's Soul Core of Squalls
+Soul Cores	651	655	Jiquani's Soul Core of Thundering
+Soul Cores	291	772	Atziri's Soul Core of Devotion
+Soul Cores	381	772	Atziri's Soul Core of Vitality
+Soul Cores	471	772	Atziri's Soul Core of Alacrity
+Soul Cores	561	772	Atziri's Soul Core of Inoculation
 Currency	66	75	Orb of Transmutation
 Currency	147	75	Greater Orb of Transmutation
 Currency	228	75	Perfect Orb of Transmutation
@@ -331,3 +158,325 @@ Delirium	679	597	Ancient Concentrated Liquid Isolation
 Delirium	516	715	Ancient Potent Liquid Melancholy
 Delirium	609	715	Ancient Potent Liquid Ferocity
 Delirium	702	715	Ancient Potent Liquid Contempt
+Essences	75	62	Lesser Essence of the Body
+Essences	147	62	Essence of the Body
+Essences	219	62	Greater Essence of the Body
+Essences	296	62	Perfect Essence of the Body
+Essences	75	143	Lesser Essence of the Mind
+Essences	147	143	Essence of the Mind
+Essences	219	143	Greater Essence of the Mind
+Essences	296	143	Perfect Essence of the Mind
+Essences	75	224	Lesser Essence of Enhancement
+Essences	147	224	Essence of Enhancement
+Essences	219	224	Greater Essence of Enhancement
+Essences	296	224	Perfect Essence of Enhancement
+Essences	75	305	Lesser Essence of Flames
+Essences	147	305	Essence of Flames
+Essences	219	305	Greater Essence of Flames
+Essences	296	305	Perfect Essence of Flames
+Essences	75	386	Lesser Essence of Insulation
+Essences	147	386	Essence of Insulation
+Essences	219	386	Greater Essence of Insulation
+Essences	296	386	Perfect Essence of Insulation
+Essences	75	467	Lesser Essence of Ice
+Essences	147	467	Essence of Ice
+Essences	219	467	Greater Essence of Ice
+Essences	296	467	Perfect Essence of Ice
+Essences	75	548	Lesser Essence of Thawing
+Essences	147	548	Essence of Thawing
+Essences	219	548	Greater Essence of Thawing
+Essences	296	548	Perfect Essence of Thawing
+Essences	75	629	Lesser Essence of Electricity
+Essences	147	629	Essence of Electricity
+Essences	219	629	Greater Essence of Electricity
+Essences	296	629	Perfect Essence of Electricity
+Essences	75	710	Lesser Essence of Grounding
+Essences	147	710	Essence of Grounding
+Essences	219	710	Greater Essence of Grounding
+Essences	296	710	Perfect Essence of Grounding
+Essences	75	791	Lesser Essence of Ruin
+Essences	147	791	Essence of Ruin
+Essences	219	791	Greater Essence of Ruin
+Essences	296	791	Perfect Essence of Ruin
+Essences	556	62	Lesser Essence of Command
+Essences	628	62	Essence of Command
+Essences	700	62	Greater Essence of Command
+Essences	776	62	Perfect Essence of Command
+Essences	556	143	Lesser Essence of Abrasion
+Essences	628	143	Essence of Abrasion
+Essences	700	143	Greater Essence of Abrasion
+Essences	776	143	Perfect Essence of Abrasion
+Essences	556	224	Lesser Essence of Sorcery
+Essences	628	224	Essence of Sorcery
+Essences	700	224	Greater Essence of Sorcery
+Essences	776	224	Perfect Essence of Sorcery
+Essences	556	305	Lesser Essence of Haste
+Essences	628	305	Essence of Haste
+Essences	700	305	Greater Essence of Haste
+Essences	776	305	Perfect Essence of Haste
+Essences	556	386	Lesser Essence of Alacrity
+Essences	628	386	Essence of Alacrity
+Essences	700	386	Greater Essence of Alacrity
+Essences	776	386	Perfect Essence of Alacrity
+Essences	556	467	Lesser Essence of Seeking
+Essences	628	467	Essence of Seeking
+Essences	700	467	Greater Essence of Seeking
+Essences	776	467	Perfect Essence of Seeking
+Essences	556	548	Lesser Essence of Battle
+Essences	628	548	Essence of Battle
+Essences	700	548	Greater Essence of Battle
+Essences	776	548	Perfect Essence of Battle
+Essences	556	629	Lesser Essence of the Infinite
+Essences	628	629	Essence of the Infinite
+Essences	700	629	Greater Essence of the Infinite
+Essences	776	629	Perfect Essence of the Infinite
+Essences	556	710	Lesser Essence of Opulence
+Essences	628	710	Essence of Opulence
+Essences	700	710	Greater Essence of Opulence
+Essences	776	710	Perfect Essence of Opulence
+Essences	390	548	Essence of Hysteria
+Essences	462	548	Essence of Horror
+Essences	390	629	Essence of Delirium
+Essences	462	629	Essence of Insanity
+Essences	390	710	Essence of the Abyss
+Essences	462	710	Essence of the Breach
+Essences	390	791	Essence of the Sanguar
+Essences	462	791	Bloodbound Essence
+Runes	65	139	Lesser Desert Rune
+Runes	146	139	Desert Rune
+Runes	228	139	Greater Desert Rune
+Runes	344	139	Lesser Glacial Rune
+Runes	425	139	Glacial Rune
+Runes	507	139	Greater Glacial Rune
+Runes	624	139	Lesser Storm Rune
+Runes	705	139	Storm Rune
+Runes	787	139	Greater Storm Rune
+Runes	65	229	Lesser Iron Rune
+Runes	146	229	Iron Rune
+Runes	228	229	Greater Iron Rune
+Runes	344	229	Lesser Body Rune
+Runes	425	229	Body Rune
+Runes	507	229	Greater Body Rune
+Runes	624	229	Lesser Mind Rune
+Runes	705	229	Mind Rune
+Runes	787	229	Greater Mind Rune
+Runes	65	319	Lesser Rebirth Rune
+Runes	146	319	Rebirth Rune
+Runes	228	319	Greater Rebirth Rune
+Runes	344	319	Lesser Inspiration Rune
+Runes	425	319	Inspiration Rune
+Runes	507	319	Greater Inspiration Rune
+Runes	624	319	Lesser Stone Rune
+Runes	705	319	Stone Rune
+Runes	787	319	Greater Stone Rune
+Runes	65	409	Lesser Robust Rune
+Runes	146	409	Robust Rune
+Runes	228	409	Greater Robust Rune
+Runes	344	409	Lesser Adept Rune
+Runes	425	409	Adept Rune
+Runes	507	409	Greater Adept Rune
+Runes	624	409	Lesser Resolve Rune
+Runes	705	409	Resolve Rune
+Runes	787	409	Greater Resolve Rune
+Runes	205	499	Lesser Ward Rune
+Runes	286	499	Ward Rune
+Runes	368	499	Greater Ward Rune
+Runes	484	499	Lesser Charging Rune
+Runes	565	499	Charging Rune
+Runes	647	499	Greater Charging Rune
+Runes	65	607	Greater Rune of Leadership
+Runes	155	607	Greater Rune of Tithing
+Runes	245	607	Greater Rune of Alacrity
+Runes	335	607	Greater Rune of Nobility
+Runes	605	607	Farrul's Rune of the Hunt
+Runes	695	607	Thane Myrk's Rune of Summer
+Runes	785	607	Lady Hestra's Rune of Winter
+Runes	65	697	Thane Leld's Rune of Spring
+Runes	155	697	Fenumus' Rune of Agony
+Runes	245	697	Thane Girt's Rune of Wildness
+Runes	335	697	Hedgewitch Assandra's Rune of Wisdom
+Runes	425	697	Saqawal's Rune of the Sky
+Runes	515	697	The Greatwolf's Rune of Willpower
+Runes	605	697	Craiceann's Rune of Recovery
+Runes	695	697	Craiceann's Rune of Warding
+Runes	785	697	Countess Seske's Rune of Archery
+Runes	65	787	Saqawal's Rune of Erosion
+Runes	155	787	Saqawal's Rune of Memory
+Runes	245	787	The Greatwolf's Rune of Claws
+Runes	335	787	Courtesan Mannan's Rune of Cruelty
+Runes	425	787	Thane Grannell's Rune of Mastery
+Runes	515	787	Fenumus' Rune of Spinning
+Runes	605	787	Fenumus' Rune of Draining
+Runes	695	787	Farrul's Rune of Grace
+Runes	785	787	Farrul's Rune of the Chase
+Idols	111	170	Snake Idol
+Idols	201	170	Primate Idol
+Idols	291	170	Owl Idol
+Idols	381	170	Cat Idol
+Idols	471	170	Wolf Idol
+Idols	561	170	Boar Idol
+Idols	651	170	Bear Idol
+Idols	741	170	Ox Idol
+Idols	156	278	Stag Idol
+Idols	246	278	Rabbit Idol
+Idols	336	278	Fox Idol
+Idols	426	278	Panther Idol
+Idols	516	278	Stoat Idol
+Idols	606	278	Hawk Idol
+Idols	696	278	Bat Idol
+Idols	156	431	Idol of Sirrius
+Idols	246	431	Idol of Thruldana
+Idols	336	431	Idol of Grold
+Idols	426	431	Idol of Eeshta
+Idols	516	431	Idol of Egrin
+Idols	606	431	Idol of Maxarius
+Idols	696	431	Idol of Ralakesh
+Idols	156	584	Idol of Greust
+Idols	246	584	Idol of Yeena
+Idols	336	584	Idol of Eramir
+Idols	426	584	Idol of Oak
+Idols	516	584	Idol of Alira
+Idols	606	584	Idol of Kraityn
+Idols	696	584	Idol of Silk
+Idols	336	737	Idol of the Sycophant
+Idols	426	737	Idol of the Martyr
+Idols	516	737	Idol of the Pharisee
+Ancient	291	157	Amanamu's Gaze
+Ancient	381	157	Tecrod's Gaze
+Ancient	471	157	Kurgal's Gaze
+Ancient	561	157	Ulaman's Gaze
+Ancient	291	310	Guatelitzi's Thesis
+Ancient	381	310	Citaqualotl's Thesis
+Ancient	471	310	Jiquani's Thesis
+Ancient	561	310	Quipolatl's Thesis
+Ancient	426	463	Raven-Touched Shard
+Ancient	291	616	Emergent Vigour
+Ancient	381	616	Emergent Possibility
+Ancient	471	616	Emergent Protection
+Ancient	561	616	Emergent Instinct
+Ancient	291	769	Carved Cunning
+Ancient	381	769	Carved Majesty
+Ancient	471	769	Carved Mischief
+Ancient	561	769	Carved Tenacity
+Kalguuran	66	138	Warding Rune of Reinforcement
+Kalguuran	156	138	Warding Rune of Protection
+Kalguuran	246	138	Warding Rune of Disintegration
+Kalguuran	336	138	Warding Rune of Symbiosis
+Kalguuran	426	138	Warding Rune of Stability
+Kalguuran	516	138	Warding Rune of Glancing
+Kalguuran	606	138	Warding Rune of Armature
+Kalguuran	696	138	Warding Rune of Obsession
+Kalguuran	786	138	Warding Rune of Equinox
+Kalguuran	66	228	Warding Rune of Desperation
+Kalguuran	156	228	Warding Rune of Courage
+Kalguuran	246	228	Warding Rune of Nourishment
+Kalguuran	336	228	Warding Rune of Heart
+Kalguuran	426	228	Warding Rune of Annihilation
+Kalguuran	516	228	Warding Rune of Salvaging
+Kalguuran	651	228	Warding Rune of Bodyguards
+Kalguuran	741	228	Warding Rune of Hollowing
+Kalguuran	66	328	Ancient Rune of Splinters
+Kalguuran	156	328	Ancient Rune of Dueling
+Kalguuran	246	328	Ancient Rune of the Titan
+Kalguuran	336	328	Ancient Rune of Shattering
+Kalguuran	426	328	Ancient Rune of Prowess
+Kalguuran	516	328	Ancient Rune of Control
+Kalguuran	606	328	Ancient Rune of Discovery
+Kalguuran	696	328	Ancient Rune of Decay
+Kalguuran	786	328	Ancient Rune of Witchcraft
+Kalguuran	66	418	Ancient Rune of the Horde
+Kalguuran	156	418	Ancient Rune of Animosity
+Kalguuran	246	418	Ancient Rune of Detonation
+Kalguuran	336	418	Ancient Rune of Retaliation
+Kalguuran	426	418	Ancient Rune of Extraction
+Kalguuran	516	418	Ancient Rune of Blades
+Kalguuran	606	418	Ancient Rune of Mechanism
+Kalguuran	66	508	Rune of Vitality
+Kalguuran	156	508	Rune of the Hunt
+Kalguuran	246	508	Rune of Liberation
+Kalguuran	336	508	Rune of Culmination
+Kalguuran	426	508	Rune of Renown
+Kalguuran	516	508	Rune of Accumulation
+Kalguuran	606	508	Rune of Foundations
+Kalguuran	696	508	Rune of the Prism
+Kalguuran	786	508	Rune of the Blossom
+Kalguuran	66	598	Rune of Consistency
+Kalguuran	156	598	Rune of Reach
+Kalguuran	246	598	Rune of Vital Flame
+Kalguuran	336	598	Rune of Confrontation
+Kalguuran	156	696	Passion of Aldur
+Kalguuran	246	696	Breath of Aldur
+Kalguuran	336	696	Ire of Aldur
+Kalguuran	426	696	Betrayal of Aldur
+Kalguuran	516	696	Serle's Triumph
+Kalguuran	606	696	Cadigan's Epiphany
+Kalguuran	696	696	Astrid's Creativity
+Kalguuran	66	786	Uhtred's Sidereus
+Kalguuran	156	786	Kolr's Hunt
+Kalguuran	246	786	Vorana's Carnage
+Kalguuran	336	786	Thrud's Might
+Kalguuran	426	786	Medved's Tending
+Kalguuran	516	786	Katla's Gloom
+Kalguuran	606	786	Masterwork Rune
+Kalguuran	786	786	Aldur's Legacy
+Expedition	246	109	Expedition Logbook
+Expedition	336	109	Medved's Saga
+Expedition	426	109	Vorana's Saga
+Expedition	516	109	Uhtred's Saga
+Expedition	606	109	Olroth's Saga
+Expedition	291	406	Verisium
+Expedition	381	406	Exceptional Verisium
+Expedition	561	406	Liquid Verisium
+Expedition	291	496	Medved's Crest of the Circle
+Expedition	381	496	Vorana's Crest of the Scythe
+Expedition	471	496	Uhtred's Crest of the Chalice
+Expedition	561	496	Olroth's Crest of the Sun
+Expedition	156	595	Runic Alloy
+Expedition	246	595	Adaptive Alloy
+Expedition	336	595	Protective Alloy
+Expedition	426	595	Expansive Alloy
+Expedition	516	595	Swift Alloy
+Expedition	606	595	Cyclonic Alloy
+Expedition	696	595	Prismatic Alloy
+Expedition	201	685	Mystic Alloy
+Expedition	291	685	Sovereign Alloy
+Expedition	381	685	Celestial Alloy
+Expedition	471	685	Transcendent Alloy
+Expedition	561	685	The Runebinder's Alloy
+Expedition	651	685	The Runefather's Alloy
+Expedition	291	785	Blazing Flux
+Expedition	381	785	Chilling Flux
+Expedition	471	785	Crackling Flux
+Expedition	561	785	Void Flux
+Ritual	293	70	An Audience with the King
+Ritual	562	70	Call of the Shadows
+Ritual	290	206	Omen of Homogenising Coronation
+Ritual	487	206	Omen of Gambling
+Ritual	567	206	Omen of Bartering
+Ritual	166	322	Omen of Sinistral Exaltation
+Ritual	247	322	Omen of Dextral Exaltation
+Ritual	328	322	Omen of Greater Exaltation
+Ritual	447	322	Omen of Sinistral Erasure
+Ritual	527	322	Omen of Dextral Erasure
+Ritual	608	322	Omen of Whittling
+Ritual	206	404	Omen of Homogenising Exaltation
+Ritual	287	404	Omen of Catalysing Exaltation
+Ritual	447	404	Omen of Chaotic Rarity
+Ritual	527	404	Omen of Chaotic Quantity
+Ritual	608	404	Omen of Chaotic Monsters
+Ritual	690	404	Omen of Chaotic Effectiveness
+Ritual	190	520	Omen of Sinistral Annulment
+Ritual	269	520	Omen of Dextral Annulment
+Ritual	388	520	Omen of Chance
+Ritual	468	520	Omen of the Ancients
+Ritual	587	520	Omen of the Blessed
+Ritual	667	520	Omen of Sanctification
+Ritual	190	639	Omen of Dextral Crystallisation
+Ritual	269	639	Omen of Sinistral Crystallisation
+Ritual	166	771	Omen of Resurgence
+Ritual	247	771	Omen of Amelioration
+Ritual	328	771	Omen of Refreshment
+Ritual	447	771	Omen of the Hunt
+Ritual	527	771	Omen of Answered Prayers
+Ritual	608	771	Omen of Secret Compartments
+Ritual	690	771	Omen of Reinforcements

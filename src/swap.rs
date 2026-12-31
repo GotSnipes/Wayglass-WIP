@@ -396,11 +396,12 @@ fn affected(line: &str) -> u8 {
     }
 }
 
-fn normalize(raw: &str) -> String {
-    let text = trade::display_text(raw)
+fn normalize(raw: &str) -> (String, bool) {
+    let mut text = trade::display_text(raw)
         .replace(['−', '–'], "-")
-        .replace('\u{200b}', "")
-        .to_ascii_lowercase();
+        .replace('\u{200b}', "");
+    let capitalized = text.trim_start().starts_with(char::is_uppercase);
+    text.make_ascii_lowercase();
     let mut line = text.trim_end_matches(" — unscalable value");
     while let Some((body, tag)) = line.rsplit_once(" (") {
         if !matches!(
@@ -420,7 +421,7 @@ fn normalize(raw: &str) -> String {
         }
         line = body;
     }
-    line.to_owned()
+    (line.to_owned(), capitalized)
 }
 
 fn starts_with_any(line: &str, prefixes: &[&str]) -> bool {
@@ -456,7 +457,7 @@ impl Totals {
         let mut result = Self::default();
         let mut lines = lines.map(normalize).peekable();
         let mut preceded_by_condition = false;
-        while let Some(line) = lines.next() {
+        while let Some((line, _)) = lines.next() {
             let conditional_prefix = preceded_by_condition;
             // A leading condition can wrap before its roll without punctuation.
             // Suffix conditions already consumed below never reach this branch.
@@ -508,10 +509,12 @@ impl Totals {
                 // A suffix can name a different resistance as the condition.
                 // Consume it here so it does not become a second modifier.
                 // A comma or colon introduces the following roll instead.
-                let suffix = lines
-                    .next_if(|next| conditional(next) && !next.ends_with([',', ':']))
-                    .is_some();
-                if conditional_prefix || suffix {
+                let suffix =
+                    lines.next_if(|(next, _)| conditional(next) && !next.ends_with([',', ':']));
+                // A capitalized condition between rolls can introduce the next
+                // one as well. Keep both uncertain rather than guessing.
+                preceded_by_condition |= matches!(suffix, Some((_, true)));
+                if conditional_prefix || suffix.is_some() {
                     result.unknown |= mask;
                     continue;
                 }
@@ -840,6 +843,15 @@ mod tests {
         );
         assert_eq!(r.values, [10, 0, 0, 0]);
         assert_eq!(r.unknown, 0b0010);
+    }
+
+    #[test]
+    fn ambiguous_capitalized_condition_marks_both_neighbors() {
+        let r = Totals::read(
+            "+9% to Fire Resistance\nWhile on Low Life\n+8% to Cold Resistance\n+4% to Chaos Resistance".lines(),
+        );
+        assert_eq!(r.values, [0, 0, 0, 4]);
+        assert_eq!(r.unknown, 0b0011);
     }
 
     #[test]

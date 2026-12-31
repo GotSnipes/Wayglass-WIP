@@ -83,7 +83,11 @@ pub(super) unsafe fn menu(hwnd: HWND, rating: bool) -> Option<Event> {
             4 if rating => MF_STRING | MF_CHECKED,
             _ => MF_STRING,
         };
-        AppendMenuW(menu, flags, id, wide(label).as_ptr());
+        let text = match label.split_once('\t') {
+            Some((name, key)) => wide(&format!("{name}\t{}", super::display_chord(key))),
+            None => wide(label),
+        };
+        AppendMenuW(menu, flags, id, text.as_ptr());
     }
     let mut p = POINT::default();
     GetCursorPos(&mut p);

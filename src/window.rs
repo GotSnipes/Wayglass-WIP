@@ -1063,7 +1063,10 @@ unsafe extern "system" fn procedure(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> 
             if (w == VK_T as usize || w == VK_F8 as usize)
                 && GetForegroundWindow() == h
                 && key(VK_CONTROL)
-                && key(VK_MENU) =>
+                && key(VK_MENU)
+                && !key(VK_SHIFT)
+                && !key(VK_LWIN)
+                && !key(VK_RWIN) =>
         {
             let accepted = STATE.with(|v| {
                 let Ok(mut state) = v.try_borrow_mut() else {

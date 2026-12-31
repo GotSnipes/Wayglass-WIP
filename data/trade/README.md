@@ -1,6 +1,6 @@
 # English item and modifier dictionaries
 
-Wayglass embeds these five tables for local matching. Updates to the game can change the available modifiers and ranges. An unknown line never creates an automatic trade filter.
+Wayglass embeds these six tables for local matching. Updates to the game can change the available modifiers and ranges. An unknown line never creates an automatic trade filter.
 
 ## Exiled Exchange 2
 
@@ -24,7 +24,7 @@ The [catalogue](../../src/abyss.rs) and [visible choice matcher](../../src/well_
 
 ## Currency Exchange identifiers
 
-[exchange.tsv](exchange.tsv) contains 546 English item names and their unambiguous base item identifiers. The lookup joins exchangeable names from [items.tsv](items.tsv) with the public [RePoE base item export](https://repoe-fork.github.io/poe2/base_items.json). The conversion excludes ambiguous quest items and checks shared currency identifiers against [Path of Building Community’s currency table](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dev/src/Data/CurrencyNames.lua).
+[exchange.tsv](exchange.tsv) maps English names to exchange item identifiers. The initial lookup combined [items.tsv](items.tsv) with the public [RePoE base item export](https://repoe-fork.github.io/poe2/base_items.json) and checked shared identifiers against [Path of Building Community’s currency table](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dev/src/Data/CurrencyNames.lua). Later additions include [Soul Core of Vizoma](https://poe2db.tw/us/Soul_Core_of_Vizoma) and [Call of the Shadows](https://poe2db.tw/us/Call_of_the_Shadows). A known identifier does not guarantee trades for a given league and hour.
 
 | Public source | SHA-256 of the input used on 28 December 2026 UTC |
 | --- | --- |
@@ -32,5 +32,9 @@ The [catalogue](../../src/abyss.rs) and [visible choice matcher](../../src/well_
 | Path of Building `CurrencyNames.lua` | `3523C373D328AE103527DD9C23714BC44FDD1D331F504E0BCA45594507FC7246` |
 
 The table contains no prices. The [exchange reader](../../src/exchange.rs) uses the latest completed hour from [GGG’s public PoE2 history](https://www.pathofexile.com/developer/docs/reference#currency-exchange). It matches the item and league locally. The app does not request individual listings from the exchange.
+
+## Specialty stash slots
+
+[stash.tsv](stash.tsv) maps 482 fixed positions across 12 pages. Each tab-separated row gives the internal page name, slot centre X and Y in an 850 × 850 square measured from the top left, and the exact English exchange name. The [stash lookup](../../src/exchange.rs) resolves [Expedition Logbook](https://poe2db.tw/us/Expedition_Logbook) and [An Audience with the King](https://poe2db.tw/us/An_Audience_with_the_King) only in fixed slots. These names are ambiguous in ordinary item searches. The table excludes the wide central Ritual slot and flexible storage. Check page geometry and item identity together when updating a layout. See [layout references](../../NOTICES.md#specialty-stash-references) and [supported pages](../../GUIDE.md#which-layouts-work).
 
 Item and modifier text belongs to Grinding Gear Games or its respective owners. See [project credits and notices](../../NOTICES.md).

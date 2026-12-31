@@ -42,8 +42,8 @@ const VAULT_ART: [&str; 12] = [
     "vault-ancient",
     "vault-currency",
     "vault-delirium",
-    "vault-custom-a",
-    "vault-custom-b",
+    "vault-essences",
+    "vault-ritual",
 ];
 impl Sprite {
     // Keep the workshop pillars, blank cartouche and carved corners. Carry the

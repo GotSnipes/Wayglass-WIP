@@ -230,9 +230,8 @@ impl App {
         if let Some((from, _)) = m.down {
             if m.pan.is_some() || from.0.abs_diff(p.0) > 4 || from.1.abs_diff(p.1) > 4 {
                 let last = m.pan.replace(p).unwrap_or(from);
-                m.chart.pan(p.0 - last.0, p.1 - last.1);
                 m.highlight = None;
-                return true;
+                return m.chart.pan(p.0 - last.0, p.1 - last.1) || was.is_some();
             }
         }
         m.highlight = if hit(chart::AREA, p) {

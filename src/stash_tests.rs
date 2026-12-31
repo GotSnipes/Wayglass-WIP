@@ -11,12 +11,12 @@ const SAMPLE:&str="Item Class: Stackable Currency\nRarity: Currency\nExalted Orb
 #[test]
 fn mapping_in_bounds_and_unambiguous() {
     let mut n = 0;
-    for t in &TABS[..10] {
+    for t in TABS {
         let slots = template(t);
         assert!(!slots.is_empty());
         let mut names = std::collections::HashSet::new();
         for (i, s) in slots.iter().enumerate() {
-            assert!(exchange::supports(&s.name), "{t} {}", s.name);
+            assert!(exchange::stash_id(&s.name).is_some(), "{t} {}", s.name);
             assert!(names.insert(&s.name), "{t} {}", s.name);
             assert!((38..=812).contains(&s.x) && (38..=812).contains(&s.y));
             assert!(
@@ -30,7 +30,13 @@ fn mapping_in_bounds_and_unambiguous() {
             n += 1;
         }
     }
-    assert_eq!(n, 333);
+    assert_eq!(n, 482);
+    assert_eq!(template("Essences").len(), 84);
+    let souls = template("Soul Cores");
+    assert_eq!(souls.len(), 48);
+    assert_eq!(souls[15].name, "Soul Core of Vizoma");
+    assert_eq!((souls[15].x, souls[15].y), (741, 241));
+    assert_eq!(TABS.len(), 12);
     assert_eq!(
         template("Abyss")
             .iter()
@@ -41,22 +47,21 @@ fn mapping_in_bounds_and_unambiguous() {
     );
     assert!(template("Expedition")
         .iter()
-        .any(|s| s.name == "Verisium" && s.x == 381));
+        .any(|s| s.name == "Verisium" && s.x == 291));
 }
 #[test]
 fn teach_replaces_by_position_and_does_not_store_balance_or_notes() {
     let mut a = app(10);
-    let area = Some((1920, 1080, (35, 168, 680)));
+    let area = Some((1920, 1080, (35, 168, 850)));
     a.stash.grid = area;
     a.profile.stash_layout(TABS[10]).area = area;
     assert!(a.stash_add(SAMPLE, Some((0, 0, 1920, 1080))).is_err());
-    assert!(a.stash_add(SAMPLE, Some((120, 333, 1920, 1080))).is_ok());
-    a.stash_add(SAMPLE, Some((121, 335, 1920, 1080))).unwrap();
-    assert_eq!(a.stash.slots.len(), 1);
+    a.stash_add(SAMPLE, Some((110, 230, 1920, 1080))).unwrap();
+    assert_eq!(a.stash.slots.len(), 84);
     assert_eq!(a.stash.slots[0].count, Some(13));
     a.stash_add(
         &SAMPLE.replace("Exalted", "Chaos"),
-        Some((125, 331, 1920, 1080)),
+        Some((111, 231, 1920, 1080)),
     )
     .unwrap();
     let data = serde_json::to_string(&a.profile.stash_layouts).unwrap();
@@ -67,13 +72,29 @@ fn teach_replaces_by_position_and_does_not_store_balance_or_notes() {
             && !data.contains("count")
     );
     a.stash.populate(10, &a.profile);
-    assert_eq!(a.stash.slots.len(), 1);
+    assert_eq!(a.stash.slots.len(), 84);
     assert_eq!(a.stash.slots[0].name, "Chaos Orb");
     assert!(a.stash.slots[0].count.is_none());
     a.stash_command(Cmd::Reset);
-    assert_eq!(a.stash.slots.len(), 1);
+    assert_eq!(a.stash.slots[0].name, "Chaos Orb");
     a.stash_command(Cmd::Reset);
-    assert!(a.stash.slots.is_empty());
+    assert_eq!(a.stash.slots, template("Essences"));
+}
+#[test]
+fn old_core_edits_cannot_change_the_new_layout() {
+    let mut a = app(5);
+    a.profile.stash_layouts.push(Layout {
+        tab: "Soul Cores".to_string(),
+        edits: vec![(111, 296, "Chaos Orb".to_string())],
+        ..Default::default()
+    });
+    a.stash.populate(5, &a.profile);
+    assert_eq!(a.stash.slots, template("Soul Cores"));
+    let layout = a.profile.stash_layout("Soul Cores");
+    assert!(layout.edits.is_empty());
+    layout.edits.push((111, 151, "Chaos Orb".to_string()));
+    a.stash.populate(5, &a.profile);
+    assert_eq!(a.stash.slots[0].name, "Chaos Orb");
 }
 #[test]
 fn new_scan_discards_late_results_and_edits_never_change_other_rows() {
@@ -174,9 +195,21 @@ fn back_unwinds_each_page_without_losing_edits_or_prices() {
     a.previous();
     assert!(a.stash.tab.is_none());
     a.stash_command(Cmd::Choose(TABS.len() - 1));
-    assert!(a.stash.setup);
+    assert!(!a.stash.setup);
+    assert_eq!(a.stash.title(), "Ritual");
     a.previous();
     assert!(a.stash.tab.is_none());
+}
+#[test]
+fn ready_rates_survive_a_delayed_ui_tick() {
+    let mut a = app(0);
+    a.stash.stamp = hour();
+    a.stash.since = Some(Instant::now() - Duration::from_secs(30));
+    let (tx, rx) = mpsc::channel();
+    a.stash.pricing = Some(rx);
+    tx.send(Ok(sample(a.stash.slots.len()))).unwrap();
+    a.stash_tick();
+    assert!(a.stash.report.is_some());
 }
 #[test]
 fn failed_scan_preserves_last_report_until_success() {
@@ -191,6 +224,8 @@ fn failed_scan_preserves_last_report_until_success() {
     a.stash_tick();
     assert!(a.stash.stale && a.stash.report.is_some());
     assert_eq!(a.stash.slots[0].count, Some(17));
+    a.stash_correct(1, "3");
+    assert!(a.stash.stale);
     let (tx, rx) = mpsc::channel();
     a.stash.scan = Some(rx);
     assert!(tx

@@ -83,15 +83,8 @@ pub(super) fn fragment(line: &str) -> bool {
         .strip_prefix("for")
         .filter(|tail| tail.starts_with(char::is_whitespace))
         .or_else(|| line.strip_prefix(['x', '×']))
-        .is_some_and(|tail| {
-            let mut words = tail.split_whitespace();
-            words.next().is_some_and(digits)
-                && matches!(
-                    words.next(),
-                    None | Some("item" | "items" | "unit" | "units")
-                )
-                && words.next().is_none()
-        });
+        // The noun can be the actual item name, e.g. "for 20 Orbs of Augmentation".
+        .is_some_and(|tail| tail.split_whitespace().next().is_some_and(digits));
     let mut words = line.split_whitespace();
     let count_first = words.next().is_some_and(digits)
         && matches!(
@@ -318,6 +311,8 @@ mod tests {
 
     #[test]
     fn split_lot_never_becomes_a_single_item_ask() {
+        // The tooltip's Note reader also checks each continuation directly.
+        assert!(fragment("for 20 orbs of augmentation"));
         for text in [
             "10 chaos\n1 divine\n/ 20",
             "1 ex\n1 Divine Orb\r\n/20",
@@ -327,6 +322,10 @@ mod tests {
             "1 ex\n1 divine\n\u{200b}/20",
             "1 ex\n1 divine\nOrb",
             "1 ex\n1 divine\nfor 20 items",
+            "1 divine\nfor 20 Orbs of Augmentation",
+            "1 divine\nx20 Orbs of Augmentation",
+            "1 divine\n× 20 Orbs of Augmentation",
+            "Note: ~price 1 divine\nfor 20 Orbs of Augmentation",
             "1 ex\n1 divine\nfor 20",
             "1 ex\n1 divine\n×20",
             "1 ex\n1 divine\nx 20",

@@ -2,6 +2,31 @@
 
 Changes since the published [2.0.6 release](https://github.com/GotSnipes/Wayglass-WIP/releases/tag/v2.0.6). See the [player guide](GUIDE.md) for current controls.
 
+## 2.0.18 — Specialty stash pages and scan reliability
+
+Both **Standard** and **Live Listings** include the following changes.
+
+### Added
+
+- **Essences** and **Ritual** bring Stash Value to 12 pages with 482 mapped positions. The wide Ritual key slot is excluded.
+- **Paste image** reads a screenshot from the clipboard on request. If screen capture fails, press **Win+Shift+S**, select the full stash grid and click **Paste image**. Processing stays on your PC.
+
+---
+
+### Changed
+
+- **Rescan** checks the stash side of the game. A window over the inventory on the right no longer blocks an otherwise visible stash. Covered areas are excluded from capture.
+- Updated **Soul Cores**, **Runes**, **Kalguuran Runes**, **Idols**, **Ancient Augments**, **Expedition** and **Breach** positions. Breach uses the 13 + 13 Catalyst layout. Review any older slot assignments.
+- Improved recognition of tightly cropped pages, pale icon highlights and clipped digits. Check **Qty** against the game before relying on a subtotal. Blank or unpriced slots contribute nothing.
+- Pricing skips empty slots and accepts rate replies that arrived while you were editing. After a failed scan, correcting one stack keeps the **Last subtotal** warning until a fresh scan succeeds.
+- Wrapped bulk prices and ambiguous conditional resistance bonuses now get stricter checks. Fixed shortcut hints, unnecessary map redraws and mouse input staying registered after an interrupted tree scan.
+
+---
+
+### Removed
+
+- Removed the two **Custom** pages. **Fix layout** still lets you correct individual slots on a supported page.
+
 ## 2.0.17 — Stash scanning and navigation
 
 Both **Standard** and **Live Listings** include the following changes.

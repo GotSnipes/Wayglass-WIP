@@ -2,9 +2,15 @@
 //! https://www.pathofexile.com/developer/docs/reference#currency-exchange
 //!
 //! exchange.tsv holds English name<TAB>base item ID facts, © Grinding Gear Games.
-//! The 546 unambiguous English exchange items in our items.tsv were matched against
+//! Of 559 entries, 546 were matched against
 //! the 2026-12-28 https://repoe-fork.github.io/poe2/base_items.json snapshot
 //! (SHA-256 52F789882FDF7A8EC81A2E937C42C15D7AD7D14AFC74DB9D4CF5E93D709491FC).
+//! The 11 later names (Vizoma, Idols, Gazes and Essences) match the English
+//! BaseType and Metadata entries on https://poe2db.tw/us/Soul_Core_of_Vizoma,
+//! /us/{Bat,Hawk,Panther,Stoat}_Idol and /us/{Amanamus,Kurgals,Tecrods,Ulamans}_Gaze.
+//! Essence references: /us/Bloodbound_Essence and /us/Essence_of_the_Sanguar.
+//! These eleven trade IDs were verified in GGG hourly digest 1798740000.
+//! Two more entries use /us/Call_of_the_Shadows and /us/Lesser_Charging_Rune.
 //! Currency IDs also present in the Path of Building Community's currency table
 //! were cross-checked against that table. Ambiguous quest items are excluded.
 //! https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dev/src/Data/CurrencyNames.lua
@@ -61,6 +67,19 @@ fn lookup(name: &str) -> Option<&'static str> {
 
 pub fn supports(name: &str) -> bool {
     lookup(name).is_some()
+}
+
+/// Only fixed stash slots identify the exchange variant of these ambiguous
+/// labels. Keep them out of general searches, clipboard and manual assignment.
+/// https://poe2db.tw/us/Expedition_Logbook and /us/An_Audience_with_the_King
+pub(super) fn stash_id(name: &str) -> Option<&'static str> {
+    match name {
+        "Expedition Logbook" => Some("Metadata/Items/Expedition/Expedition2Logbook"),
+        "An Audience with the King" => {
+            Some("Metadata/Items/MapFragments/CurrencyRitualBossFragment")
+        }
+        _ => lookup(name),
+    }
 }
 
 /// For typed searches only. Keep pasted item and feed lookups exact.
@@ -415,7 +434,10 @@ impl League {
         let basis = self.basis();
         let unit_ex = names
             .map(|name| {
-                let id = lookup(name)?;
+                if name.is_empty() {
+                    return None;
+                }
+                let id = stash_id(name)?;
                 if let Some(i) = BASES.iter().position(|&base| base == id) {
                     return basis[i]; // Exalted is always worth itself, even in a thin market.
                 }
@@ -609,6 +631,78 @@ mod tests {
     }
 
     #[test]
+    fn soul_core_of_vizoma_prices_from_the_highest_volume_market() {
+        let id = "Metadata/Items/SoulCores/SoulCoreVision";
+        let book = sample(vec![
+            row("Trade", CHAOS, 2, EX, 40),
+            row("Trade", id, 3, EX, 30),
+            row("Trade", id, 5, CHAOS, 6),
+            row("Trade", id, 0, DIV, 0),
+        ]);
+        let batch = book
+            .league("Trade")
+            .unwrap()
+            .batch(&book.period, ["Soul Core of Vizoma"].into_iter());
+        assert_eq!(batch.unit_ex, [Some(24.)]);
+    }
+
+    #[test]
+    fn copied_idols_and_gazes_match_their_exchange_identity() {
+        for (name, suffix) in [
+            ("Bat Idol", "IdolBat"),
+            ("Hawk Idol", "IdolHawk"),
+            ("Stoat Idol", "IdolStoat"),
+            ("Panther Idol", "IdolPanther"),
+            ("Amanamu's Gaze", "AmanamusGaze"),
+            ("Kurgal's Gaze", "KurgalsGaze"),
+            ("Tecrod's Gaze", "TecrodsGaze"),
+            ("Ulaman's Gaze", "UlamansGaze"),
+        ] {
+            let expected = format!("Metadata/Items/SoulCores/{suffix}");
+            assert_eq!(lookup(name), Some(expected.as_str()));
+            for rarity in ["Normal", "Currency"] {
+                let text = format!(
+                    "Item Class: Soul Cores\nRarity: {rarity}\n{name}\n--------\nStack Size: 1/10"
+                );
+                let item = crate::trade::parse(&text).unwrap();
+                assert_eq!(item.base, name);
+                assert_eq!(lookup(&item.base), Some(expected.as_str()));
+            }
+        }
+    }
+
+    #[test]
+    fn only_preset_slots_resolve_ambiguous_exchange_variants() {
+        let log = "Metadata/Items/Expedition/Expedition2Logbook";
+        let king = "Metadata/Items/MapFragments/CurrencyRitualBossFragment";
+        let book = sample(vec![
+            row("Trade", log, 2, EX, 6),
+            row("Trade", king, 1, EX, 7),
+        ]);
+        let slots = ["Expedition Logbook", "An Audience with the King"];
+        for (name, id) in slots.into_iter().zip([log, king]) {
+            assert_eq!(stash_id(name), Some(id));
+            assert!(!NAMES.lines().any(|line| line.ends_with(id)));
+            assert!(!supports(name));
+            assert_eq!(resolve_name(name), None);
+        }
+        assert_eq!(stash_id("Quest Expedition Logbook"), None);
+        let batch = book
+            .league("Trade")
+            .unwrap()
+            .batch(&book.period, slots.into_iter());
+        assert_eq!(batch.unit_ex, [Some(3.), Some(7.)]);
+        assert_eq!(
+            lookup("Call of the Shadows"),
+            Some("Metadata/Items/Pinnacle/RitualPinnacleEffigyPiece")
+        );
+        assert_eq!(
+            lookup("Lesser Charging Rune"),
+            Some("Metadata/Items/SoulCores/RuneWard2Lesser")
+        );
+    }
+
+    #[test]
     fn unique_english_ids_and_no_fuzzy_matching() {
         let mut names = HashSet::new();
         let mut ids = HashSet::new();
@@ -617,12 +711,20 @@ mod tests {
             assert!(ids.insert(id) && id.starts_with("Metadata/Items/"));
             assert!(names.insert(name.to_ascii_lowercase()));
         }
-        assert_eq!(ids.len(), 546);
+        assert_eq!(ids.len(), 559);
         assert_eq!(lookup("Divine Orb"), Some(DIV));
         assert_eq!(lookup("exalted orb"), Some(EX));
         assert_eq!(lookup("Chaos Orb"), Some(CHAOS));
         assert_eq!(lookup(" Greater Body Rune "), Some(RUNE));
         assert!(supports("Omen of Whittling"));
+        assert_eq!(
+            lookup("Bloodbound Essence"),
+            Some("Metadata/Items/Currency/CurrencyConquerorsBloodboundEssence")
+        );
+        assert_eq!(
+            lookup("Essence of the Sanguar"),
+            Some("Metadata/Items/Currency/CurrencyConquerorsSanguarEssence")
+        );
         assert_ne!(lookup("Perfect Exalted Orb"), Some(EX));
         assert!(!supports("Orb of Extraction"));
         assert!(!supports("Exalted Orb (Stack Size 4)"));

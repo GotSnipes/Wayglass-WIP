@@ -1,4 +1,4 @@
-# Wayglass 2.0.17 player guide
+# Wayglass 2.0.18 player guide
 
 ## What stays on your PC
 
@@ -6,7 +6,7 @@ Wayglass saves settings, your optional character link and the imported build sum
 
 There is no activity log or error log. Errors appear in the panel. Item checks can replace the Windows clipboard. Copying a Waystone filter also replaces clipboard text. Wayglass does not keep a copy of the previous clipboard.
 
-**Stash Value** reads a single visible game frame on your PC. Windows OCR reads the stack labels locally. Wayglass saves saved scan areas and assigned item names and positions in your profile. Screenshots and counts stay in memory. The hourly exchange request sends no stash image, item names, quantities or character data. **Assign items** uses the same clipboard copy as an item check.
+**Stash Value** reads the visible game window or a clipboard picture you choose with **Paste image**. Windows OCR reads the numbers locally. Wayglass saves scan areas and manual slot assignments in your profile. It never saves or uploads stash images or quantities. Windows clipboard history and Snipping Tool may keep copies according to your settings. **Assign items** replaces clipboard text just like an item check.
 
 Both editions can request hourly rates. Only Live Listings can request in-panel trade results. The trade site receives search filters and league when you request listings. See [trade and privacy details](TRADE.md).
 
@@ -16,7 +16,7 @@ Extract the Windows ZIP and run **Wayglass.exe**. Right-click the icon in the Wi
 
 ## What changed
 
-Press **Ctrl+Alt+V** to [value a visible specialty stash page](#value-a-specialty-stash-page). Prices now switch between Exalted, Chaos and Divine as amounts grow. For a single stack, use **Ctrl+F → Value**. Use **←** in the header to return one view. Each shortcut starts a fresh history. [Read the changelog](CHANGELOG.md).
+[Stash Value](#value-a-specialty-stash-page) adds **Ritual**, **Essences** and **Paste image**. The two Custom pages have been retired. Check your slot assignments after upgrading, especially on the updated Augments, Expedition and Breach pages. For one stack, use **Ctrl+F → Value**. The **←** button goes back one view. Each shortcut starts a fresh history. [Read the changelog](CHANGELOG.md).
 
 ## Choose an edition
 
@@ -62,7 +62,7 @@ Use **Ctrl+Alt+F** or click the pin to keep a check open wherever the pointer go
 | **Ctrl+Alt+G** | With inventory open, review gear and defences. |
 | **Ctrl+Alt+T** | With the passive tree open, review passives or plan a route. |
 | **Ctrl+Alt+E** | Scan the revealed Well of Souls choices once. |
-| **Ctrl+Alt+V** | Open Stash Value. With a page selected, rescan it. During alignment, mark a corner. |
+| **Ctrl+Alt+V** | Open Stash Value. With a page selected, rescan it. |
 | **Ctrl+Alt+Space** | Open **Settings and league**. |
 
 With the game in focus and a Waystone card or its details visible, tap **F6** or **F7** without modifiers. Release the key before pressing it again. These shortcuts are active only in that Waystone view.
@@ -72,10 +72,12 @@ For **Ctrl+Alt+F**, keep the pointer still over the item and release **Alt** wit
 ## Value a specialty stash page
 
 1. Check your league in **Ctrl+Alt+Space**. Open a specialty stash in PoE2 and select the exact page you want to value. Leave upgrade mode, clear any search that dims items and move the pointer off the stacks so no tooltip covers them.
-2. Press **Ctrl+Alt+V**. Drag Wayglass clear of the stash if necessary. Choose the matching page in Wayglass to start a scan. Wayglass can stay in front. Keep the grid visible and uncovered. If you opened Wayglass from the tray and it has no game window yet, press **Ctrl+Alt+V** once in PoE2.
+2. Press **Ctrl+Alt+V** in PoE2. Move Wayglass clear of the stash and choose the matching page. The scan starts automatically. You can click **Rescan** from Wayglass while the grid stays visible.
 3. Review the **Qty** column against the game. Click a count, type the whole quantity and press **Enter**. Enter **0** to exclude a slot. **Check qty** marks a possible stack whose count could not be read. Type its count to include it. Use **All slots** to inspect every mapped position, including blanks the reader may have missed. Use the arrows to page through the list and **Stacks** to return to the value ranking.
 4. Read **Page subtotal** in Exalted, Chaos and Divine. These are three ways to express the same amount. Only stacks with a count and a usable hourly price contribute. A dash means a value is unavailable. Check how many stacks were priced before relying on the subtotal.
 5. Choose **Rates** to reprice the current counts when the UTC hour changes or if pricing times out. **Rescan** or **Ctrl+Alt+V** reads the screen again. A successful scan replaces manual counts. If it fails, **Last subtotal** refers to the previous counts. To switch pages, choose **‹ Pages** and match the new page in the game.
+
+**If the screen scan fails**, keep the matching page selected. Press **Win+Shift+S** and drag around the whole square stash area, including the category buttons and all empty slots. Leave a little margin on each side. Keep the image at its original size. The picture must be at least 450 × 450 pixels. If the square grid is less than about 515 pixels wide, enlarge it in the game or enter counts by hand. Once the copy finishes, click **Paste image**. This reads the copied picture once and ignores your saved scan area. Use **Rates** to retry pricing without replacing these counts. **Rescan** returns to the live screen.
 
 ![Stash page picker](docs/StashPages.png)
 
@@ -83,16 +85,17 @@ For **Ctrl+Alt+F**, keep the pointer still over the item and release **Alt** wit
 
 ### Which layouts work?
 
-The presets cover fixed slots from the PoE2 0.5 layouts. Wayglass identifies items by position. Choosing the wrong page or a revised layout can attach the wrong name to a perfectly readable count. Check the labels before trading.
+Wayglass maps 482 positions across 12 pages. It identifies an item by its slot. A different layout can attach the wrong name to a readable count. Check labels and quantities in **All slots**.
 
 | In the game | Choose in Wayglass |
 | --- | --- |
-| League stash | **Abyss**, **Breach · 12 + 12**, **Expedition** or **Delirium** |
+| League stash | **Abyss**, **Breach · 13 + 13**, **Expedition**, **Delirium** or **Ritual** |
 | Augments | **Basic Runes**, **Kalguuran Runes**, **Soul Cores**, **Idols** or **Ancient Augments** |
-| Currency | **Currency** |
-| Another page with fixed slots | **Custom 1** or **Custom 2** |
+| Currency and crafting | **Currency** or **Essences** |
 
-**Breach · 12 + 12** expects 12 regular and 12 refined catalysts. Use a custom page for a changed fixed layout such as a page with extra Necrotic catalysts. Skip Wombgifts, where the numbers can be levels. Presets skip some positions, including unmapped items and slots without a supported exchange price. **All slots** only lists mapped positions. Ordinary stash grids, gear and flexible slots that can hold different items are unsuitable for this scan.
+- **Breach** requires 13 regular and 13 refined catalysts, including the Necrotic pair. Skip the older 12 + 12 layout and Wombgifts, where numbers can be levels.
+- **Ritual** skips the wide central Head of the King slot.
+- **All slots** lists mapped positions only. Ordinary stash grids, gear and flexible slots have no fixed item identity and are unsupported.
 
 ### Fix a stash layout
 
@@ -100,7 +103,7 @@ For a preset page, try **Rescan** first. If just one count is wrong, click the n
 
 - **Set scan area** shows a still picture inside Wayglass. Drag around the square containing all the item slots, including empty ones. Leave out the tab names and search bar. Check the outline, then choose **Save and rescan**. If the game size or UI scale changes, select the area again.
 - **Assign items** corrects a missing or misnamed item. Hover the middle of its stack in PoE2 and press **Ctrl+F** once. Repeat only for slots that need correcting. This replaces the clipboard text and requires an English item in the exchange catalogue. Choose **Done** to see your totals.
-- **Custom 1** and **Custom 2** start with no assigned items. Choose **Set scan area**, draw the box and select **Save and assign items**. Assign each occupied fixed slot you want counted. Use a separate custom page for each layout.
+- **After upgrading**, recheck manual item assignments. Wayglass ignores older assignments on the revised Basic Runes, Kalguuran Runes, Soul Cores, Idols, Expedition and Breach layouts. Saved scan areas are separate.
 - **Back** or **Esc** inside these settings goes up one step. Confirm **Reset this page** twice to forget only that page’s saved area and item positions.
 
 ![Optional scan area and fixed slot controls](docs/StashLayout.png)

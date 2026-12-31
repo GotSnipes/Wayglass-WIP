@@ -33,19 +33,26 @@ pub(super) fn read(
         return Err("Invalid stash image or slot count.".into());
     }
     let mut counts = vec![None; slots.len()];
-    let mut pending = Vec::with_capacity(PER_SHEET);
+    let mut pending = Vec::with_capacity(slots.len());
     for (i, &slot) in slots.iter().enumerate() {
         if let Some(label) = label(bgrx, w, h, slot) {
             pending.push((i, label));
         }
-        if pending.len() == PER_SHEET || (i + 1 == slots.len() && !pending.is_empty()) {
-            let sheet = sheet(&pending);
-            let lines = ocr::read(&sheet, WIDTH, pending.len() * 2 * HEIGHT)?;
-            assign(&pending, &lines, &mut counts);
-            pending.clear();
-        }
+    }
+    // Windows often classifies a narrow digit as a letter when the final
+    // sheet holds just one label. Distribute the same guarded pairs evenly.
+    for range in batches(pending.len()) {
+        let batch = &pending[range];
+        let sheet = sheet(batch);
+        let lines = ocr::read(&sheet, WIDTH, sheet.len() / (WIDTH * 4))?;
+        assign(batch, &lines, &mut counts);
     }
     Ok(counts)
+}
+
+fn batches(n: usize) -> impl Iterator<Item = std::ops::Range<usize>> {
+    let sheets = n.div_ceil(PER_SHEET);
+    (0..sheets).map(move |i| (i * n).div_ceil(sheets)..((i + 1) * n).div_ceil(sheets))
 }
 
 fn label(src: &[u8], w: usize, h: usize, (cx, cy, side): Slot) -> Option<Label> {
@@ -62,15 +69,37 @@ fn label(src: &[u8], w: usize, h: usize, (cx, cy, side): Slot) -> Option<Label> 
     // The art below the label can be very bright. Use the weakest colour
     // channel and penalise saturation, retaining anti-aliased white strokes.
     let mut ink = Vec::with_capacity(s * (s / 2));
+    let mut greys = [0usize; 256];
+    let mut neutral = Vec::with_capacity(s * (s / 2));
     for row in y..y + s / 2 {
         let start = (row * w + x) * 4;
-        for px in src[start..start + 4 * s].chunks_exact(4) {
+        for (column, px) in src[start..start + 4 * s].chunks_exact(4).enumerate() {
             let lo = px[0].min(px[1]).min(px[2]);
             let hi = px[0].max(px[1]).max(px[2]);
+            if lo == hi && lo > 120 && lo < 255 && column < s * 3 / 10 {
+                greys[lo as usize] += 1;
+            }
             ink.push(lo.saturating_sub((hi - lo) / 3));
+            neutral.push(lo.saturating_sub((hi - lo).saturating_mul(2)));
         }
     }
-    locate(&ink, s)
+    // Native labels repeat the same antialiased greys along the leading
+    // digit. In that case isolate the white text before looking for spans.
+    // Even faintly tinted highlights can otherwise extend "18" to "182".
+    // Avoid this pass on compressed images where tint varies within a digit.
+    if greys.iter().any(|&n| n >= 6) && greys.iter().filter(|&&n| n >= 2).count() >= 3 {
+        // The two masks differ by <=5 for strokes with RGB spread <=3.
+        let stroke: Vec<_> = ink
+            .iter()
+            .zip(&neutral)
+            .map(|(&a, &b)| if a - b <= 5 { a } else { 0 })
+            .collect();
+        if let Some(label) = locate(&stroke, s) {
+            return Some(label);
+        }
+    }
+    // Keep the broader fallback for scaled or compressed labels.
+    locate(&ink, s).or_else(|| locate(&neutral, s))
 }
 
 // Find bright components near the top boundary. Crop the whole number,
@@ -134,9 +163,22 @@ fn locate(ink: &[u8], s: usize) -> Option<Label> {
     if l * 100 > s * 24 || width * 5 < height || width * 2 > height * 7 {
         return None;
     }
-    // Refuse to price a partial label if another stroke lies just beyond it.
-    for x in (0..l).chain(r..(r + s / 7).min(s)) {
+    // Cover the same inclusive gap used to group adjacent digits above.
+    // A low-contrast digit can miss the peak threshold by a single level.
+    for x in (0..l).chain(r..(r + s / 6 + 1).min(s)) {
         if (t..b).filter(|&y| ink[y * s + x] >= stray).count() > height / 4 {
+            return None;
+        }
+    }
+    // A faint neighbour can lack a single bright column yet span nearly
+    // every scanline of the digit. Reject the truncated count as ambiguous.
+    for band in [0..l, r..(r + s / 6 + 1).min(s)] {
+        if (t..b)
+            .filter(|&y| band.clone().any(|x| ink[y * s + x] >= edge))
+            .count()
+            * 10
+            >= height * 9
+        {
             return None;
         }
     }
@@ -154,7 +196,9 @@ fn locate(ink: &[u8], s: usize) -> Option<Label> {
 fn sheet(pending: &[(usize, Label)]) -> Vec<u8> {
     // Keep a single vertical column. Windows can otherwise merge unrelated
     // numbers into a single OCR line with no per-number bounds.
-    let mut data = vec![255; pending.len() * 2 * WIDTH * HEIGHT * 4];
+    // Keep a portrait canvas even on a page with just one stack. Windows
+    // OCR can mistake an isolated narrow digit for a letter in landscape.
+    let mut data = vec![255; pending.len().max(2) * 2 * WIDTH * HEIGHT * 4];
     for ((_, label), pair) in pending
         .iter()
         .zip(data.chunks_exact_mut(2 * WIDTH * HEIGHT * 4))
@@ -246,7 +290,8 @@ fn assign(pending: &[(usize, Label)], lines: &[Line], counts: &mut [Option<u32>]
             // Missing or extra digits should not fit the measured ink span.
             let n = digits.len();
             let units = label.width * 100 / label.height;
-            if units < 20 + (n - 1) * 40 || units > n * 96 {
+            // A third glyph lost by OCR can otherwise fit a generous two-digit box.
+            if units < 20 + (n - 1) * 40 || units > n * 84 {
                 return None;
             }
             // Small anti-aliased 5s sometimes read as 3s twice. The same
@@ -276,6 +321,88 @@ fn assign(pending: &[(usize, Label)], lines: &[Line], counts: &mut [Option<u32>]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_neighbouring_digits_must_not_shorten_a_stack() {
+        // A digit just below the peak threshold can be dropped between
+        // strong digits, leaving only the first one in the crop.
+        let s = 76;
+        for (first, second) in [(245, 239), (239, 245), (245, 215)] {
+            let mut ink = vec![0u8; s * s / 2];
+            for y in 9..23 {
+                for x in 5..9 {
+                    ink[y * s + x] = first;
+                    ink[y * s + x + 14] = second;
+                }
+            }
+            assert!(locate(&ink, s).is_none());
+        }
+    }
+    #[test]
+    fn sheet_boundaries_keep_every_label_without_a_singleton_tail() {
+        for n in 0..=MAX_SLOTS {
+            let groups: Vec<_> = batches(n).collect();
+            assert_eq!(groups.len(), n.div_ceil(PER_SHEET));
+            assert!(groups
+                .iter()
+                .all(|r| r.len() <= PER_SHEET && (n == 1 || r.len() > 1)));
+            assert!(groups.into_iter().flatten().eq(0..n));
+        }
+        assert_eq!(batches(17).collect::<Vec<_>>(), [0..9, 9..17]);
+    }
+
+    #[test]
+    fn coloured_glints_do_not_hide_a_stack_but_white_ambiguity_still_rejects() {
+        let side = 57;
+        let make = |glyph: bool, tint: [u8; 3]| {
+            let mut data = vec![0; side * side * 4];
+            for y in 0..side {
+                for x in 0..side {
+                    let i = 4 * (y * side + x);
+                    if glyph && (9..12).contains(&x) && (6..15).contains(&y) {
+                        data[i..i + 3].fill(235);
+                    }
+                    if (19..26).contains(&x) && (11..19).contains(&y) {
+                        data[i..i + 3].copy_from_slice(&tint);
+                    }
+                }
+            }
+            label(&data, side, side, (28, 28, 57))
+        };
+        let glint = [222, 238, 255];
+        assert!(make(false, glint).is_none());
+        let v = make(true, glint).unwrap();
+        assert_eq!((v.width, v.height), (3, 9));
+        assert!(make(true, [230; 3]).is_none());
+    }
+
+    #[test]
+    fn native_text_stays_separate_from_pale_item_highlights() {
+        let s = 57;
+        let mut frame = vec![0; 4 * s * s];
+        for y in 7..17 {
+            for x in 8..26 {
+                let px = 4 * (y * s + x);
+                let colour = match x {
+                    8 | 14 => [165; 3],
+                    9..=10 | 15..=18 => [253; 3],
+                    11 | 19 => [223; 3],
+                    22..=25 => [220, 228, 234],
+                    _ => continue,
+                };
+                frame[px..px + 3].copy_from_slice(&colour);
+            }
+        }
+        let sample = label(&frame, s, s, (28, 28, 57)).unwrap();
+        assert_eq!((sample.width, sample.height), (12, 10));
+        // Without a repeated neutral palette a tinted digit may be genuine.
+        for px in frame.chunks_exact_mut(4) {
+            if px[0] == px[1] && px[0] > 0 {
+                px[1] -= 1;
+            }
+        }
+        assert_eq!(label(&frame, s, s, (28, 28, 57)).unwrap().width, 18);
+    }
 
     #[test]
     fn invalid_frame_and_offscreen_slots_never_read_ocr() {
@@ -375,7 +502,8 @@ mod tests {
         let sample = label(&frame, 64, 64, (32, 32, 64)).unwrap();
         assert_eq!((sample.width, sample.height), (5, 16));
         let data = sheet(&[(0, sample)]);
-        assert_eq!(data.len(), WIDTH * HEIGHT * 8);
+        assert_eq!(data.len(), WIDTH * HEIGHT * 16);
+        assert!(data[WIDTH * HEIGHT * 8..].iter().all(|&px| px == 255));
         assert_eq!(data[4 * (WIDTH * 25 + WIDTH / 2)], 0);
     }
 

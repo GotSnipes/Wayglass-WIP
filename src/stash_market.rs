@@ -17,7 +17,7 @@ pub(super) struct Report {
 pub(super) fn price(league: &str, items: &[(String, u32)]) -> Result<Report, String> {
     if !items
         .iter()
-        .any(|(name, n)| *n > 0 && exchange::supports(name))
+        .any(|(name, n)| *n > 0 && exchange::stash_id(name).is_some())
     {
         return Err("No exchange items with readable counts.".into());
     }

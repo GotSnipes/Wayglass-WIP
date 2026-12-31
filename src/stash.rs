@@ -7,6 +7,8 @@ use std::sync::{
 };
 #[path = "stash_area.rs"]
 mod area;
+#[path = "stash_clip.rs"]
+mod clip;
 #[path = "stash_panel.rs"]
 mod panel;
 const TABS: &[&str] = &[
@@ -20,8 +22,8 @@ const TABS: &[&str] = &[
     "Ancient",
     "Currency",
     "Delirium",
-    "Custom 1",
-    "Custom 2",
+    "Essences",
+    "Ritual",
 ];
 const POSITIONS: &str = include_str!("../data/trade/stash.tsv");
 const ROWS: usize = 6;
@@ -38,6 +40,7 @@ pub(super) enum Cmd {
     Choose(usize),
     Tabs,
     Scan,
+    Paste,
     Setup,
     Back,
     PickArea,
@@ -53,6 +56,7 @@ type Grid = (i32, i32, i32);
 #[serde(default)]
 pub(super) struct Layout {
     tab: String,
+    revision: u8,
     // Exact client dimensions. Never guess that custom positions scale after a UI change.
     area: Option<(i32, i32, Grid)>,
     edits: Vec<(i32, i32, String)>,
@@ -85,6 +89,12 @@ fn template(tab: &str) -> Vec<Slot> {
         })
         .collect()
 }
+fn shifted(tab: &str) -> bool {
+    matches!(
+        tab,
+        "Soul Cores" | "Idols" | "Expedition" | "Kalguuran" | "Runes" | "Catalysts"
+    )
+}
 fn apply(slots: &mut Vec<Slot>, x: i32, y: i32, name: &str) -> Option<usize> {
     if !(28..=822).contains(&x) || !(28..=822).contains(&y) || !exchange::supports(name) {
         return None;
@@ -116,7 +126,7 @@ fn apply(slots: &mut Vec<Slot>, x: i32, y: i32, name: &str) -> Option<usize> {
 }
 fn valid_grid((x, y, d): Grid, w: i32, h: i32) -> bool {
     (450..=4320).contains(&h)
-        && (640..=10240).contains(&w)
+        && (450..=10240).contains(&w)
         && (h * 3 / 10..=h).contains(&d)
         && (0..=w - d).contains(&x)
         && (0..=h - d).contains(&y)
@@ -146,15 +156,15 @@ struct Scanned {
     counts: Vec<Option<u32>>,
     suspect: Vec<bool>,
 }
-fn read(frame: Frame, slots: &[Slot], area: Option<Grid>) -> Response<Scanned> {
+fn read(frame: Frame, slots: &[Slot], area: Option<Grid>, compact: bool) -> Response<Scanned> {
     let grid = area
         .or_else(|| {
-            stash_locate::find(
-                &frame.bytes,
-                frame.w,
-                frame.h,
-                &slots.iter().map(|s| (s.x, s.y)).collect::<Vec<_>>(),
-            )
+            let centers: Vec<_> = slots.iter().map(|s| (s.x, s.y)).collect();
+            if compact {
+                stash_locate::find_with_radius(&frame.bytes, frame.w, frame.h, &centers, 34)
+            } else {
+                stash_locate::find(&frame.bytes, frame.w, frame.h, &centers)
+            }
         })
         .filter(|&g| valid_grid(g, frame.w as i32, frame.h as i32))
         .ok_or("Page not found. Check the tab or choose Fix layout.")?;
@@ -187,6 +197,7 @@ pub(super) struct Panel {
     all: bool,
     confirm: bool,
     capture: Option<Instant>,
+    attempts: u8,
     scan: Option<Receiver<Response<Scanned>>>,
     pricing: Option<Receiver<Response<stash_market::Report>>>,
     since: Option<Instant>,
@@ -268,12 +279,14 @@ impl Panel {
             "Select the item grid in this preview, excluding the tab bar"
         } else if self.learn {
             "Ctrl+F saves one fixed slot   ·   Done returns to your totals"
-        } else if self.setup && self.slots.is_empty() {
-            "Custom pages need a scan area and at least one assigned item"
         } else if self.setup {
             "Optional settings for this page only"
+        } else if self.stale
+            || !self.info.is_empty() && self.slots.iter().all(|s| s.count.is_none())
+        {
+            "Win+Shift+S to copy the stash   ·   Then select Paste image"
         } else if self.manual {
-            "Custom scan area   ·   Check the item names and counts"
+            "Saved scan area   ·   Check the item names and counts"
         } else {
             "Click a count to correct it   ·   Enter 0 to exclude a slot"
         }
@@ -289,6 +302,10 @@ impl Panel {
         if let Some(layout) = profile.stash_layouts.iter().find(|l| l.tab == tab) {
             self.manual = layout.area.is_some();
             self.grid = layout.area.filter(|&(w, h, g)| valid_grid(g, w, h));
+            // Earlier pages used different slot coordinates.
+            if shifted(tab) && layout.revision == 0 {
+                return;
+            }
             for (x, y, n) in layout.edits.iter().take(128) {
                 apply(&mut self.slots, *x, *y, n);
             }
@@ -300,7 +317,10 @@ impl Panel {
         let items: Vec<_> = self
             .slots
             .iter()
-            .map(|s| (s.name.clone(), s.count.unwrap_or_default()))
+            .map(|s| match s.count {
+                Some(n) if n > 0 => (s.name.clone(), n),
+                _ => (String::new(), 0),
+            })
             .collect();
         if !items.iter().any(|(_, q)| *q > 0) {
             self.info = if !self.slots.iter().any(|s| s.suspect) {
@@ -335,10 +355,16 @@ impl Panel {
 impl Profile {
     fn stash_layout(&mut self, tab: &str) -> &mut Layout {
         if let Some(i) = self.stash_layouts.iter().position(|l| l.tab == tab) {
-            return &mut self.stash_layouts[i];
+            let l = &mut self.stash_layouts[i];
+            if shifted(tab) && l.revision == 0 {
+                l.edits.clear();
+                l.revision = 1;
+            }
+            return l;
         }
         self.stash_layouts.push(Layout {
             tab: tab.into(),
+            revision: 1,
             ..Default::default()
         });
         self.stash_layouts.last_mut().unwrap()
@@ -437,7 +463,6 @@ impl App {
         slot.count = (n > 0).then_some(n);
         slot.edited = true;
         slot.suspect = false;
-        self.stash.stale = false;
         self.stash.report = None;
         self.stash.pricing = None;
         let layout = self.profile.stash_layout(self.stash.title());
@@ -445,7 +470,7 @@ impl App {
         layout.edits.push((u, v, name.clone()));
         self.persist();
         if !self.note.is_empty() && self.note.contains("profile") {
-            return Err("Slot learned for this session. Profile not saved.");
+            return Err("Slot assigned for this session. Profile not saved.");
         }
         Ok(format!("Saved slot   ·   {name}"))
     }
@@ -458,7 +483,6 @@ impl App {
             self.note = "Enter a whole count from 0 to 1,000,000.".into();
             return false;
         };
-        self.stash.stale = false;
         slot.count = (n != 0).then_some(n);
         slot.edited = true;
         slot.suspect = false;
@@ -477,11 +501,7 @@ impl App {
             Cmd::Choose(i) if i < TABS.len() => {
                 self.stash.populate(i, &self.profile);
                 self.scroll = 0;
-                if !self.stash.slots.is_empty() {
-                    self.stash_command(Cmd::Scan)
-                } else {
-                    self.stash.setup = true;
-                }
+                self.stash_command(Cmd::Scan)
             }
             Cmd::Choose(_) => {}
             Cmd::Tabs => {
@@ -523,12 +543,7 @@ impl App {
                 self.stash.manual = true;
                 self.profile.stash_layout(self.stash.title()).area = self.stash.grid;
                 self.persist();
-                if self.stash.slots.is_empty() {
-                    self.stash.learn = true;
-                    self.restore_game_focus();
-                } else {
-                    self.stash_command(Cmd::Scan);
-                }
+                self.stash_command(Cmd::Scan);
             }
             Cmd::Assign => {
                 if self.stash.grid.is_none() {
@@ -537,10 +552,6 @@ impl App {
                     self.stash.learn = true;
                     self.restore_game_focus();
                 }
-            }
-            Cmd::Done if self.stash.slots.is_empty() => {
-                self.stash.learn = false;
-                self.note = "Assign a stack before scanning this custom page.".into();
             }
             Cmd::Done => {
                 self.stash.cancel();
@@ -572,6 +583,23 @@ impl App {
                     self.stash.request(self.test);
                 }
             }
+            Cmd::Paste => {
+                if self.test || self.stash.scan.is_some() || self.stash.capture.is_some() {
+                    return;
+                }
+                let result = clip::image(self.hwnd).and_then(|frame| {
+                    if BUSY.swap(true, Ordering::AcqRel) {
+                        return Err("Wait for the previous scan to finish.".into());
+                    }
+                    self.stash.cancel();
+                    self.stash.info.clear();
+                    self.stash.pricing = None;
+                    self.start_reader(frame, None, None, Permit)
+                });
+                if let Err(why) = result {
+                    self.stash.fail(why)
+                }
+            }
             Cmd::Scan => {
                 if self.stash.scan.is_some() || self.stash.capture.is_some() {
                     return;
@@ -589,11 +617,17 @@ impl App {
                         .fail("Press Ctrl+Alt+V in PoE2 to connect this page.".into());
                     return;
                 }
+                self.stash.attempts = 0;
                 self.stash.capture = Some(Instant::now());
             }
         }
     }
     fn capture_stash(&mut self, preview: bool) -> Response<()> {
+        if !self.test {
+            if let Some(active) = host::stash_target(self.hwnd) {
+                self.origin = active;
+            }
+        }
         let game = self.origin;
         if self.test || !self.attached || game.is_null() {
             return Err("Press Ctrl+Alt+V in PoE2 to connect this page.".into());
@@ -612,13 +646,10 @@ impl App {
         unsafe {
             GetWindowRect(self.hwnd, &mut overlay);
         }
-        let (frame, w, h, overlap) =
-            treeview::with_stash_client(game, self.hwnd, |pixels, left, top, w, h| {
+        let (frame, w, h, overlap, blocked) =
+            treeview::with_stash_client(game, self.hwnd, |pixels, left, top, w, h, blocked| {
                 // Keep only the left stash region and never read numbers through this overlay.
-                let width = w.min(
-                    (h * 3 / 2 + (w - h * 16 / 9).max(0) / 2)
-                        .max(saved.map_or(0, |(_, _, (x, _, d))| x.saturating_add(d))),
-                );
+                let width = treeview::stash_width(w, h);
                 let width = if preview
                     && overlay.left > left
                     && overlay.left < left + width
@@ -647,11 +678,12 @@ impl App {
                         overlay.right - left,
                         overlay.bottom - top,
                     ),
+                    blocked.to_vec(),
                 ))
-            })
-            .ok_or("Keep PoE2 visible behind Wayglass. Close any covering windows.")?;
-        let area =
-            saved.and_then(|(sw, sh, g)| ((sw, sh) == (w, h) && valid_grid(g, w, h)).then_some(g));
+            })?;
+        let area = saved.and_then(|(sw, sh, g)| {
+            ((sw, sh) == (w, h) && valid_grid(g, frame.w as i32, h)).then_some(g)
+        });
         if preview {
             if frame.w < 640 || frame.w * 10 < frame.h * 4 {
                 return Err("Move Wayglass to the right of the stash first.".into());
@@ -663,19 +695,35 @@ impl App {
             self.stash.picker = Some(area::Picker::new(frame, current));
             return Ok(());
         }
-        if saved.is_some() && area.is_none() && self.stash.tab.is_some_and(|i| i >= 10) {
-            return Err("Window resized. Use Fix layout to select the grid.".into());
-        }
         self.stash.manual = area.is_some();
+        self.start_reader(frame, area, Some(((w, h), overlap, blocked)), permit)
+    }
+    fn start_reader(
+        &mut self,
+        frame: Frame,
+        area: Option<Grid>,
+        screen: Option<((i32, i32), (i32, i32, i32, i32), Vec<[i32; 4]>)>,
+        permit: Permit,
+    ) -> Response<()> {
+        let size = screen.as_ref().map(|s| s.0);
+        let compact = self.stash.title() == "Essences";
         let slots = self.stash.slots.clone();
         let (tx, rx) = mpsc::channel();
         std::thread::Builder::new()
             .name("Stash reader".into())
             .spawn(move || {
-                let result = read(frame, &slots, area).and_then(|r| {
+                let result = read(frame, &slots, area, compact).and_then(|r| {
+                    let Some((_, overlap, blocked)) = screen else {
+                        return Ok(r);
+                    };
                     let (x, y, d) = r.grid;
                     if overlap.0 < x + d && overlap.1 < y + d && overlap.2 > x && overlap.3 > y {
                         return Err("Move Wayglass clear of the stash and scan again.".into());
+                    }
+                    if blocked.iter().any(|&[l, t, bottom_x, bottom_y]| {
+                        l < x + d && t < y + d && bottom_x > x && bottom_y > y
+                    }) {
+                        return Err("Part of the grid is covered. Try Paste image.".into());
                     }
                     Ok(r)
                 });
@@ -685,7 +733,7 @@ impl App {
             .map_err(|_| "Could not start the local reader.")?;
         self.stash.scan = Some(rx);
         self.stash.since = Some(Instant::now());
-        self.stash.pending_size = Some((w, h));
+        self.stash.pending_size = size;
         Ok(())
     }
     pub(super) fn stash_tick(&mut self) {
@@ -720,26 +768,25 @@ impl App {
             }
             self.stash.capture = None;
             if let Err(e) = self.capture_stash(false) {
+                if self.stash.attempts < 2 {
+                    self.stash.attempts += 1;
+                    self.stash.capture = Some(Instant::now());
+                    return;
+                }
                 self.stash.fail(e);
             }
             self.draw();
             return;
         }
-        if self.stash.busy()
-            && self
-                .stash
-                .since
-                .is_some_and(|t| t.elapsed() > Duration::from_secs(24))
-        {
-            self.stash.cancel();
-            self.stash.pricing = None;
-            self.stash
-                .fail("Timed out. Check the tab and retry.".into());
-            self.draw();
-            return;
-        }
+        let timed_out = self
+            .stash
+            .since
+            .is_some_and(|t| t.elapsed() > Duration::from_secs(24));
         if let Some(rx) = &self.stash.scan {
             let next = match rx.try_recv() {
+                Err(TryRecvError::Empty) if timed_out => {
+                    Err("Scan timed out. Check the tab and retry.".into())
+                }
                 Err(TryRecvError::Empty) => return,
                 Ok(v) => v,
                 Err(_) => Err("Screen reader interrupted.".into()),
@@ -752,6 +799,9 @@ impl App {
                     self.stash.stale = false;
                     if let Some((w, h)) = self.stash.pending_size.take() {
                         self.stash.grid = Some((w, h, r.grid))
+                    } else {
+                        self.stash.grid = None;
+                        self.stash.manual = false;
                     }
                     for ((s, n), suspect) in
                         self.stash.slots.iter_mut().zip(r.counts).zip(r.suspect)
@@ -778,6 +828,9 @@ impl App {
         }
         if let Some(rx) = &self.stash.pricing {
             let next = match rx.try_recv() {
+                Err(TryRecvError::Empty) if timed_out => {
+                    Err("Rate request timed out. Try Rates again.".into())
+                }
                 Err(TryRecvError::Empty) => return,
                 Ok(v) => v,
                 Err(_) => Err("Rate request interrupted.".into()),

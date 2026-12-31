@@ -195,6 +195,7 @@ impl App {
                         ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
                     }
                 } else {
+                    crate::zoom::watch(self.hwnd, false);
                     self.paused = true;
                     self.lost_focus = true;
                 }
