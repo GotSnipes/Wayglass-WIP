@@ -275,6 +275,9 @@ impl App {
         }
     }
     pub fn hide(&mut self) {
+        if matches!(&self.live, listings::State::Working(_)) {
+            self.live = listings::State::Inactive;
+        }
         if !self.test {
             host::waystone_keys(false);
         }
@@ -830,6 +833,7 @@ impl App {
                     Act::WeaponRef
                         | Act::Stash(_)
                         | Act::ExchangeMode(_)
+                        | Act::Live
                         | Act::ClearPrices
                         | Act::RemovePlan(_)
                         | Act::ClearPlan

@@ -120,17 +120,23 @@ Sapphire Ring
         a.page = Page::Check;
         a.visible = true;
         a.locked = false;
+        let rows: Vec<_> = (1..=9)
+            .map(|amount| serde_json::json!({"listing":{"price":{"amount":amount,"currency":"exalted"}}}))
+            .collect();
+        a.live = listings::State::Ready(
+            listings::summarize(9, &serde_json::json!({"result":rows}), None, None).unwrap(),
+        );
+        a.act(Act::LivePage(1));
         a.strict = 85;
-        let query = a.search_query().unwrap();
         a.act(Act::Page(Page::Swap));
         a.act(Act::SwapSlot(1));
         previous(&mut a, Page::Check);
         assert!(!a.locked);
-        assert_eq!(a.search_query().unwrap(), query);
+        assert!(matches!(&a.live, listings::State::Ready(q) if q.page == 1));
         assert!(a.history.is_empty());
         a.act(Act::Page(Page::Value));
         previous(&mut a, Page::Check);
-        assert_eq!(a.search_query().unwrap(), query);
+        assert!(matches!(&a.live, listings::State::Ready(q) if q.page == 1));
         a.act(Act::Page(Page::Swap));
         assert_eq!(a.swap_slot, 1);
         a.act(Act::PlanSlot);
@@ -161,7 +167,9 @@ Sapphire Ring
         assert_eq!(a.inspect_text, item);
         assert_eq!(a.strict, 85);
         assert!(a.history.is_empty());
-        assert_eq!(a.search_query().unwrap(), query);
+        assert!(matches!(&a.live, listings::State::Ready(q) if q.page == 1));
+        previous(&mut a, Page::Check);
+        assert!(matches!(a.live, listings::State::Inactive));
         a.render(&mut canvas);
         assert!(!a.actions.iter().any(|(_, act)| *act == Act::Previous));
     }
