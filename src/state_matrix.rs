@@ -41,9 +41,13 @@ fn selected(a: &App, i: usize, resists: bool) {
 }
 
 #[test]
-fn comparison_loops_preserve_slots_filters_and_imported_gear() {
+fn comparison_loops_preserve_slots_filters_and_live_pages() {
     let mut a = price();
     let imported = serde_json::to_vec(&a.profile.review).unwrap();
+    let offers: Vec<_> = (1..=10)
+        .map(|amount| serde_json::json!({"listing":{"price":{"amount":amount,"currency":"exalted"}}}))
+        .collect();
+    let result = serde_json::json!({"result": offers});
     for case in 0..48 {
         let slot = case % 3;
         let resists = case / 3 % 2 == 1;
@@ -51,6 +55,9 @@ fn comparison_loops_preserve_slots_filters_and_imported_gear() {
         a.strict = if case % 2 == 0 { 85 } else { 105 };
         a.act(Act::Check(0));
         let query = a.search_query().unwrap();
+        a.live = listings::State::Ready(listings::summarize(10, &result, None, None).unwrap());
+        let page = case % 4;
+        a.act(Act::LivePage(page as i32));
         a.act(Act::Page(Page::Swap));
         a.act(Act::SwapSlot(slot));
         a.act(Act::SwapSlot(usize::MAX));
@@ -119,6 +126,7 @@ fn comparison_loops_preserve_slots_filters_and_imported_gear() {
         });
         assert!(a.page == Page::Check && a.history.is_empty());
         assert_eq!(a.search_query().unwrap(), query);
+        assert!(matches!(&a.live, listings::State::Ready(q) if q.page == page));
         assert_eq!(serde_json::to_vec(&a.profile.review).unwrap(), imported);
     }
 }
