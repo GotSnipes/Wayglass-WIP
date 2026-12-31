@@ -88,7 +88,8 @@ fn new_scan_discards_late_results_and_edits_never_change_other_rows() {
     a.stash.pricing = Some(rx);
     a.stash_command(Cmd::Scan);
     assert!(tx.send(Err("stale".into())).is_err());
-    assert!(a.stash.ordered().is_empty());
+    assert_eq!(a.stash.ordered(), vec![0]);
+    assert!(a.stash.stale);
     a.stash_command(Cmd::Choose(2));
     assert_eq!(a.stash.title(), "Expedition");
     assert!(a.stash.slots.iter().all(|s| s.count.is_none()));
@@ -101,10 +102,11 @@ fn unknowns_are_reviewable_without_inflating_values() {
     assert_eq!(a.stash.count_field(5), "");
     assert!(a.stash_correct(5, "0"));
     assert!(a.stash.ordered().is_empty());
-    a.stash_command(Cmd::Learn);
-    assert!(a.stash.learn_after_align && a.stash.align);
-    a.stash_command(Cmd::Align);
-    assert!(!a.stash.learn_after_align);
+    a.stash_command(Cmd::Setup);
+    a.stash_command(Cmd::Assign);
+    assert!(!a.stash.learn);
+    a.previous();
+    assert!(!a.stash.setup);
     a.act(Act::Page(Page::Value));
     assert!(a.exchange_open());
 }
@@ -123,6 +125,84 @@ fn request_scope_expiry_and_navigation() {
     a.profile.league = "Other".into();
     a.stash_tick();
     assert!(a.stash.tab.is_none());
+}
+fn sample_picker() -> area::Picker {
+    let mut bytes = vec![0; 850 * 850 * 4];
+    for y in 60..790 {
+        for x in 60..790 {
+            let at = 4 * (850 * y + x);
+            let rgb = if (x - 60) % 73 < 2 || (y - 60) % 73 < 2 {
+                [34, 50, 72]
+            } else {
+                [16, 20, 25]
+            };
+            bytes[at..at + 3].copy_from_slice(&rgb);
+        }
+    }
+    area::Picker::new(
+        Frame {
+            w: 850,
+            h: 850,
+            bytes,
+        },
+        None,
+    )
+}
+#[test]
+fn back_unwinds_each_page_without_losing_edits_or_prices() {
+    let mut a = app(0);
+    a.stash_correct(1, "17");
+    a.stash.stamp = hour();
+    a.stash.report = Some(sample(a.stash.slots.len()));
+    a.stash.grid = Some((1920, 1080, (40, 120, 850)));
+    a.stash.all = true;
+    a.scroll = 2;
+    a.stash_command(Cmd::Setup);
+    a.stash_command(Cmd::Assign);
+    assert!(a.stash.learn);
+    a.previous();
+    assert!(a.stash.setup && !a.stash.learn);
+    a.stash.picker = Some(sample_picker());
+    a.stash_command(Cmd::Back);
+    assert!(a.stash.picker.is_none() && a.stash.setup);
+    a.previous();
+    assert!(!a.stash.in_setup());
+    assert_eq!(a.stash.tab, Some(0));
+    assert!(a.stash.report.is_some() && a.stash.all);
+    assert_eq!(a.stash.slots[1].count, Some(17));
+    assert_eq!(a.scroll, 2);
+    a.previous();
+    assert!(a.stash.tab.is_none());
+    a.stash_command(Cmd::Choose(TABS.len() - 1));
+    assert!(a.stash.setup);
+    a.previous();
+    assert!(a.stash.tab.is_none());
+}
+#[test]
+fn failed_scan_preserves_last_report_until_success() {
+    let mut a = app(0);
+    a.stash_correct(0, "17");
+    let n = a.stash.slots.len();
+    a.stash.stamp = hour();
+    a.stash.report = Some(sample(n));
+    let (tx, rx) = mpsc::channel();
+    a.stash.scan = Some(rx);
+    tx.send(Err("Covered".into())).unwrap();
+    a.stash_tick();
+    assert!(a.stash.stale && a.stash.report.is_some());
+    assert_eq!(a.stash.slots[0].count, Some(17));
+    let (tx, rx) = mpsc::channel();
+    a.stash.scan = Some(rx);
+    assert!(tx
+        .send(Ok(Scanned {
+            grid: (40, 120, 850),
+            counts: vec![Some(2); n],
+            suspect: vec![false; n]
+        }))
+        .is_ok());
+    a.stash_tick();
+    assert!(!a.stash.stale && a.stash.report.is_none());
+    assert_eq!(a.stash.slots[0].count, Some(2));
 }
 fn sample(n: usize) -> stash_market::Report {
     let mut values = vec![None; n];
@@ -161,7 +241,7 @@ fn private_stash_panels() {
                 a.stash.stamp = hour();
                 a.stash.report = Some(sample(a.stash.slots.len()));
             } else {
-                a.stash.align = true;
+                a.stash.setup = true;
             }
             a.render(&mut c);
             if let Some(dir) = &out {
@@ -169,13 +249,23 @@ fn private_stash_panels() {
             }
         }
         a.stash.tab = Some(0);
-        for label in ["Stash", "All", "Learn", "Align", "Pages", "Setup"] {
+        for label in ["Stash", "All", "Assign", "Layout", "Area", "Pages", "Setup"] {
             match label {
                 "All" => a.stash.all = true,
-                "Learn" => a.stash.learn = true,
-                "Align" => {
+                "Assign" => {
+                    a.stash.setup = true;
+                    a.stash.learn = true;
+                }
+                "Layout" => {
                     a.stash.learn = false;
-                    a.stash.align = true;
+                    a.stash.setup = true;
+                }
+                "Area" => {
+                    a.stash.picker = Some(sample_picker());
+                    assert!(a.stash.press((111, 226)));
+                    a.stash.motion((376, 491));
+                    assert!(a.stash.release((376, 491)));
+                    assert!(a.stash.picker.as_ref().unwrap().selection().is_some());
                 }
                 "Pages" => a.stash = Panel::default(),
                 "Setup" => a.page = Page::Setup,

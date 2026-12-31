@@ -59,7 +59,7 @@ impl App {
             }
             label(
                 c,
-                "Custom pages remember fixed slots you teach with Ctrl+F.",
+                "Custom pages let you choose which slots to track.",
                 (20, 585, 448, 24),
                 14,
                 DUST,
@@ -78,75 +78,210 @@ impl App {
             7 => "Ancient Augments",
             _ => self.stash.title(),
         };
-        button(self, c, (19, 105, 107, 31), "‹  Pages", false, Cmd::Tabs);
+        let setup = self.stash.in_setup();
+        button(
+            self,
+            c,
+            (19, 105, 107, 31),
+            if setup { "‹  Back" } else { "‹  Pages" },
+            false,
+            if setup { Cmd::Back } else { Cmd::Tabs },
+        );
         label(c, title, (129, 104, 230, 33), 18, GOLD, 5);
-        button(self, c, (362, 105, 107, 31), "Rescan", true, Cmd::Scan);
-        if self.stash.align || self.stash.learn {
-            let align = self.stash.align;
-            let second = self.stash.corner.is_some();
-            let (title, hint, intro, action, shortcut, follow, note) = if align {
-                (
-                    "ALIGN STASH",
-                    if second {
-                        "Corner 2 of 2"
-                    } else {
-                        "Corner 1 of 2"
-                    },
-                    "Use the inner square containing the slots.",
-                    if second {
-                        "Point to the bottom-right corner"
-                    } else {
-                        "Point to the top-left corner"
-                    },
-                    "Press Ctrl+Alt+V to mark this corner.",
-                    "Leave out the tab names and search bar.",
-                    if self.stash.learn_after_align || self.stash.slots.is_empty() {
-                        "Use Ctrl+F once per fixed stack when prompted."
-                    } else {
-                        "Realign if you resize the game window."
-                    }
-                    .to_owned(),
-                )
-            } else {
-                (
-                    "LEARN SLOTS",
-                    "Fixed positions",
-                    "Keep the selected stash page open.",
-                    "Point to the centre of a stack",
-                    "Press Ctrl+F to save the item and position.",
-                    "Repeat for each new or changed slot.",
-                    format!(
-                        "{} slots mapped   ·   Counts last for this session",
-                        self.stash.slots.len()
-                    ),
-                )
-            };
-            self.band(c, 151, title, hint);
-            label(c, intro, (27, 197, 434, 32), 16, FG, 1);
-            c.image("row1", (19, 247, 450, 80));
-            label(c, action, (29, 252, 430, 36), 18, GOLD, 5);
-            label(c, shortcut, (29, 287, 430, 32), 15, FG, 1);
-            label(c, follow, (24, 349, 440, 30), 15, FG, 1);
-            let next = if !align {
-                "Move off the stash and choose Done to price it."
-            } else if self.stash.learn_after_align || self.stash.slots.is_empty() {
-                "After both corners, mark the fixed slots."
-            } else {
-                "The scan starts after both corners are set."
-            };
-            label(c, next, (24, 387, 440, 30), 15, FG, 1);
-            self.line(c, 449);
-            label(c, &note, (21, 460, 446, 32), 14, DUST, 1);
+        if let Some(picker) = self.stash.picker.as_ref() {
+            let selected = picker.selection().is_some();
+            picker.draw(c);
+            self.band(c, 148, "SET SCAN AREA", "Local preview");
+            label(
+                c,
+                "Drag a square around the stash grid in the picture below.",
+                (19, 174, 450, 26),
+                15,
+                FG,
+                1,
+            );
+            label(
+                c,
+                if selected {
+                    "Check the outline. Drag again to change it."
+                } else {
+                    "Include all item slots. Leave out the tabs and search bar."
+                },
+                (19, 520, 450, 32),
+                14,
+                if selected { GOLD } else { FG },
+                1,
+            );
             button(
                 self,
                 c,
-                (135, 519, 218, 39),
-                if align { "Cancel alignment" } else { "Done" },
-                true,
-                if align { Cmd::Align } else { Cmd::Learn },
+                (19, 562, 219, 40),
+                "Refresh picture",
+                false,
+                Cmd::PickArea,
+            );
+            if selected {
+                button(
+                    self,
+                    c,
+                    (248, 562, 221, 40),
+                    if self.stash.slots.is_empty() {
+                        "Save and assign items"
+                    } else {
+                        "Save and rescan"
+                    },
+                    true,
+                    Cmd::SaveArea,
+                );
+            } else {
+                c.image("cast-tab", (248, 562, 221, 40));
+                label(c, "Select the grid first", (248, 562, 221, 40), 14, DUST, 1);
+            }
+            return;
+        }
+        if self.stash.learn {
+            self.band(c, 151, "ASSIGN ITEMS", "Fixed slots only");
+            label(
+                c,
+                "Use this if an item is missing or has the wrong name.",
+                (21, 189, 446, 30),
+                15,
+                FG,
+                1,
+            );
+            for (i, (step, description)) in [
+                (
+                    "1. Hover the item in PoE2",
+                    "Point at the middle of the stack in your stash.",
+                ),
+                (
+                    "2. Press Ctrl+F once",
+                    "Wayglass remembers which item belongs in that slot.",
+                ),
+                (
+                    "3. Repeat for other slots",
+                    "Choose Done when the items match your stash.",
+                ),
+            ]
+            .iter()
+            .enumerate()
+            {
+                let y = 239 + i as i32 * 85;
+                c.image("row1", (19, y, 450, 77));
+                label(c, step, (28, y + 7, 432, 30), 17, GOLD, 5);
+                label(c, description, (28, y + 37, 432, 29), 14, FG, 1);
+            }
+            label(
+                c,
+                &format!(
+                    "{} slots assigned   ·   Ctrl+F replaces copied text",
+                    self.stash.slots.len()
+                ),
+                (19, 502, 450, 32),
+                14,
+                DUST,
+                1,
+            );
+            button(self, c, (135, 550, 218, 41), "Done", true, Cmd::Done);
+            return;
+        }
+        if self.stash.setup {
+            let custom = self.stash.slots.is_empty();
+            self.band(
+                c,
+                151,
+                if custom {
+                    "SET UP CUSTOM PAGE"
+                } else {
+                    "FIX LAYOUT"
+                },
+                "This page only",
+            );
+            label(
+                c,
+                if custom {
+                    "Choose the stash grid, then tell Wayglass what each slot holds."
+                } else {
+                    "Most pages only need Rescan. Use these options if it misses."
+                },
+                (21, 187, 446, 32),
+                15,
+                FG,
+                1,
+            );
+            let configured = self.stash.grid.is_some();
+            for (i, (name, desc, action)) in [
+                (
+                    "Set scan area",
+                    "Draw a box on a picture of your stash to show where the slots are.",
+                    Cmd::PickArea,
+                ),
+                (
+                    "Assign items",
+                    if configured {
+                        "Use Ctrl+F on an item to add a slot or correct its name."
+                    } else {
+                        "Set the scan area first so Wayglass can locate each item."
+                    },
+                    Cmd::Assign,
+                ),
+                (
+                    if self.stash.confirm {
+                        "Confirm reset"
+                    } else {
+                        "Reset this page"
+                    },
+                    "Forget this page’s saved area and item positions.",
+                    Cmd::Reset,
+                ),
+            ]
+            .iter()
+            .enumerate()
+            {
+                let y = 233 + i as i32 * 101;
+                let b = (111, y, 266, 38);
+                if *action == Cmd::Assign && !configured {
+                    c.image("cast-tab", b);
+                    label(c, name, b, 15, DUST, 5);
+                } else {
+                    button(
+                        self,
+                        c,
+                        b,
+                        name,
+                        *action == Cmd::Reset && self.stash.confirm,
+                        *action,
+                    );
+                }
+                label(c, desc, (20, y + 42, 448, 30), 14, FG, 1);
+                self.line(c, y + 84);
+            }
+            button(
+                self,
+                c,
+                (110, 552, 268, 40),
+                if custom {
+                    "‹  Back to pages"
+                } else {
+                    "‹  Back to results"
+                },
+                false,
+                Cmd::Back,
             );
             return;
         }
+        button(
+            self,
+            c,
+            (362, 105, 107, 31),
+            if self.stash.slots.is_empty() {
+                "Set up"
+            } else {
+                "Rescan"
+            },
+            true,
+            Cmd::Scan,
+        );
         let busy = self.stash.busy();
         let editing = self.editor.is_some();
         let report = self
@@ -170,7 +305,16 @@ impl App {
             .map_or([None; 3], |t| stash_market::amounts(t, basis));
         let best = stash_market::preferred(amounts);
         let period = report.map_or_else(|| self.profile.league.as_str(), |r| r.period.as_str());
-        self.band(c, 145, "PAGE SUBTOTAL", period);
+        self.band(
+            c,
+            145,
+            if self.stash.stale || self.stash.capture.is_some() || self.stash.scan.is_some() {
+                "LAST SUBTOTAL"
+            } else {
+                "PAGE SUBTOTAL"
+            },
+            period,
+        );
         c.image("row0", (19, 171, 450, 64));
         for (j, currency) in ["Exalted", "Chaos", "Divine"].iter().enumerate() {
             let x = 20 + 150 * j as i32;
@@ -298,8 +442,8 @@ impl App {
                 ]
             } else {
                 [
-                    "Check the selected page and keep the stash clear.",
-                    "Align sets the square. Learn assigns fixed slots.",
+                    "Make sure this page matches the open tab in PoE2.",
+                    "Move tooltips off the stacks, then click Rescan.",
                 ]
             };
             for (i, t) in lines.iter().enumerate() {
@@ -343,34 +487,22 @@ impl App {
             c.text(caption, b, 20, if active { GOLD } else { LINE }, 5);
         }
         button(self, c, (356, 524, 112, 31), "Rates", false, Cmd::Reprice);
-        for (j, (title, cmd)) in [
-            ("Align", Cmd::Align),
-            ("Learn", Cmd::Learn),
-            (
-                if self.stash.confirm {
-                    "Reset again"
-                } else {
-                    "Reset"
-                },
-                Cmd::Reset,
-            ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            button(
-                self,
-                c,
-                (19 + j as i32 * 114, 568, 109, 36),
-                title,
-                cmd == Cmd::Reset && self.stash.confirm,
-                cmd,
-            );
-        }
+        button(
+            self,
+            c,
+            (19, 568, 218, 36),
+            if self.stash.slots.is_empty() {
+                "Set up custom page"
+            } else {
+                "Fix layout"
+            },
+            false,
+            Cmd::Setup,
+        );
         self.btn(
             c,
-            (361, 568, 108, 36),
-            "Exchange",
+            (245, 568, 224, 36),
+            "Currency exchange",
             false,
             Act::Page(Page::Value),
         );

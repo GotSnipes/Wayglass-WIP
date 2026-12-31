@@ -318,6 +318,9 @@ impl App {
         } else if self.editor.take().is_some() {
             self.restore_game_focus();
             self.draw();
+        } else if self.page == Page::Stash && self.stash.in_setup() {
+            self.stash_back();
+            self.draw();
         } else {
             self.hide();
         }
@@ -531,9 +534,6 @@ impl App {
     }
     pub fn tick(&mut self) {
         self.well.tick(self.hwnd);
-        if self.visible && self.page == Page::Stash {
-            self.stash_tick();
-        }
         if !self.visible {
             self.update_rates();
             return;
@@ -544,6 +544,9 @@ impl App {
         if self.attached && self.escape_edge(fg, false, key) {
             self.escape_panel();
             return;
+        }
+        if self.page == Page::Stash {
+            self.stash_tick();
         }
         if self.rescan_tick(fg) {
             return;
@@ -684,6 +687,7 @@ impl App {
         }
     }
     fn release(&mut self) {
+        self.stash.release_capture();
         self.map_cancel_drag();
         self.sliding = false;
         self.moving = None;
@@ -722,6 +726,16 @@ impl App {
             return false;
         }
         self.hover = p;
+        if self.page == Page::Stash && self.stash.press(p) {
+            self.note.clear();
+            if !self.hwnd.is_null() {
+                unsafe {
+                    SetCapture(self.hwnd);
+                }
+            }
+            self.draw();
+            return true;
+        }
         if self.map_open() && self.map_press(p) {
             self.draw();
             return true;
@@ -810,6 +824,7 @@ impl App {
             let page_changed = self.page != initial_page
                 && !(a == Act::Previous && self.target(p) == Act::Previous);
             if page_changed
+                || (initial_page == Page::Stash && a == Act::Previous)
                 || matches!(
                     a,
                     Act::WeaponRef
@@ -897,7 +912,8 @@ impl App {
         }
         let hot = self.target(p);
         let roll = self.roll_at(p);
-        let refresh = self.map_motion(p)
+        let refresh = (self.page == Page::Stash && self.stash.motion(p))
+            || self.map_motion(p)
             || hot != self.hot
             || self.sliding
             || roll != self.roll_at(self.hover);
@@ -1201,7 +1217,11 @@ unsafe extern "system" fn procedure(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> 
                     LEAVE => a.pointer_leave(),
                     WM_LBUTTONDOWN => present = a.pressed(a.point(l)),
                     WM_LBUTTONUP => {
-                        a.map_release(a.point(l));
+                        let at = a.point(l);
+                        if a.page == Page::Stash && a.stash.release(at) {
+                            a.draw();
+                        }
+                        a.map_release(at);
                         a.release();
                         // Arm on the initiating release when focus is ready.
                         // A delayed focus transfer is completed by the next tick.

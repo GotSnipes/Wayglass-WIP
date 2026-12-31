@@ -205,6 +205,9 @@ static CLOSING: AtomicBool = AtomicBool::new(false);
 thread_local! {
     static CALLBACK: Cell<Option<fn(Event)>> = const { Cell::new(None) };
     static ACTIVE: Cell<HWND> = const { Cell::new(null_mut()) };
+    // Keep the last verified identity while the overlay has keyboard focus.
+    // This is never used for shortcuts, clipboard access or game input.
+    static LAST_GAME: Cell<(HWND,u32)> = const { Cell::new((null_mut(),0)) };
     static COPY_POINT: Cell<Option<(i32,i32)>> = const { Cell::new(None) };
     static CAPTURE: RefCell<Capture> = RefCell::new(Capture::default());
     static RELEASE: RefCell<ReleaseGate> = RefCell::new(ReleaseGate::default());
@@ -268,22 +271,21 @@ fn is_game_exe(path: &str, title: impl FnOnce() -> String) -> bool {
             | "_x64kakaogames"
     ) && (stem.starts_with('2') || title().trim().eq_ignore_ascii_case("Path of Exile 2"))
 }
-unsafe fn game_window() -> HWND {
-    let hwnd = GetForegroundWindow();
+unsafe fn game_pid(hwnd: HWND) -> Option<u32> {
     let id = pid(hwnd);
     if id == 0 || id == GetCurrentProcessId() {
-        return null_mut();
+        return None;
     }
     let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, id);
     if process.is_null() {
-        return null_mut();
+        return None;
     }
     let mut path = [0u16; 1024];
     let mut length = path.len() as u32;
     let ok = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut length);
     CloseHandle(process);
-    if ok == 0 {
-        return null_mut();
+    if ok == 0 || pid(hwnd) != id {
+        return None;
     }
     let path = String::from_utf16_lossy(&path[..length as usize]);
     if is_game_exe(&path, || {
@@ -291,9 +293,63 @@ unsafe fn game_window() -> HWND {
         let count = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32).max(0) as usize;
         String::from_utf16_lossy(&title[..count])
     }) {
+        Some(id)
+    } else {
+        None
+    }
+}
+unsafe fn game_window() -> HWND {
+    let hwnd = GetForegroundWindow();
+    if game_pid(hwnd).is_some() && GetForegroundWindow() == hwnd {
         hwnd
     } else {
         null_mut()
+    }
+}
+fn stash_identity(
+    prior: (HWND, u32),
+    game: HWND,
+    panel: HWND,
+    focus: HWND,
+    current: Option<u32>,
+    own_panel: bool,
+) -> bool {
+    !game.is_null()
+        && !panel.is_null()
+        && game != panel
+        && prior.0 == game
+        && prior.1 != 0
+        && current == Some(prior.1)
+        && own_panel
+        && (focus == game || focus == panel)
+}
+/// The stash preview is allowed during a Wayglass click or edit. Never
+/// promote a foreground third-party window, or a recycled game handle.
+pub(super) fn stash_target(panel: HWND) -> Option<HWND> {
+    let game = LAST_GAME.get().0;
+    stash_focus(game, panel).then_some(game)
+}
+pub(super) fn stash_focus(game: HWND, panel: HWND) -> bool {
+    let prior = LAST_GAME.get();
+    if game.is_null() || panel.is_null() || prior.0 != game || CLOSING.load(Ordering::Acquire) {
+        return false;
+    }
+    unsafe {
+        let focus = GetForegroundWindow();
+        if focus != game && focus != panel {
+            return false;
+        }
+        let mut class = [0u16; 64];
+        let n = GetClassNameW(panel, class.as_mut_ptr(), class.len() as i32);
+        let own_panel = pid(panel) == GetCurrentProcessId()
+            && GetWindowThreadProcessId(panel, null_mut()) == GetCurrentThreadId()
+            && n > 0
+            && class[..n as usize]
+                .iter()
+                .copied()
+                .eq("WayglassOverlay2".encode_utf16());
+        stash_identity(prior, game, panel, focus, game_pid(game), own_panel)
+            && GetForegroundWindow() == focus
     }
 }
 /// Return the previously identified game window only while it still has focus.
@@ -450,7 +506,12 @@ unsafe fn bind_missing(hwnd: HWND) {
 unsafe fn update_focus(hwnd: HWND) {
     let fg = GetForegroundWindow();
     OBSERVED.set(fg);
-    let game = game_window();
+    let game = if let Some(id) = game_pid(fg).filter(|_| GetForegroundWindow() == fg) {
+        LAST_GAME.set((fg, id));
+        fg
+    } else {
+        null_mut()
+    };
     if game == ACTIVE.get() {
         return;
     }
@@ -890,6 +951,28 @@ mod tests {
         keys.update(false, |_, _| unreachable!(), |id| released.push(id));
         assert_eq!(released, [keys.first + 1]);
         assert_eq!(keys.registered, [false, false]);
+    }
+    #[test]
+    fn stash_focus_accepts_only_original_game_or_wayglass_panel() {
+        let (game, panel, foreign) = (11usize as HWND, 12usize as HWND, 13usize as HWND);
+        let allowed = |focus, current, own_panel| {
+            stash_identity((game, 17), game, panel, focus, current, own_panel)
+        };
+        assert!(allowed(game, Some(17), true));
+        assert!(allowed(panel, Some(17), true));
+        assert!(!allowed(panel, Some(17), false));
+        assert!(!allowed(foreign, Some(17), true));
+        assert!(!allowed(null_mut(), Some(17), true));
+        assert!(!allowed(panel, Some(18), true));
+        assert!(!allowed(game, None, true));
+        assert!(!stash_identity(
+            (foreign, 17),
+            game,
+            panel,
+            game,
+            Some(17),
+            true
+        ));
     }
     #[test]
     fn inactive_host_cannot_claim_a_foreground_game() {

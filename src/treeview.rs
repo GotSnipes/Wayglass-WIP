@@ -3,9 +3,13 @@
 //! The Well takes a separate, in-memory copy for its local OCR worker.
 use std::{mem::size_of, ptr::null_mut};
 use windows_sys::Win32::{
-    Foundation::{POINT, RECT},
+    Foundation::{HWND, POINT, RECT},
+    Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
     Graphics::Gdi::*,
-    UI::WindowsAndMessaging::{GetClientRect, GetForegroundWindow, IsIconic},
+    UI::WindowsAndMessaging::{
+        GetAncestor, GetClientRect, GetForegroundWindow, GetWindow, GetWindowRect, IsIconic,
+        IsWindowVisible, WindowFromPoint, GA_ROOT, GW_HWNDPREV,
+    },
 };
 
 pub fn scan() -> Result<crate::registration::View, &'static str> {
@@ -16,12 +20,102 @@ pub fn scan() -> Result<crate::registration::View, &'static str> {
 pub(super) fn with_client<T>(
     sample: impl FnOnce(&[u8], i32, i32, i32, i32) -> Option<T>,
 ) -> Option<T> {
+    let game = crate::host::foreground_game()?;
+    with_visible_client(game, None, sample)
+}
+
+/// Allow the panel's own click to hold focus only for this visible stash
+/// action. The original game still has to be the active visible client below it.
+pub(super) fn with_stash_client<T>(
+    game: HWND,
+    panel: HWND,
+    sample: impl FnOnce(&[u8], i32, i32, i32, i32) -> Option<T>,
+) -> Option<T> {
+    if !crate::host::stash_focus(game, panel) {
+        return None;
+    }
+    with_visible_client(game, Some(panel), sample)
+}
+
+type Bounds = [i32; 4];
+fn clipped(r: RECT, origin: POINT, w: i32, h: i32) -> Option<Bounds> {
+    let l = r.left.saturating_sub(origin.x).max(0);
+    let t = r.top.saturating_sub(origin.y).max(0);
+    let rgt = r.right.saturating_sub(origin.x).min(w);
+    let b = r.bottom.saturating_sub(origin.y).min(h);
+    (l < rgt && t < b).then_some([l, t, rgt, b])
+}
+
+unsafe fn cloaked(window: HWND) -> bool {
+    let mut value = 0u32;
+    DwmGetWindowAttribute(
+        window,
+        DWMWA_CLOAKED as u32,
+        std::ptr::from_mut(&mut value).cast(),
+        size_of::<u32>() as u32,
+    ) == 0
+        && value != 0
+}
+
+// Express every above-game window as a rectangle to exclude from the
+// destination DIB. Never retrieve window titles, owners or content for these.
+unsafe fn exclusions(game: HWND, origin: POINT, w: i32, h: i32) -> Option<Vec<Bounds>> {
+    if IsWindowVisible(game) == 0 || cloaked(game) || GetAncestor(game, GA_ROOT) != game {
+        return None;
+    }
+    let mut monitor = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if GetMonitorInfoW(MonitorFromWindow(game, MONITOR_DEFAULTTONULL), &mut monitor) == 0
+        || clipped(monitor.rcMonitor, origin, w, h) != Some([0, 0, w, h])
+    {
+        return None;
+    }
+    // A verified executable alone is insufficient if PoE is behind
+    // another application. Test the left-hand play area directly too.
+    for y in [h / 4, h / 2, 3 * h / 4] {
+        let p = POINT {
+            x: origin.x.checked_add(w / 8)?,
+            y: origin.y.checked_add(y)?,
+        };
+        if GetAncestor(WindowFromPoint(p), GA_ROOT) != game {
+            return None;
+        }
+    }
+    let mut masked = Vec::new();
+    let mut window = game;
+    // Bound the walk in case a window is destroyed or reordered mid-sample.
+    for _ in 0..512 {
+        window = GetWindow(window, GW_HWNDPREV);
+        if window.is_null() {
+            return Some(masked);
+        }
+        if IsWindowVisible(window) == 0 || IsIconic(window) != 0 {
+            continue;
+        }
+        let mut r = RECT::default();
+        if GetWindowRect(window, &mut r) == 0 {
+            return None;
+        }
+        if let Some(b) = clipped(r, origin, w, h) {
+            if !cloaked(window) {
+                masked.push(b)
+            }
+        }
+    }
+    None
+}
+
+fn with_visible_client<T>(
+    game: HWND,
+    panel: Option<HWND>,
+    sample: impl FnOnce(&[u8], i32, i32, i32, i32) -> Option<T>,
+) -> Option<T> {
     unsafe {
-        let game = GetForegroundWindow();
         let mut rect = RECT::default();
         let mut origin = POINT::default();
         if game.is_null()
-            || !crate::host::game_active()
             || IsIconic(game) != 0
             || GetClientRect(game, &mut rect) == 0
             || ClientToScreen(game, &mut origin) == 0
@@ -32,6 +126,30 @@ pub(super) fn with_client<T>(
         if !(640..=10240).contains(&w) || !(450..=4320).contains(&h) || w < h || w > 4 * h {
             return None;
         }
+        let masked = if panel.is_some() {
+            exclusions(game, origin, w, h)?
+        } else {
+            Vec::new()
+        };
+        let valid = || {
+            let mut check = POINT::default();
+            let mut size = RECT::default();
+            IsIconic(game) == 0
+                && GetClientRect(game, &mut size) != 0
+                && (size.right, size.bottom) == (w, h)
+                && ClientToScreen(game, &mut check) != 0
+                && (origin.x, origin.y) == (check.x, check.y)
+                && match panel {
+                    Some(panel) => {
+                        exclusions(game, origin, w, h).as_ref() == Some(&masked)
+                            && crate::host::stash_focus(game, panel)
+                    }
+                    None => {
+                        game == GetForegroundWindow()
+                            && crate::host::foreground_game() == Some(game)
+                    }
+                }
+        };
         let screen = GetDC(null_mut());
         if screen.is_null() {
             return None;
@@ -59,14 +177,18 @@ pub(super) fn with_client<T>(
         if !bitmap.is_null() {
             let previous = SelectObject(memory, bitmap);
             if !previous.is_null() && previous as isize != -1 {
-                let mut check = POINT::default();
+                // BitBlt clips only the destination. Explicitly zero masked
+                // pixels so no previous image or overlying UI reaches OCR.
                 if !bits.is_null()
-                    && game == GetForegroundWindow()
-                    && ClientToScreen(game, &mut check) != 0
-                    && (origin.x, origin.y) == (check.x, check.y)
+                    && (masked.is_empty()
+                        || (PatBlt(memory, 0, 0, w, h, BLACKNESS) != 0
+                            && masked.iter().all(|&[l, t, r, b]| {
+                                ExcludeClipRect(memory, l, t, r, b) > NULLREGION
+                            })))
+                    && valid()
                     && BitBlt(memory, 0, 0, w, h, screen, origin.x, origin.y, SRCCOPY) != 0
                     && GdiFlush() != 0
-                    && game == GetForegroundWindow()
+                    && valid()
                 {
                     // A top-down 32-bit BI_RGB DIB has exactly w * 4 bytes per scanline.
                     let data = std::slice::from_raw_parts(bits.cast::<u8>(), (w * h * 4) as usize);
@@ -78,7 +200,7 @@ pub(super) fn with_client<T>(
         }
         DeleteDC(memory);
         ReleaseDC(null_mut(), screen);
-        if game == GetForegroundWindow() && crate::host::game_active() {
+        if valid() {
             matched
         } else {
             None
@@ -319,6 +441,29 @@ pub(crate) fn classify(data: &[u8], w: usize, h: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::classify;
+    #[test]
+    fn stash_masks_use_client_coordinates_and_half_open_edges() {
+        use super::{clipped, POINT, RECT};
+        let origin = POINT { x: -2010, y: 30 };
+        let mask = |left, top, right, bottom| {
+            clipped(
+                RECT {
+                    left,
+                    top,
+                    right,
+                    bottom,
+                },
+                origin,
+                1920,
+                1080,
+            )
+        };
+        assert_eq!(mask(-2100, 5, -2010, 200), None);
+        assert_eq!(mask(-90, 44, 300, 600), None);
+        assert_eq!(mask(-2010, 30, -90, 1110), Some([0, 0, 1920, 1080]));
+        assert_eq!(mask(-550, 44, 100, 1200), Some([1460, 14, 1920, 1080]));
+        assert_eq!(mask(-2150, -42, -2009, 31), Some([0, 0, 1, 1]));
+    }
     // Test only generated pixels. None of the tests touch the desktop.
     fn sample(w: usize, h: usize, right: usize, controls: bool, highlights: bool) -> Vec<u8> {
         scaled(w, h, right, controls, highlights, 100, 0)

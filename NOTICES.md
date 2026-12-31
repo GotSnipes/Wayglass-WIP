@@ -1,4 +1,4 @@
-# Wayglass 2.0.16 credits and notices
+# Wayglass 2.0.17 credits and notices
 
 This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
 

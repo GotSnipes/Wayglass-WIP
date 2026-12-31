@@ -118,7 +118,10 @@ impl App {
                 }
             }
         }
-        if !self.history.is_empty() || self.page == Page::Gear && self.detail.is_some() {
+        if !self.history.is_empty()
+            || self.page == Page::Stash && self.stash.selected().is_some()
+            || self.page == Page::Gear && self.detail.is_some()
+        {
             let back = (359, 10, 36, 36);
             c.back_seal(back, self.hot == Act::Previous);
             self.actions.push((back, Act::Previous));

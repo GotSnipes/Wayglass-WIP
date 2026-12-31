@@ -2,6 +2,29 @@
 
 Changes since the published [2.0.6 release](https://github.com/GotSnipes/Wayglass-WIP/releases/tag/v2.0.6). See the [player guide](GUIDE.md) for current controls.
 
+## 2.0.17 — Stash scanning and navigation
+
+Both **Standard** and **Live Listings** include the following changes.
+
+### Added
+
+- **Set scan area** lets you draw a box around the item grid on a local picture of the stash. Use it only if automatic detection misses the grid or you are setting up a custom page.
+- **Last subtotal** identifies results from a previous scan if the next attempt fails. Your counts and corrections stay available until a new scan succeeds.
+
+---
+
+### Changed
+
+- Click **Rescan** with Wayglass in front of the visible game. The scanner checks the game window again and excludes covering windows from the picture.
+- **Back** and **Esc** inside layout settings return one step at a time. Leaving settings restores the selected page, list position and counts.
+- **Fix layout → Assign items** lets you correct a fixed slot by hovering its stack in PoE2 and pressing **Ctrl+F**. Existing saved positions still work.
+
+---
+
+### Removed
+
+- Removed the **Align** and **Learn** buttons from the results view and the two corner hotkey prompts. Preset pages scan as soon as you choose one.
+
 ## 2.0.16 — Stash Value and adaptive prices
 
 Both **Standard** and **Live Listings** include the following changes.

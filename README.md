@@ -14,9 +14,9 @@
 
 **Choose Standard** if you’re happy to check current offers in your browser. **Choose Live Listings** if you want to see sellers’ asking prices inside the game. Download one ZIP. Both contain the full Wayglass app.
 
-| Wayglass 2.0.16 | Standard · Recommended | Live Listings |
+| Wayglass 2.0.17 | Standard · Recommended | Live Listings |
 | --- | --- | --- |
-| Windows x64 | [Download Standard](https://github.com/GotSnipes/Wayglass-WIP/releases/download/v2.0.16/Wayglass-2.0.16-Standard-Windows-x64.zip) | [Download Live Listings](https://github.com/GotSnipes/Wayglass-WIP/releases/download/v2.0.16/Wayglass-2.0.16-Live-Listings-Windows-x64.zip) |
+| Windows x64 | [Download Standard](https://github.com/GotSnipes/Wayglass-WIP/releases/download/v2.0.17/Wayglass-2.0.17-Standard-Windows-x64.zip) | [Download Live Listings](https://github.com/GotSnipes/Wayglass-WIP/releases/download/v2.0.17/Wayglass-2.0.17-Live-Listings-Windows-x64.zip) |
 | Historical rare-item estimates in the overlay | Yes | Yes |
 | **View matches** opens the official trade site with your filters | Yes | Yes |
 | Fetch current asking prices inside the overlay | No | **Live prices** fetches up to 10 offers |
@@ -43,11 +43,11 @@ To switch editions, exit Wayglass from the tray before launching the other copy.
 
 ## Value a stash page
 
-Open a specialty tab in PoE2, move the pointer away from the stacks and press **Ctrl+Alt+V**. Choose the page you can see. Wayglass reads fixed slots on that page and shows the **same subtotal in Exalted, Chaos and Divine**. The largest unit worth at least one whole orb gets the emphasis. Price Check also uses this scale when rates are available.
+Open a specialty tab in PoE2, move the pointer away from the stacks and press **Ctrl+Alt+V**. Choose the page you can see. The scan starts automatically. Leave the grid visible and click **Rescan** in Wayglass whenever the stacks change. Wayglass reads fixed slots on that page and shows the **same subtotal in Exalted, Chaos and Divine**. The largest unit worth at least one whole orb gets the emphasis. Price Check also uses this scale when rates are available.
 
 <table><tr><td width="50%"><img src="docs/StashPages.png" alt="Twelve illustrated stash page choices"></td><td width="50%"><img src="docs/Stash.png" alt="Abyss stash with sample stack quantities, values and a three-currency subtotal"></td></tr></table>
 
-**Check qty** means a count needs your input. **No rate** means there is no usable price for that hour. Both are excluded. Open **All slots** to check for missed stacks. The presets cover 333 positions from 0.5-era layouts. If your layout differs, [teach the fixed slots on a custom page](GUIDE.md#value-a-specialty-stash-page). Always verify item names and counts before trading.
+**Check qty** means a count needs your input. **No rate** means there is no usable price for that hour. Both are excluded. Open **All slots** to check for missed stacks. The presets cover 333 positions from 0.5-era layouts. If the grid or item names are wrong, open [Fix layout](GUIDE.md#fix-a-stash-layout). Always verify item names and counts before trading.
 
 ## Weapon comparisons, gear and defences
 
@@ -95,13 +95,13 @@ Rare-item estimates and pasted-price comparisons run locally. **View matches** o
 
 Scanning priced stash stacks, checking a supported exchange item, converting an eligible rare estimate without manual rates or choosing **Hourly rates** can request [Grinding Gear Games’ public exchange history](https://www.pathofexile.com/developer/docs/reference#currency-exchange) for the last complete UTC hour. The request contains no item, league, account or build details. Wayglass selects your league locally. Historical rates can differ from current offers.
 
-Item checks may replace clipboard contents. Stash, passive and Well checks inspect the visible game area locally. Wayglass never reads game files or game memory. Settings, learned slot names, alignment, slot positions and the imported review stay in `%APPDATA%\Wayglass Community\profile.json`. Stash images and counts, pasted prices, gear plans and corruption snapshots are never saved to your profile.
+Item checks may replace clipboard contents. Stash, passive and Well checks inspect the visible game area locally. Wayglass never reads game files or game memory. Settings, assigned item names, scan areas, fixed slot positions and the imported review stay in `%APPDATA%\Wayglass Community\profile.json`. Stash images and counts, pasted prices, gear plans and corruption snapshots are never saved to your profile.
 
 The Windows download uses currency names. [Optional local icons](GUIDE.md#optional-currency-artwork) appear beside the same values without changing how prices are calculated.
 
 ## Build from source
 
-The `main` branch builds Standard. For the optional edition use the [Live Listings source](https://github.com/GotSnipes/Wayglass-WIP/tree/live-listings-2.0.16).
+The `main` branch builds Standard. For the optional edition use the [Live Listings source](https://github.com/GotSnipes/Wayglass-WIP/tree/live-listings-2.0.17).
 
 Wayglass is written in Rust. Install [rustup](https://rustup.rs/) and x64 MinGW-w64 with MSVCRT. Put `gcc.exe` and GNU `windres.exe` on your PATH. Open PowerShell in the repository root and fetch the locked dependencies.
 

@@ -1,4 +1,4 @@
-# Wayglass 2.0.16 player guide
+# Wayglass 2.0.17 player guide
 
 ## What stays on your PC
 
@@ -6,7 +6,7 @@ Wayglass saves settings, your optional character link and the imported build sum
 
 There is no activity log or error log. Errors appear in the panel. Item checks can replace the Windows clipboard. Copying a Waystone filter also replaces clipboard text. Wayglass does not keep a copy of the previous clipboard.
 
-**Stash Value** reads a single visible game frame on your PC. Windows OCR reads the stack labels locally. Wayglass saves manual alignment and learned slot names and positions in your profile. Screenshots and counts stay in memory. The hourly exchange request sends no stash image, item names, quantities or character data. **Learn** uses the same clipboard copy as an item check.
+**Stash Value** reads a single visible game frame on your PC. Windows OCR reads the stack labels locally. Wayglass saves saved scan areas and assigned item names and positions in your profile. Screenshots and counts stay in memory. The hourly exchange request sends no stash image, item names, quantities or character data. **Assign items** uses the same clipboard copy as an item check.
 
 Both editions can request hourly rates. Only Live Listings can request in-panel trade results. The trade site receives search filters and league when you request listings. See [trade and privacy details](TRADE.md).
 
@@ -72,10 +72,10 @@ For **Ctrl+Alt+F**, keep the pointer still over the item and release **Alt** wit
 ## Value a specialty stash page
 
 1. Check your league in **Ctrl+Alt+Space**. Open a specialty stash in PoE2 and select the exact page you want to value. Leave upgrade mode, clear any search that dims items and move the pointer off the stacks so no tooltip covers them.
-2. Press **Ctrl+Alt+V**. Drag Wayglass clear of the stash if necessary. Choose the matching page in Wayglass to start a scan. Keep PoE2 in front and leave the page visible until the counts appear.
+2. Press **Ctrl+Alt+V**. Drag Wayglass clear of the stash if necessary. Choose the matching page in Wayglass to start a scan. Wayglass can stay in front. Keep the grid visible and uncovered. If you opened Wayglass from the tray and it has no game window yet, press **Ctrl+Alt+V** once in PoE2.
 3. Review the **Qty** column against the game. Click a count, type the whole quantity and press **Enter**. Enter **0** to exclude a slot. **Check qty** marks a possible stack whose count could not be read. Type its count to include it. Use **All slots** to inspect every mapped position, including blanks the reader may have missed. Use the arrows to page through the list and **Stacks** to return to the value ranking.
 4. Read **Page subtotal** in Exalted, Chaos and Divine. These are three ways to express the same amount. Only stacks with a count and a usable hourly price contribute. A dash means a value is unavailable. Check how many stacks were priced before relying on the subtotal.
-5. Choose **Rates** to reprice the current counts when the UTC hour changes or if pricing times out. **Rescan** or **Ctrl+Alt+V** reads the screen again and replaces manual counts. To switch pages, choose **‹ Pages** and match the new page in the game.
+5. Choose **Rates** to reprice the current counts when the UTC hour changes or if pricing times out. **Rescan** or **Ctrl+Alt+V** reads the screen again. A successful scan replaces manual counts. If it fails, **Last subtotal** refers to the previous counts. To switch pages, choose **‹ Pages** and match the new page in the game.
 
 ![Stash page picker](docs/StashPages.png)
 
@@ -94,11 +94,16 @@ The presets cover fixed slots from the PoE2 0.5 layouts. Wayglass identifies ite
 
 **Breach · 12 + 12** expects 12 regular and 12 refined catalysts. Use a custom page for a changed fixed layout such as a page with extra Necrotic catalysts. Skip Wombgifts, where the numbers can be levels. Presets skip some positions, including unmapped items and slots without a supported exchange price. **All slots** only lists mapped positions. Ordinary stash grids, gear and flexible slots that can hold different items are unsuitable for this scan.
 
-### Align or teach a layout
+### Fix a stash layout
 
-- **Align** sets the square containing the items. Point to its top-left corner and press **Ctrl+Alt+V**, then repeat at the bottom-right corner. Exclude the tab names and search bar. Align again after resizing the game or changing UI scale. If the digits are too small to read, enlarge the stash or type the counts manually.
-- **Learn** adds or corrects a fixed slot. Hover the centre of an occupied stack and press **Ctrl+F** once. Repeat for other slots, move off the stash and choose **Done**. This requires an English tooltip for an item in the exchange catalogue. A new custom page starts with alignment and then learning. Keep each custom page tied to one layout.
-- **Reset** twice forgets the selected page’s saved alignment and learned slots. Built-in pages revert to their preset.
+For a preset page, try **Rescan** first. If just one count is wrong, click the number to correct it. Open **Fix layout** only when the grid or item names are wrong.
+
+- **Set scan area** shows a still picture inside Wayglass. Drag around the square containing all the item slots, including empty ones. Leave out the tab names and search bar. Check the outline, then choose **Save and rescan**. If the game size or UI scale changes, select the area again.
+- **Assign items** corrects a missing or misnamed item. Hover the middle of its stack in PoE2 and press **Ctrl+F** once. Repeat only for slots that need correcting. This replaces the clipboard text and requires an English item in the exchange catalogue. Choose **Done** to see your totals.
+- **Custom 1** and **Custom 2** start with no assigned items. Choose **Set scan area**, draw the box and select **Save and assign items**. Assign each occupied fixed slot you want counted. Use a separate custom page for each layout.
+- **Back** or **Esc** inside these settings goes up one step. Confirm **Reset this page** twice to forget only that page’s saved area and item positions.
+
+![Optional scan area and fixed slot controls](docs/StashLayout.png)
 
 ### How currency values are chosen
 

@@ -5,6 +5,8 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::{self, Receiver, TryRecvError},
 };
+#[path = "stash_area.rs"]
+mod area;
 #[path = "stash_panel.rs"]
 mod panel;
 const TABS: &[&str] = &[
@@ -36,8 +38,12 @@ pub(super) enum Cmd {
     Choose(usize),
     Tabs,
     Scan,
-    Align,
-    Learn,
+    Setup,
+    Back,
+    PickArea,
+    SaveArea,
+    Assign,
+    Done,
     Reset,
     All,
     Reprice,
@@ -151,7 +157,7 @@ fn read(frame: Frame, slots: &[Slot], area: Option<Grid>) -> Response<Scanned> {
             )
         })
         .filter(|&g| valid_grid(g, frame.w as i32, frame.h as i32))
-        .ok_or("Layout not recognised. Check the page or use Align.")?;
+        .ok_or("Page not found. Check the tab or choose Fix layout.")?;
     let coords = positions(slots, grid);
     let counts = stash_digits::read(&frame.bytes, frame.w, frame.h, &coords)?;
     let suspect = counts
@@ -171,11 +177,13 @@ pub(super) struct Panel {
     slots: Vec<Slot>,
     report: Option<stash_market::Report>,
     grid: Option<(i32, i32, Grid)>,
+    setup: bool,
     learn: bool,
-    align: bool,
-    learn_after_align: bool,
+    picker: Option<area::Picker>,
+    picker_size: (i32, i32),
+    pending_size: Option<(i32, i32)>,
     manual: bool,
-    corner: Option<(i32, i32, i32, i32)>,
+    stale: bool,
     all: bool,
     confirm: bool,
     capture: Option<Instant>,
@@ -189,14 +197,34 @@ pub(super) struct Panel {
 impl Panel {
     pub(super) fn cancel(&mut self) {
         self.learn = false;
-        self.align = false;
-        self.learn_after_align = false;
-        self.corner = None;
+        self.picker = None;
+        self.setup = false;
         self.confirm = false;
-        self.capture = None;
-        self.scan = None;
-        self.pricing = None;
-        self.since = None;
+        if self.capture.take().is_some() || self.scan.take().is_some() {
+            self.fail("Scan cancelled. Select Rescan to try again.".into());
+        }
+        self.pending_size = None;
+    }
+    fn fail(&mut self, why: String) {
+        self.stale = self.slots.iter().any(|s| s.count.is_some() || s.suspect);
+        self.info = why;
+    }
+    pub(super) fn in_setup(&self) -> bool {
+        self.setup || self.picker.is_some() || self.learn
+    }
+    pub(super) fn press(&mut self, p: (i32, i32)) -> bool {
+        self.picker.as_mut().is_some_and(|a| a.press(p))
+    }
+    pub(super) fn motion(&mut self, p: (i32, i32)) -> bool {
+        self.picker.as_mut().is_some_and(|a| a.motion(p))
+    }
+    pub(super) fn release(&mut self, p: (i32, i32)) -> bool {
+        self.picker.as_mut().is_some_and(|a| a.release(p))
+    }
+    pub(super) fn release_capture(&mut self) {
+        if let Some(a) = self.picker.as_mut().filter(|a| a.dragging()) {
+            a.cancel_drag();
+        }
     }
     pub(super) fn selected(&self) -> Option<usize> {
         self.tab
@@ -236,12 +264,16 @@ impl Panel {
     pub(super) fn help(&self) -> &'static str {
         if self.tab.is_none() {
             "Only the selected visible page is read   ·   No account required"
+        } else if self.picker.is_some() {
+            "Select the item grid in this preview, excluding the tab bar"
         } else if self.learn {
-            "Ctrl+F over the centre of each stack   ·   Done to finish"
-        } else if self.align {
-            "Use the square inside the stash, excluding the tab strip"
+            "Ctrl+F saves one fixed slot   ·   Done returns to your totals"
+        } else if self.setup && self.slots.is_empty() {
+            "Custom pages need a scan area and at least one assigned item"
+        } else if self.setup {
+            "Optional settings for this page only"
         } else if self.manual {
-            "Manual alignment   ·   Verify the page and counts before use"
+            "Custom scan area   ·   Check the item names and counts"
         } else {
             "Click a count to correct it   ·   Enter 0 to exclude a slot"
         }
@@ -312,68 +344,68 @@ impl Profile {
         self.stash_layouts.last_mut().unwrap()
     }
 }
-fn pointer(copy: bool) -> Option<(i32, i32, i32, i32)> {
-    let game = host::foreground_game()?;
-    let (x, y, w, h) = marks::game_rect(game)?;
-    let mut p = POINT::default();
-    if copy {
-        let point = host::copy_point()?;
-        p.x = point.0;
-        p.y = point.1;
-    } else if unsafe { GetCursorPos(&mut p) } == 0 {
-        return None;
-    }
-    let (a, b) = (p.x - x, p.y - y);
+fn pointer() -> Option<(i32, i32, i32, i32)> {
+    let (x, y, w, h) = marks::game_rect(host::foreground_game()?)?;
+    let (a, b) = host::copy_point()?;
+    let (a, b) = (a - x, b - y);
     ((0..w).contains(&a) && (0..h).contains(&b)).then_some((a, b, w, h))
 }
 impl App {
+    fn stash_attach(&mut self) {
+        if !self.attached && !self.test {
+            if let Some(game) = host::stash_target(self.hwnd) {
+                self.origin = game;
+                self.attached = true;
+                self.locked = true;
+                self.dock_stash();
+            }
+        }
+    }
     pub(super) fn stash_key(&mut self) {
         if !self.visible || self.page != Page::Stash {
-            self.stash = Panel::default();
             self.show(Page::Stash, true, true);
             return;
         }
-        if self.stash.align {
-            self.stash_corner();
-        } else if self.stash.tab.is_some() {
+        if let Some(game) = host::foreground_game() {
+            if !self.attached || self.origin != game {
+                self.origin = game;
+                self.attached = true;
+                self.locked = true;
+                self.dock_stash();
+            }
+        }
+        if self.stash.tab.is_some() && !self.stash.in_setup() {
             self.act(Act::Stash(Cmd::Scan));
         }
         self.draw();
     }
-    fn stash_corner(&mut self) {
-        let Some((x, y, w, h)) = pointer(false) else {
-            self.note = "Keep the pointer inside the game.".into();
-            return;
-        };
+    pub(super) fn stash_back(&mut self) -> bool {
+        if self.page != Page::Stash || self.stash.tab.is_none() {
+            return false;
+        }
         self.note.clear();
-        let Some((a, b, sw, sh)) = self.stash.corner else {
-            self.stash.corner = Some((x, y, w, h));
-            return;
-        };
-        let d = ((x - a) + (y - b)) / 2;
-        let grid = (a, b, d);
-        if (sw, sh) != (w, h) || !valid_grid(grid, w, h) || ((x - a) - (y - b)).abs() > d / 18 {
-            self.stash.corner = None;
-            self.note = "Choose opposite corners of the inner square. Try again.".into();
-            return;
+        self.stash.confirm = false;
+        if self.stash.picker.take().is_some() {
+            return true;
         }
-        self.stash.grid = Some((w, h, grid));
-        self.stash.align = false;
-        self.stash.corner = None;
-        self.profile.stash_layout(self.stash.title()).area = self.stash.grid;
-        self.persist();
-        self.stash.manual = true;
-        if std::mem::take(&mut self.stash.learn_after_align) || self.stash.slots.is_empty() {
-            self.stash.learn = true;
+        if self.stash.learn {
+            self.stash.learn = false;
+            if self.stash.report.is_none() {
+                self.stash.request(self.test);
+            }
+        } else if self.stash.setup && !self.stash.slots.is_empty() {
+            self.stash.setup = false;
         } else {
-            self.stash_command(Cmd::Scan);
+            self.stash = Panel::default();
+            self.scroll = 0;
         }
+        true
     }
     pub(super) fn stash_learning(&self) -> bool {
         self.page == Page::Stash && self.visible && self.stash.learn && !self.paused
     }
     pub(super) fn stash_learn(&mut self, s: &str) {
-        let result = self.stash_add(s, pointer(true));
+        let result = self.stash_add(s, pointer());
         self.note = result.unwrap_or_else(|e| e.into());
         self.draw();
     }
@@ -386,10 +418,10 @@ impl App {
             return Err("Point to the centre of a stack in game.");
         };
         let Some((sw, sh, (a, b, d))) = self.stash.grid else {
-            return Err("Use Align before learning slots.");
+            return Err("Choose Set scan area first.");
         };
         if (sw, sh) != (w, h) || !valid_grid((a, b, d), w, h) {
-            return Err("Window size changed. Use Align again.");
+            return Err("Window resized. Choose Set scan area again.");
         }
         let name = trade::parse(s)
             .ok()
@@ -405,6 +437,7 @@ impl App {
         slot.count = (n > 0).then_some(n);
         slot.edited = true;
         slot.suspect = false;
+        self.stash.stale = false;
         self.stash.report = None;
         self.stash.pricing = None;
         let layout = self.profile.stash_layout(self.stash.title());
@@ -425,6 +458,7 @@ impl App {
             self.note = "Enter a whole count from 0 to 1,000,000.".into();
             return false;
         };
+        self.stash.stale = false;
         slot.count = (n != 0).then_some(n);
         slot.edited = true;
         slot.suspect = false;
@@ -446,7 +480,7 @@ impl App {
                 if !self.stash.slots.is_empty() {
                     self.stash_command(Cmd::Scan)
                 } else {
-                    self.stash_command(Cmd::Learn)
+                    self.stash.setup = true;
                 }
             }
             Cmd::Choose(_) => {}
@@ -458,30 +492,63 @@ impl App {
                 self.stash.all = !self.stash.all;
                 self.scroll = 0;
             }
-            Cmd::Align => {
-                let start = !self.stash.align;
-                self.stash.cancel();
-                self.stash.align = start;
-                self.restore_game_focus();
+            Cmd::Back => {
+                self.stash_back();
             }
-            Cmd::Learn => {
-                let start = !self.stash.learn;
+            Cmd::Setup => {
                 self.stash.cancel();
-                if start {
-                    if self.stash.grid.is_none_or(|(w, h, g)| !valid_grid(g, w, h)) {
-                        self.stash.align = true;
-                        self.stash.learn_after_align = true;
-                    } else {
-                        self.stash.learn = true;
-                    }
-                } else {
-                    self.stash.request(self.test);
+                self.stash.setup = true;
+            }
+            Cmd::PickArea => {
+                self.stash_attach();
+                if let Err(e) = self.capture_stash(true) {
+                    self.note = e;
                 }
-                self.restore_game_focus();
+            }
+            Cmd::SaveArea => {
+                let Some(g) = self.stash.picker.as_ref().and_then(|p| p.selection()) else {
+                    self.note = "Draw a box around the item grid first.".into();
+                    return;
+                };
+                let (w, h) = self.stash.picker_size;
+                if !valid_grid(g, w, h)
+                    || (!self.test
+                        && marks::game_rect(self.origin).map(|r| (r.2, r.3)) != Some((w, h)))
+                {
+                    self.note = "Window resized. Go back and reopen Set scan area.".into();
+                    return;
+                }
+                self.stash.picker = None;
+                self.stash.grid = Some((w, h, g));
+                self.stash.manual = true;
+                self.profile.stash_layout(self.stash.title()).area = self.stash.grid;
+                self.persist();
+                if self.stash.slots.is_empty() {
+                    self.stash.learn = true;
+                    self.restore_game_focus();
+                } else {
+                    self.stash_command(Cmd::Scan);
+                }
+            }
+            Cmd::Assign => {
+                if self.stash.grid.is_none() {
+                    self.note = "Select the scan area before assigning items.".into();
+                } else {
+                    self.stash.learn = true;
+                    self.restore_game_focus();
+                }
+            }
+            Cmd::Done if self.stash.slots.is_empty() => {
+                self.stash.learn = false;
+                self.note = "Assign a stack before scanning this custom page.".into();
+            }
+            Cmd::Done => {
+                self.stash.cancel();
+                self.stash.request(self.test);
             }
             Cmd::Reset if !self.stash.confirm => {
                 self.stash.confirm = true;
-                self.note = "Press Reset again to forget this page’s alignment and slots.".into();
+                self.note = "Confirm to remove saved positions for this page only.".into();
             }
             Cmd::Reset => {
                 if let Some(idx) = self.stash.tab {
@@ -489,6 +556,9 @@ impl App {
                     self.stash.populate(idx, &self.profile);
                     self.scroll = 0;
                     self.persist();
+                    if !self.stash.slots.is_empty() {
+                        self.stash_command(Cmd::Scan)
+                    }
                 }
             }
             Cmd::Reprice => {
@@ -507,32 +577,27 @@ impl App {
                     return;
                 }
                 self.stash.cancel();
-                self.scroll = 0;
                 self.stash.info.clear();
-                self.stash.report = None;
-                self.stash.all = false;
-                for slot in &mut self.stash.slots {
-                    slot.count = None;
-                    slot.edited = false;
-                    slot.suspect = false;
-                }
+                self.stash.pricing = None;
                 if self.stash.slots.is_empty() {
-                    self.stash_command(Cmd::Learn);
+                    self.stash.setup = true;
                     return;
                 }
+                self.stash_attach();
                 if self.test || !self.attached {
-                    self.stash.info = "Open the stash in PoE2 and press Ctrl+Alt+V.".into();
+                    self.stash
+                        .fail("Press Ctrl+Alt+V in PoE2 to connect this page.".into());
                     return;
                 }
-                self.restore_game_focus();
                 self.stash.capture = Some(Instant::now());
             }
         }
     }
-    fn capture_stash(&mut self) -> Response<()> {
-        let Some(game) = host::foreground_game().filter(|&g| g == self.origin) else {
-            return Err("Return to the game and scan again.".into());
-        };
+    fn capture_stash(&mut self, preview: bool) -> Response<()> {
+        let game = self.origin;
+        if self.test || !self.attached || game.is_null() {
+            return Err("Press Ctrl+Alt+V in PoE2 to connect this page.".into());
+        }
         if BUSY.swap(true, Ordering::AcqRel) {
             return Err("Finishing the last scan. Try again shortly.".into());
         }
@@ -547,41 +612,61 @@ impl App {
         unsafe {
             GetWindowRect(self.hwnd, &mut overlay);
         }
-        let (frame, w, h, overlap) = treeview::with_client(|pixels, left, top, w, h| {
-            // Keep only the left stash region and never read numbers through this overlay.
-            let width = w.min(
-                (h * 3 / 2 + (w - h * 16 / 9).max(0) / 2)
-                    .max(saved.map_or(0, |(_, _, (x, _, d))| x.saturating_add(d))),
-            );
-            let mut bytes = Vec::with_capacity((width * h * 4) as usize);
-            for line in pixels.chunks_exact(w as usize * 4) {
-                bytes.extend_from_slice(&line[..width as usize * 4]);
+        let (frame, w, h, overlap) =
+            treeview::with_stash_client(game, self.hwnd, |pixels, left, top, w, h| {
+                // Keep only the left stash region and never read numbers through this overlay.
+                let width = w.min(
+                    (h * 3 / 2 + (w - h * 16 / 9).max(0) / 2)
+                        .max(saved.map_or(0, |(_, _, (x, _, d))| x.saturating_add(d))),
+                );
+                let width = if preview
+                    && overlay.left > left
+                    && overlay.left < left + width
+                    && overlay.bottom > top
+                    && overlay.top < top + h
+                {
+                    (overlay.left - left).max(1)
+                } else {
+                    width
+                };
+                let mut bytes = Vec::with_capacity((width * h * 4) as usize);
+                for line in pixels.chunks_exact(w as usize * 4) {
+                    bytes.extend_from_slice(&line[..width as usize * 4]);
+                }
+                Some((
+                    Frame {
+                        bytes,
+                        w: width as usize,
+                        h: h as usize,
+                    },
+                    w,
+                    h,
+                    (
+                        overlay.left - left,
+                        overlay.top - top,
+                        overlay.right - left,
+                        overlay.bottom - top,
+                    ),
+                ))
+            })
+            .ok_or("Keep PoE2 visible behind Wayglass. Close any covering windows.")?;
+        let area =
+            saved.and_then(|(sw, sh, g)| ((sw, sh) == (w, h) && valid_grid(g, w, h)).then_some(g));
+        if preview {
+            if frame.w < 640 || frame.w * 10 < frame.h * 4 {
+                return Err("Move Wayglass to the right of the stash first.".into());
             }
-            Some((
-                Frame {
-                    bytes,
-                    w: width as usize,
-                    h: h as usize,
-                },
-                w,
-                h,
-                (
-                    overlay.left - left,
-                    overlay.top - top,
-                    overlay.right - left,
-                    overlay.bottom - top,
-                ),
-            ))
-        })
-        .ok_or("No visible game frame. Try windowed mode.")?;
-        if host::foreground_game() != Some(game) {
-            return Err("Game focus changed. Scan again.".into());
+            let current = self.stash.grid.and_then(|(sw, sh, g)| {
+                ((sw, sh) == (w, h) && valid_grid(g, frame.w as i32, h)).then_some(g)
+            });
+            self.stash.picker_size = (w, h);
+            self.stash.picker = Some(area::Picker::new(frame, current));
+            return Ok(());
         }
-        let area = match saved {
-            Some((sw, sh, g)) if (sw, sh) == (w, h) && valid_grid(g, w, h) => Some(g),
-            Some(_) => return Err("Window size changed. Align again or reset this layout.".into()),
-            None => None,
-        };
+        if saved.is_some() && area.is_none() && self.stash.tab.is_some_and(|i| i >= 10) {
+            return Err("Window resized. Use Fix layout to select the grid.".into());
+        }
+        self.stash.manual = area.is_some();
         let slots = self.stash.slots.clone();
         let (tx, rx) = mpsc::channel();
         std::thread::Builder::new()
@@ -600,7 +685,7 @@ impl App {
             .map_err(|_| "Could not start the local reader.")?;
         self.stash.scan = Some(rx);
         self.stash.since = Some(Instant::now());
-        self.stash.grid = Some((w, h, area.unwrap_or((0, 0, 0))));
+        self.stash.pending_size = Some((w, h));
         Ok(())
     }
     pub(super) fn stash_tick(&mut self) {
@@ -612,7 +697,10 @@ impl App {
             self.draw();
             return;
         }
-        if self.stash.pricing.is_some() || self.stash.report.is_some() {
+        if self.stash.capture.is_none()
+            && self.stash.scan.is_none()
+            && (self.stash.pricing.is_some() || self.stash.report.is_some())
+        {
             if self.stash.stamp != hour() {
                 self.stash.pricing = None;
                 self.stash.report = None;
@@ -625,12 +713,14 @@ impl App {
             if t.elapsed() < Duration::from_millis(110) {
                 return;
             }
-            if host::foreground_game().is_none() && t.elapsed() < Duration::from_millis(700) {
+            if unsafe { GetForegroundWindow() }.is_null()
+                && t.elapsed() < Duration::from_millis(700)
+            {
                 return;
             }
             self.stash.capture = None;
-            if let Err(e) = self.capture_stash() {
-                self.stash.info = e;
+            if let Err(e) = self.capture_stash(false) {
+                self.stash.fail(e);
             }
             self.draw();
             return;
@@ -642,7 +732,9 @@ impl App {
                 .is_some_and(|t| t.elapsed() > Duration::from_secs(24))
         {
             self.stash.cancel();
-            self.stash.info = "Timed out. Check the tab and retry.".into();
+            self.stash.pricing = None;
+            self.stash
+                .fail("Timed out. Check the tab and retry.".into());
             self.draw();
             return;
         }
@@ -655,7 +747,10 @@ impl App {
             self.stash.scan = None;
             match next {
                 Ok(r) => {
-                    if let Some((w, h, _)) = self.stash.grid {
+                    self.scroll = 0;
+                    self.stash.all = false;
+                    self.stash.stale = false;
+                    if let Some((w, h)) = self.stash.pending_size.take() {
                         self.stash.grid = Some((w, h, r.grid))
                     }
                     for ((s, n), suspect) in
@@ -663,6 +758,7 @@ impl App {
                     {
                         s.suspect = suspect;
                         s.count = n;
+                        s.edited = false;
                     }
                     self.stash.request(self.test);
                     if (SIDE * r.grid.2 + 425) / 850 < 46 {
@@ -670,11 +766,14 @@ impl App {
                     }
                 }
                 Err(e) => {
-                    self.stash.grid = None;
-                    self.stash.info = e;
+                    self.stash.pending_size = None;
+                    self.stash.fail(e);
                 }
             }
             self.draw();
+            return;
+        }
+        if self.editor.is_some() {
             return;
         }
         if let Some(rx) = &self.stash.pricing {

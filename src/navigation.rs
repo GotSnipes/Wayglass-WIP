@@ -78,6 +78,9 @@ impl App {
         self.draw();
     }
     pub(super) fn previous(&mut self) {
+        if self.stash_back() {
+            return;
+        }
         if self.page == Page::Gear && self.detail.take().is_some() {
             self.scroll = 0;
             return;

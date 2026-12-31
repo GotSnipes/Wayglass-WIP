@@ -1,8 +1,8 @@
-# Wayglass 2.0.16 calculations
+# Wayglass 2.0.17 calculations
 
 ## Specialty stash valuation
 
-**Ctrl+Alt+V** opens a page selector. Automatic alignment looks for matching slot edges in the visible game client. Item names come from the selected layout, not icon recognition. A manual alignment replaces the automatic check for that client size. Verify the page every time. [See supported layouts and corrections](GUIDE.md#value-a-specialty-stash-page).
+**Ctrl+Alt+V** opens a page selector. Automatic detection looks for matching slot edges in the visible game client. Either the game or Wayglass can have focus. Wayglass excludes other windows from the image. Item names come from the selected layout, not icon recognition. A saved scan area replaces the automatic check for that client size. Verify the page every time. [See supported layouts and corrections](GUIDE.md#value-a-specialty-stash-page).
 
 Windows OCR reads the upper strip of each mapped cell locally. A second check looks for bright strokes where a number might be missing. It can flag a slot for review but cannot supply a number. There is no assumed stack of one. Correct a quantity with Enter or exclude it with zero. Each rescan replaces the prior snapshot, so duplicate scans never increase the subtotal.
 
